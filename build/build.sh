@@ -48,9 +48,24 @@ export ZIG_BIN
 echo "==> zig: $ZIG_BIN ($($ZIG_BIN version))"
 
 # --- Обёртки cc/ld/ar поверх zig ---------------------------------------------
+# Обёртки фильтруют --target=...-unknown-linux-musl (cc-rs): zig понимает только
+# короткую форму -target <arch>-linux-musl, нашу добавляем сами. Линкер — тоже cc (драйвер).
 for arch in aarch64 x86_64; do
-	printf '#!/bin/sh\nexec "%s" cc -target %s-linux-musl "$@"\n' "$ZIG_BIN" "$arch" > "$WRAP/$arch-cc"
-	printf '#!/bin/sh\nexec "%s" ld "$@"\n' "$ZIG_BIN" > "$WRAP/$arch-ld"
+	cat > "$WRAP/$arch-cc" <<EOF2
+#!/bin/bash
+args=()
+skip=0
+for a in "\$@"; do
+  if [ "\$skip" = 1 ]; then skip=0; continue; fi
+  case "\$a" in
+    --target=*) ;;
+    --target) skip=1 ;;
+    *) args+=("\$a") ;;
+  esac
+done
+exec "$ZIG_BIN" cc -target $arch-linux-musl "\${args[@]}"
+EOF2
+	cp "$WRAP/$arch-cc" "$WRAP/$arch-ld"
 	chmod +x "$WRAP/$arch-cc" "$WRAP/$arch-ld"
 done
 printf '#!/bin/sh\nexec "%s" ar "$@"\n' "$ZIG_BIN" > "$WRAP/zig-ar"

@@ -10,7 +10,7 @@ TLS_PROG=/usr/sbin/belka-tlswrap
 TLS_DIR=/etc/belka/tls
 
 start_service() {
-	local enabled data http_port backend_port https_addr https_port norka_addr norka_port ice turn_bind ip lan_device lan_ips turn_source
+	local enabled data http_port backend_port https_addr https_port ice turn_bind ip lan_device lan_ips turn_source
 
 	config_load belka
 	config_get_bool enabled main enabled 1
@@ -44,9 +44,6 @@ start_service() {
 		done
 	fi
 	https_port="${https_addr##*:}"
-	norka_addr="$(uci -q get norka.main.addr || true)"
-	norka_port="${norka_addr##*:}"
-	case "$norka_port" in ''|*[!0-9]*) norka_port=8080 ;; esac
 	[ -s "$TLS_DIR/server.crt" ] && [ -s "$TLS_DIR/server.key" ] || {
 		echo 'Belka: не установлен комплект HTTPS; повторите установку belka.run.' >&2
 		return 1
@@ -59,7 +56,7 @@ start_service() {
 	procd_set_param command "$PROG"
 	procd_set_param env "BELKA_ADDR=127.0.0.1:$backend_port" "BELKA_DATA_DIR=$data" \
 		"BELKA_SECURE_COOKIE=1" "BELKA_REDIRECT_ADDR=[::]:$http_port" "BELKA_HTTPS_PORT=$https_port" \
-		"BELKA_NORKA_URL=http://127.0.0.1:$norka_port" "BELKA_ICE_SERVERS=$ice" \
+		"BELKA_ICE_SERVERS=$ice" \
 		"BELKA_TURN_BIND=$turn_bind" "BELKA_TURN_TLS_SOURCE=$turn_source"
 	procd_set_param respawn 3600 5 5
 	procd_set_param stderr 1
@@ -77,5 +74,5 @@ start_service() {
 }
 
 service_triggers() {
-	procd_add_reload_trigger belka norka
+	procd_add_reload_trigger belka
 }

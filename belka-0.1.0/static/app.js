@@ -2957,8 +2957,6 @@ document.addEventListener('visibilitychange', () => {
 });
 $('#room-invite').onclick = inviteRoomMember;
 $('#show-keys').onclick = showKeys;
-// Кнопки «Трансляция» и «Завершить» живут в streams.js: он же держит состояние показа.
-window.BelkaStream?.bind();
 BelkaDirectory.bind();
 // ============================================================
 // Настройки, профиль, значок и публичные серверы

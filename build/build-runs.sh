@@ -1,12 +1,11 @@
 #!/bin/sh
-# Собирает два самодостаточных установщика: belka.run и norka.run.
-# Каждый — обычный sh-скрипт с приклеенным tar.gz.
+# Собирает самодостаточный установщик Belka: belka.run — обычный sh-скрипт
+# с приклеенным tar.gz.
 #
 #   BIN=/путь/к/бинарникам SRC=/путь/к/исходникам sh build-runs.sh dist
 #
-# В BIN нужны три файла для aarch64: belka, norka, tlswrap.
-# Belka поднимает HTTPS своим tlswrap; Norka работает по HTTP/8080 напрямую.
-# и не читают настройки друг друга.
+# В BIN нужны два файла для aarch64: belka и tlswrap.
+# Belka поднимает HTTPS своим tlswrap на 8443.
 set -eu
 
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -15,17 +14,14 @@ BIN="${BIN:-$HERE/bin}"
 OUT="${1:-$HERE/dist}"
 
 BELKA="$SRC/belka-0.1.0"
-NORKA=$(ls -d "$SRC"/norka-9.* 2>/dev/null | sort -V | tail -1)
-[ -n "$NORKA" ] || { echo "не найден каталог norka-9.* в $SRC" >&2; exit 1; }
-NORKA_VERSION=$(cat "$NORKA/VERSION" 2>/dev/null || basename "$NORKA" | sed 's/^norka-//')
 
-for bin in belka norka tlswrap; do
+for bin in belka tlswrap; do
 	[ -f "$BIN/$bin" ] || { echo "нет бинарника $BIN/$bin для aarch64" >&2; exit 1; }
 done
 
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT INT TERM
-mkdir -p "$OUT" "$STAGE/belka" "$STAGE/norka"
+mkdir -p "$OUT" "$STAGE/belka"
 
 # ── Belka ──
 cp "$BIN/belka" "$BIN/tlswrap" "$STAGE/belka/"
@@ -37,11 +33,6 @@ cp "$BELKA/openwrt/install-belka.sh" "$STAGE/belka/install.sh"
 cp "$HERE/openwrt-tls.sh" "$STAGE/belka/"
 cp "$BELKA/openwrt/belka.init" "$BELKA/openwrt/belka.config" "$STAGE/belka/"
 chmod 755 "$STAGE/belka/belka" "$STAGE/belka/tlswrap"
-
-# ── Norka ──
-cp "$BIN/norka" "$STAGE/norka/"
-cp "$NORKA/install.sh" "$NORKA/norka.init" "$NORKA/norka.config" "$STAGE/norka/"
-chmod 755 "$STAGE/norka/norka"
 
 pack() {
 	dir=$1
@@ -72,7 +63,6 @@ STUB
 }
 
 pack belka "belka-0.1.0-openwrt-arm64.run"
-pack norka "norka-$NORKA_VERSION-openwrt-arm64.run"
 
 echo "собрано в $OUT:"
 ls -l "$OUT"/*.run | awk '{print "  " $5 " байт  " $9}'

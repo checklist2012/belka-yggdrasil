@@ -22,7 +22,7 @@ CLEAN="${1:-}"
 umask 077
 mkdir -p "$SBIN" "$PREFIX/etc/init.d" "$PREFIX/etc/config"
 
-stage_tls belka norka
+stage_tls belka
 
 cp "$HERE/belka" "$SBIN/.belka.new"
 cp "$HERE/tlswrap" "$SBIN/.belka-tlswrap.new"

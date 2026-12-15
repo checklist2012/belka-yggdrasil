@@ -1,18 +1,24 @@
 # Сборка Belka для OpenWrt
 
-Belka и `tlswrap` — оба на Rust. `tlswrap` берётся из общего крейта `../tlswrap`
-(он же используется Norka), поэтому Go в проекте больше нет. Всё вместе с
-упаковкой `.run` делает `../build/build.sh`.
+Belka и `tlswrap` — оба на Rust, Go в проекте нет. Всё вместе с упаковкой
+`.run` делает `../build/build.sh` (кросс-обёртки на zig скрипт генерирует сам).
 
 ## По отдельности
 
+Для ручной сборки нужен линкер под aarch64-musl — проще всего сгенерированные
+обёртки из `../build/build.sh` (кэш `~/.cache/belka-build/zig-wrappers`):
+
 ```sh
 cd belka-0.1.0
-CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=../norka-9.4.0/scripts/aarch64-linker.sh \
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=~/.cache/belka-build/zig-wrappers/aarch64-ld \
+CC_aarch64_unknown_linux_musl=~/.cache/belka-build/zig-wrappers/aarch64-cc \
+AR_aarch64_unknown_linux_musl=~/.cache/belka-build/zig-wrappers/zig-ar \
     cargo build --release --target aarch64-unknown-linux-musl
 
 cd ../tlswrap
-CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=../norka-9.4.0/scripts/aarch64-linker.sh \
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=~/.cache/belka-build/zig-wrappers/aarch64-ld \
+CC_aarch64_unknown_linux_musl=~/.cache/belka-build/zig-wrappers/aarch64-cc \
+AR_aarch64_unknown_linux_musl=~/.cache/belka-build/zig-wrappers/zig-ar \
     cargo build --release --target aarch64-unknown-linux-musl
 ```
 
@@ -30,5 +36,6 @@ CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=../norka-9.4.0/scripts/aarch64-li
 | `belka.config` | `/etc/config/belka` |
 | `static/*` | Встроены в бинарник `belka` |
 
-Сертификат хранится в `/etc/belka/tls`. См. [установку](../../build/RUN.md)
-для настройки HTTPS и режима `--clean`.
+Сертификат хранится в `/etc/belka/tls`. Установщик `belka.run` поддерживает
+режим `--check` (распаковать и показать файлы без установки) и `--clean`
+(заменить комплект HTTPS), см. `INSTALL.md` рядом.

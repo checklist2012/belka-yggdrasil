@@ -1,5 +1,5 @@
 #!/bin/sh
-# Сборка установщиков Belka + Norka для OpenWrt ARM64 из этого репозитория.
+# Сборка установщика Belka для OpenWrt ARM64 из этого репозитория.
 #
 #   sh build/build.sh [каталог-результат]   # по умолчанию build/dist
 #
@@ -90,8 +90,8 @@ EOF2
 gen_wrappers aarch64 x86_64
 printf '#!/bin/sh\nexec "%s" ar "$@"\n' "$ZIG_BIN" > "$WRAP/zig-ar"
 chmod +x "$WRAP/zig-ar"
-# Обёртка ld.lld поверх `zig ld.lld` (нужна сборке Norka; сам zig под именем
-# ld.lld в 0.15.2 не работает — только как подкоманда).
+# Обёртка ld.lld поверх `zig ld.lld` (сам zig под именем ld.lld в 0.15.2
+# не работает — только как подкоманда).
 printf '#!/bin/sh\nexec "%s" ld.lld "$@"\n' "$ZIG_BIN" > "$WRAP/ld.lld"
 chmod +x "$WRAP/ld.lld"
 export PATH="$WRAP:$PATH"
@@ -113,10 +113,6 @@ echo "==> tlswrap"
 	cargo build --release --target "$TARGET"
 )
 cp "$SRC/tlswrap/target/$TARGET/release/tlswrap" "$BIN/tlswrap"
-
-echo "==> norka"
-TLSWRAP_BIN="$BIN/tlswrap" sh "$SRC/norka-9.4.0/scripts/build-openwrt.sh"
-cp "$SRC/norka-9.4.0/dist/norka" "$BIN/norka"
 
 echo "==> belka (Ygg-сборка: без совместного просмотра)"
 # --no-default-features отключает фичу watch: на Ygg его нет ни в сервере,

@@ -1,8 +1,7 @@
-# Загружается установщиком одной службы. Рабочие ключи лежат в её каталоге,
-# чтобы --clean Belka не менял сертификат работающей Norka, и наоборот.
+# Загружается установщиком Belka. Рабочие ключи лежат в каталоге службы,
+# чтобы --clean не менял сертификат при переустановке.
 stage_tls() {
 	service=$1
-	other=$2
 	TLS_DIR="$PREFIX/etc/$service/tls"
 	TLS_STAGE=
 	[ -z "$PREFIX" ] || return 0
@@ -20,7 +19,7 @@ stage_tls() {
 	TLS_STAGE=$(mktemp -d "$PREFIX/etc/$service/.tls.XXXXXX")
 	trap 'if [ -n "${TLS_STAGE:-}" ]; then discard_tls_stage; fi' EXIT
 	if [ "${CLEAN:-}" != '--clean' ]; then
-		for previous in "$PREFIX/etc/tlswrap" "$PREFIX/etc/$other/tls"; do
+		for previous in "$PREFIX/etc/tlswrap"; do
 			if [ -s "$previous/server.crt" ] && [ -s "$previous/server.key" ]; then
 				for name in ca.crt ca.der ca.mobileconfig server.crt server.key; do
 					[ ! -f "$previous/$name" ] || cp "$previous/$name" "$TLS_STAGE/$name"

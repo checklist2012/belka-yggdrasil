@@ -68,9 +68,6 @@ struct AppState {
     voice_users: Arc<Mutex<HashMap<i64, HashMap<i64, VoiceSeat>>>>,
     // Активные звонки: не более одного звонка на личную переписку.
     calls: calls::Calls,
-    // Активные трансляции: conversation_id -> сессия. Само состояние
-    // воспроизведения живёт в Norka; здесь только привязка к беседе и
-    // сведения, которые нужны для проверки прав и для интерфейса.
     totp_attempts: Arc<Mutex<HashMap<i64, (i64, u8)>>>,
     relay: Vec<std::net::SocketAddr>,
     relay_tls: bool,
@@ -98,7 +95,7 @@ struct VoiceSeat {
 
 #[tokio::main]
 async fn main() {
-    // У Belka своя база данных; никакие данные Chatter/Norka не мигрируются.
+    // У Belka своя база данных.
     let data_dir = PathBuf::from(std::env::var("BELKA_DATA_DIR").unwrap_or_else(|_| ".".into()));
     fs::create_dir_all(&data_dir).expect("не удалось создать каталог данных Belka");
     let db_path = std::env::var("BELKA_DB")

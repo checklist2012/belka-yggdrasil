@@ -7,7 +7,7 @@
 # статические (musl) — больше от роутера ничего не нужно.
 #
 # Настройка без правок файла: BELKA_REPO=owner/belka-yggdrasil,
-# BELKA_RELEASE=v1.2.3 (по умолчанию latest), SKIP_NORKA=1 (без медиатеки).
+# BELKA_RELEASE=v1.2.3 (по умолчанию latest).
 set -eu
 
 # Владелец репозитория: замени checklist2012 на свой GitHub-аккаунт при первом запуске.
@@ -102,7 +102,6 @@ asset_url() { # asset_url <имя-подстрока> -> url или пусто
 	printf '%s' "$assets" | grep -o "\"browser_download_url\": \"[^\"]*$1\"" | head -1 | cut -d'"' -f4
 }
 BELKA_URL=$(asset_url "$BELKA_RUN")
-NORKA_URL=$(asset_url 'norka-')
 if [ -z "$BELKA_URL" ]; then
 	# Имена ассетов стабильны — прямой latest/download работает без API.
 	if [ "$BELKA_RELEASE" = latest ]; then
@@ -127,19 +126,6 @@ BELKA_SRC=$(get_run "$BELKA_RUN" "$BELKA_URL") || BELKA_SRC=""
 chmod +x "$BELKA_SRC"
 sh "$BELKA_SRC"
 
-if [ "${SKIP_NORKA:-0}" != 1 ]; then
-	NORKA_NAME=$(printf '%s' "$NORKA_URL" | sed 's|.*/||')
-	[ -n "$NORKA_NAME" ] || NORKA_NAME=$(basename "$(ls "$here"/norka-*.run 2>/dev/null | head -1)" 2>/dev/null || true)
-	if [ -n "$NORKA_NAME" ]; then
-		NORKA_SRC=$(get_run "$NORKA_NAME" "$NORKA_URL") || NORKA_SRC=""
-		if [ -n "$NORKA_SRC" ]; then
-			chmod +x "$NORKA_SRC"
-			sh "$NORKA_SRC"
-		else
-			echo "Norka не скачалась — Belka уже стоит, медиатеку поставишь позже вручную." >&2
-		fi
-	fi
-fi
 
 # --- Проверка и итоги ----------------------------------------------------------
 echo

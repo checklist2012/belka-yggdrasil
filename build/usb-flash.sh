@@ -1,10 +1,10 @@
 #!/bin/sh
 # usb-flash.sh — любое USB-хранилище роутера автоматически живёт в /mnt/flash.
 #
-# Зачем: Norka, SMB-шара и кэш remux/субтитров договорились считать корень
-# медиатеки одним путём — /mnt/flash. Что воткнули в USB (флешку, 2,5" HDD,
-# M.2 SSD в корпусе), то и смонтировалось туда же, без ручных правок конфигов
-# и без «Norka смотрит в пустоту после перемонтирования».
+# Зачем: Belka хранит на флешке APK для самообновления (/mnt/flash/belka.apk),
+# а SMB-шара раздаёт те же файлы по сети. Всё живёт по одному пути — /mnt/flash:
+# что воткнули в USB (флешку, 2,5" HDD, M.2 SSD в корпусе), то и смонтировалось
+# туда же, без ручных правок конфигов.
 #
 # Установка на OpenWrt (один раз):
 #   cp usb-flash.sh /usr/libexec/usb-flash.sh && chmod +x /usr/libexec/usb-flash.sh
@@ -18,14 +18,13 @@
 # DRY_RUN=1 — только печатать, ничего не трогать.
 #
 # Что делает при подключении диска:
-#   1. Выключает USB autosuspend у настоящих устройств (иначе флешка/SDD
-#      засыпает на паузе видео и плеер встаёт намертво).
+#   1. Выключает USB autosuspend у настоящих устройств (иначе носитель
+#      засыпает на паузе и отваливается вместе со смонтированной ФС).
 #   2. Монтирует первый подходящий раздел (exfat/vfat/ntfs/ext4/btrfs/xfs)
 #      в /mnt/flash с noatime.
-#   3. Проверяет запись пробным файлом (кэш Norka должен писаться).
+#   3. Проверяет запись пробным файлом (Belka должна писать в /mnt/flash).
 #   4. Приводит SMB-шару к /mnt/flash (старую шару на другом пути правит,
 #      если нет никакой — создаёт 'flash'), перезапускает samba при изменениях.
-#   5. Ставит norka.main.root=/mnt/flash, перезапускает norka при изменениях.
 # При отключении диска: sync, аккуратно отмонтирует.
 
 set -u
@@ -199,27 +198,12 @@ ensure_samba() {
 	return 0
 }
 
-ensure_norka() {
-	command -v uci >/dev/null 2>&1 || return 0
-	uci -q get norka.main.root >/dev/null 2>&1 || return 0
-	cur="$(uci -q get norka.main.root)"
-	[ "$cur" = "$MNT" ] && return 0
-	say "usb-flash: norka.main.root $cur -> $MNT"
-	run uci set "norka.main.root=$MNT"
-	run uci commit norka
-	if [ "$DRY" = 0 ] && [ -x /etc/init.d/norka ]; then
-		/etc/init.d/norka restart >/dev/null 2>&1 || true
-	fi
-	return 0
-}
-
 do_mount() {
 	acquire_lock
 	autosuspend_off
 	if is_mounted; then
 		say "usb-flash: уже смонтировано: $(mounted_dev) -> $MNT"
 		ensure_samba
-		ensure_norka
 		return 0
 	fi
 	run mkdir -p "$MNT"
@@ -232,12 +216,11 @@ do_mount() {
 				if is_mounted || [ "$DRY" = 1 ]; then
 					case "$(mount_opts_line)" in
 					*,ro,* | ro,*)
-						say "ВНИМАНИЕ: $MNT смонтирован READ-ONLY — кэш Norka писаться не сможет, проверь флешку/диск (fsck)"
+						say "ВНИМАНИЕ: $MNT смонтирован READ-ONLY — Belka не сможет писать на флешку (APK обновлений), проверь флешку/диск (fsck)"
 						;;
 					esac
-					write_test || say "ВНИМАНИЕ: в $MNT нельзя писать — remux и субтитры Norka не заработают"
+					write_test || say "ВНИМАНИЕ: в $MNT нельзя писать — Belka не сможет обновлять APK для клиентов"
 					ensure_samba
-					ensure_norka
 					return 0
 				fi
 			fi
@@ -274,7 +257,6 @@ do_status() {
 	fi
 	if write_test; then echo "запись: OK"; else echo "запись: НЕДОСТУПНА"; fi
 	if command -v uci >/dev/null 2>&1; then
-		echo "norka.main.root: $(uci -q get norka.main.root 2>/dev/null || echo '(нет секции)')"
 		echo "SMB шары на $MNT: $(uci show samba4 2>/dev/null | grep -c "path='$MNT'" || true)"
 	fi
 	for d in /sys/bus/usb/devices/*/power/control; do

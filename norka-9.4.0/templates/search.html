@@ -1,8 +1,0 @@
-{% extends "layout.html" %}
-{% block content %}
-<h1 class="h1">Результаты поиска</h1>
-{% if query %}<p class="hint">По запросу «{{ query }}» найдено {{ hits|length }} папок.</p>{% endif %}
-{% if hits %}
-<section class="listing">{% for item in hits %}<a class="tile" href="{{ item.url }}"><span class="tile-plate"><span class="tile-init">{{ item.name[:1] }}</span></span><span class="tile-body"><span class="tile-name">{{ item.name }}</span><span class="tile-meta">{{ item.rel }}</span></span></a>{% endfor %}</section>
-{% elif query %}<div class="void"><p>Ничего не нашлось</p><span>Попробуйте другое название.</span></div>{% endif %}
-{% endblock %}

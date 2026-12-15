@@ -3,8 +3,6 @@ dist/
 belka-bin/
 build/dist/
 belka-0.1.0/target/
-norka-9.4.0/target/
-norka-9.4.0/dist/
 tlswrap/target/
 *.db
 *.db-journal

@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="ru" data-message-limit="{{MESSAGE_LIMIT}}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Belka</title>
+    <link rel="stylesheet" href="style.css?v=18">
+    <link rel="stylesheet" href="mobile-media.css?v=1">
+</head>
+<body class="fx-none tr-none" data-speed="38" data-density="42">
+    <svg width="0" height="0" class="icon-definitions" aria-hidden="true">
+        <symbol id="icon-settings" viewBox="0 0 24 24">
+            <path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm-2-5h4l.6 2.4 1.8 1 2.4-.7 2 3.5-1.8 1.7v2.2l1.8 1.7-2 3.5-2.4-.7-1.8 1L14 21h-4l-.6-2.4-1.8-1-2.4.7-2-3.5L5 13.1v-2.2L3.2 9.2l2-3.5 2.4.7 1.8-1Z"/>
+        </symbol>
+        <symbol id="icon-belka" viewBox="0 0 100 100">
+            <path d="M16 4 L23 15 L29 9 L33 24 C40 19 60 19 67 24 L71 9 L77 15 L84 4 L81 25 C88 34 90 47 88 59 L95 65 L85 70 C87 77 84 83 78 86 C73 93 62 97 50 97 C38 97 27 93 22 86 C16 83 13 77 15 70 L5 65 L12 59 C10 47 12 34 19 25 Z" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linejoin="round"/>
+            <path d="M24 16 L31 36 L22 27 Z M76 16 L69 36 L78 27 Z" fill="currentColor"/>
+            <path d="M28.4 54 a4.6 4.6 0 1 0 9.2 0 a4.6 4.6 0 1 0 -9.2 0 M62.4 54 a4.6 4.6 0 1 0 9.2 0 a4.6 4.6 0 1 0 -9.2 0" fill="currentColor"/>
+            <path d="M47 22 L47 27 M50 21 L50 26 M53 22 L53 27" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <path d="M42 62 Q50 58 58 62 L54 73 Q50 77 46 73 Z" fill="currentColor"/>
+            <path d="M32 80 Q50 87 68 80 M43 81 L57 81 L55 90 L45 90 Z M50 81 L50 90" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/>
+        </symbol>
+    </svg>
+
+    <!-- Фоновая канва: ветер и след под курсором -->
+    <canvas id="bg" aria-hidden="true"></canvas>
+
+    <!-- ================= Экран входа ================= -->
+    <div id="login-screen" class="login-screen">
+        <div class="login-box">
+            <div class="login-brand">
+                <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 100 100"><use href="#icon-belka"/></svg></span>
+                <div>
+                    <h1>Belka</h1>
+                    <p class="subtitle">Твой маленький уголок сети</p>
+                </div>
+            </div>
+
+            <input id="login-username" type="text" placeholder="Имя пользователя" autocomplete="username">
+
+            <input id="login-password" type="password" placeholder="Пароль" autocomplete="current-password">
+            <input id="bootstrap-code" type="password" placeholder="Код первого администратора (если требуется)" aria-label="Код первого администратора" autocomplete="off">
+            <input id="login-totp" class="hidden" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Код 2FA" aria-label="Код 2FA">
+
+            <div class="login-buttons">
+                <button id="btn-login" class="primary">Войти</button>
+                <button id="btn-register" class="secondary">Регистрация</button>
+            </div>
+
+            <p class="hint">
+                Нужны только никнейм и пароль. Почта и номер телефона не требуются.
+            </p>
+            <p id="login-error" class="error" role="status"></p>
+            <p id="login-stats" class="login-stats" aria-live="polite"></p>
+        </div>
+    </div>
+
+    <!-- ================= Экран чата ================= -->
+    <div id="chat-screen" class="chat-screen hidden">
+        <!-- Сайдбар -->
+        <aside class="sidebar">
+          <nav class="server-rail" aria-label="Серверы Belka">
+            <button id="btn-home" class="server-icon selected" type="button" title="Беседы и друзья" aria-label="Беседы и друзья"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#icon-belka"/></svg></button>
+            <div id="server-list" class="server-list"></div>
+            <button id="btn-new-server" class="server-icon server-action" type="button" title="Создать сервер" aria-label="Создать сервер">+</button>
+            <button id="btn-donation" class="server-icon server-action" type="button" title="Поддержать Belka" aria-label="Поддержать Belka">
+                <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 12 6.7 7A3 3 0 0 1 11 2.8l1 1 1-1A3 3 0 0 1 17.3 7ZM3 14h3l3 2h3a2 2 0 0 1 0 4H8m5 0 5-4a2 2 0 0 1 3 2l-5 4H6l-3-2z"/></svg>
+            </button>
+            <button id="btn-workshop" class="server-icon server-action" type="button" title="Мастерская Belka — приложения" aria-label="Мастерская Belka — приложения">
+                <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 3.5 20.5 10.5l-2.4 2.4-7-7z"/><path d="M12.3 8.7 5 16l2.5 2.5 7.3-7.3"/><path d="M5 16 3.2 20.8 8 19"/><path d="m15.5 14.5 4.8 4.8"/></svg>
+            </button>
+            <button id="btn-join-server" class="server-icon server-action" type="button" title="Вступить по приглашению" aria-label="Вступить по приглашению">↪</button>
+          </nav>
+          <div class="sidebar-content">
+            <div class="brand sidebar-brand">
+                <span id="sidebar-title">Belka</span>
+            </div>
+            <section id="home-panel">
+            <div class="sidebar-actions">
+                <button id="btn-new-room" class="secondary">+ Комната</button>
+                <button id="btn-new-dm" class="secondary">+ Личка</button>
+            </div>
+            <button id="btn-public-servers" class="secondary public-servers-button" type="button">
+                Все серверы Belka
+            </button>
+
+            <h2 class="section-title">Беседы</h2>
+            <div id="conversation-list" class="list"></div>
+
+            <h2 class="section-title">Друзья</h2>
+            <div id="friend-list" class="list"></div>
+
+            <h2 class="section-title">Заявки в друзья</h2>
+            <div id="request-list" class="list"></div>
+
+            <h2 class="section-title">Найти друзей</h2>
+            <div class="search-box">
+                <input id="user-search" type="text" placeholder="Поиск по имени…">
+            </div>
+            <div id="search-results" class="list"></div>
+            </section>
+            <section id="server-panel" class="hidden">
+                <!-- Список каналов рисует console.js: их может быть до четырёх
+                     текстовых и двух голосовых, и у каждого свой тип. Раньше
+                     здесь стояла одна захардкоженная кнопка «# general». -->
+                <div class="server-head">
+                    <span class="section-title">Каналы</span>
+                    <button id="channel-new" class="mini hidden" type="button"
+                            title="Создать текстовый канал">+</button>
+                </div>
+                <div id="channel-list" class="channel-list" role="list"></div>
+                <p id="server-summary" class="section-title"></p>
+                <!-- «Участники» и «Настройки сервера» ведут в одно и то же окно консоли
+                     (console.js), но с разными вкладками: участники — первый экран,
+                     настройки — сразу роли. Кнопки показывает консоль по правам из /servers,
+                     а не app.js по текстовой роли: «Администратор» — обычная запись роли,
+                     и manage_roles у неё владелец может снять. -->
+                <button id="server-members" class="secondary hidden" type="button">Участники</button>
+                <button id="server-settings" class="secondary hidden" type="button">Настройки сервера</button>
+                <button id="server-invite" class="secondary hidden" type="button">Создать приглашение</button>
+                <button id="server-add-friend" class="secondary hidden" type="button">Пригласить друга</button>
+            </section>
+          </div>
+          <div class="sidebar-header account-controls">
+              <span class="user-info">
+                  <button id="current-user" class="current-user profile-link" type="button"></button>
+                  <span id="ws-status" class="ws-status offline" title="Проверка соединения…"></span>
+              </span>
+              <button id="voice-mute" class="link account-icon" type="button" aria-pressed="false" aria-label="Микрофон" title="Микрофон">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3m-4 0h8"/><path class="icon-off" d="M3 3l18 18"/></svg>
+              </button>
+              <button id="voice-deafen" class="link account-icon" type="button" aria-pressed="false" aria-label="Звук звонка" title="Звук звонка">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15v-3a9 9 0 0 1 18 0v3"/><rect x="3" y="13" width="5" height="7" rx="2"/><rect x="16" y="13" width="5" height="7" rx="2"/><path class="icon-off" d="M3 3l18 18"/></svg>
+              </button>
+              <button id="notification-sound" class="link account-icon" type="button" aria-pressed="false" aria-label="Звук уведомлений" title="Звук уведомлений">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5zM10 21h4"/><path class="icon-off" d="M3 3l18 18"/></svg>
+              </button>
+              <button id="btn-totp" class="link" type="button" title="Двухфакторная аутентификация">2FA</button>
+              <button id="btn-settings" class="link account-icon" type="button" aria-label="Настройки" title="Настройки">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-settings"/></svg>
+              </button>
+              <button id="btn-patch-notes" class="link" type="button" title="Что нового">Что нового</button>
+              <button id="btn-badge-admin" class="link hidden" type="button">Заявки на значки</button>
+              <button id="btn-logout" class="link" type="button">Выйти</button>
+          </div>
+        </aside>
+
+        <!-- Основная область -->
+        <main class="chat">
+            <header class="chat-header">
+                <button id="btn-sidebar" class="icon-button" aria-label="Открыть меню">☰</button>
+                <div class="chat-heading">
+                    <span class="eyebrow">СООБЩЕНИЯ</span>
+                    <h1 id="chat-title">Выберите беседу</h1>
+                    <p id="chat-subtitle">Выбери беседу или найди друга, чтобы начать общение</p>
+                </div>
+                <div class="chat-tools">
+                    <button id="btn-server-roster" class="invite-button hidden" type="button" aria-controls="server-roster" aria-expanded="false">Участники</button>
+                    <span id="call-status" class="call-status" aria-live="polite"></span>
+                    <button id="call-button" class="call-button hidden" type="button" disabled
+                            aria-label="Позвонить" title="Позвонить">
+                        <svg class="call-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                            <path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24
+                                     11.36 11.36 0 0 0 3.57.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1
+                                     1-1h3.5a1 1 0 0 1 1 1 11.36 11.36 0 0 0 .57 3.57 1 1 0 0 1-.25 1.02z"/>
+                        </svg>
+                        <span class="call-label">Позвонить</span>
+                    </button>
+                    <button id="https-upgrade" class="https-upgrade hidden" type="button"
+                            title="Камеру и микрофон браузер отдаёт только на защищённом адресе">
+                        Позвонить по HTTPS
+                    </button>
+                    <button id="room-invite" class="invite-button hidden" type="button" disabled>
+                        + Участник
+                    </button>
+                    <button id="show-keys" class="invite-button hidden" type="button">Ключи E2E</button>
+                    <span id="voice-status" class="voice-status" aria-live="polite">Голос выключен</span>
+                    <button id="voice-quick-leave" class="invite-button hidden" type="button">Выйти из голоса</button>
+                </div>
+            </header>
+
+            <section id="video-panel" class="video-panel hidden" aria-label="Участники звонка">
+                <div id="voice-focus" class="voice-focus hidden"></div>
+                <div id="voice-tiles" class="voice-tiles"></div>
+                <button id="voice-play-audio" class="voice-button voice-enable-audio hidden" type="button">Включить звук звонка</button>
+                <p id="screen-share-status" role="status"></p>
+                <button id="voice-join-group" class="primary voice-join-group hidden" type="button">Подключиться</button>
+                <div class="voice-toolbar" role="group" aria-label="Управление звонком">
+                    <button id="voice-panel-mute" class="voice-button" type="button" aria-pressed="false" aria-label="Микрофон" title="Микрофон">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3m-4 0h8"/></svg>
+                    </button>
+                    <button id="voice-panel-deafen" class="voice-button" type="button" aria-pressed="false" aria-label="Звук звонка" title="Звук звонка">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15v-3a9 9 0 0 1 18 0v3"/><rect x="3" y="13" width="5" height="7" rx="2"/><rect x="16" y="13" width="5" height="7" rx="2"/></svg>
+                    </button>
+                    <button id="voice-ptt" class="voice-button hidden" type="button" aria-pressed="false" aria-label="Удерживать для разговора" title="Удерживать для разговора">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3m-4 0h8"/></svg>
+                    </button>
+                    <button id="voice-camera" class="voice-button hidden" type="button" aria-pressed="false" aria-label="Камера" title="Камера">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg>
+                    </button>
+                    <button id="voice-screen" class="voice-button hidden" type="button" aria-pressed="false" aria-label="Демонстрация экрана" title="Демонстрация экрана">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M12 17v4m-5 0h10m-5-7V7m-3 3 3-3 3 3"/></svg>
+                    </button>
+                    <!-- belka-watch:start -->
+                    <button id="watch-open" class="voice-button hidden" type="button" aria-label="Совместный просмотр" title="Совместный просмотр">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>
+                    </button>
+                    <!-- belka-watch:end -->
+                    <button id="voice-settings" class="voice-button" type="button" aria-label="Настройки устройств" title="Настройки устройств">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-settings"/></svg>
+                    </button>
+                    <button id="voice-leave" class="voice-button voice-hangup" type="button" aria-label="Завершить звонок" title="Завершить звонок">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16v-3a2 2 0 0 1 1-2 16 16 0 0 1 16 0 2 2 0 0 1 1 2v3h-5v-3a10 10 0 0 0-8 0v3z"/></svg>
+                    </button>
+                    <button id="voice-invite" class="voice-button hidden" type="button" aria-label="Добавить друга в звонок" title="Добавить друга в звонок">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M20 6v8m-4-4h8"/></svg>
+                    </button>
+                </div>
+            </section>
+            <!-- belka-watch:start -->
+            <section id="watch-panel" class="watch-panel hidden" aria-label="Совместный просмотр">
+                <header>
+                    <strong>Совместный просмотр</strong>
+                    <button id="watch-join" class="invite-button" type="button">Смотреть</button>
+                    <button id="watch-hide" class="invite-button hidden" type="button">Скрыть плеер</button>
+                </header>
+                <div id="watch-player"></div>
+                <p id="watch-drift" class="watch-drift hidden" role="status">Подождите, похоже у вас рассинхрон — чиню…</p>
+                <div id="watch-host-controls" class="hidden">
+                    <button id="watch-play" class="invite-button" type="button">Воспроизвести</button>
+                    <form id="watch-seek">
+                        <input id="watch-time" type="number" min="0" max="604800" step="1" required placeholder="Секунды" aria-label="Позиция в секундах">
+                        <button class="invite-button" type="submit">Перейти</button>
+                    </form>
+                    <button id="watch-stop" class="invite-button" type="button">Завершить просмотр</button>
+                </div>
+            </section>
+            <!-- belka-watch:end -->
+            <button id="older-messages" class="invite-button hidden" type="button">Загрузить предыдущие сообщения</button>
+            <div id="messages-loading" class="messages-loading hidden" role="status">
+                <span class="loading-dots"><span class="loading-dot"></span><span class="loading-dot"></span><span class="loading-dot"></span></span>
+                <span>Подождите, диалог загружается</span>
+            </div>
+            <div id="messages" class="messages"></div>
+            <div id="history-reset" class="history-reset hidden" role="status">
+                <strong>История очищена</strong>
+                <span>Старые сообщения удалены для экономии ресурсов сервера.</span>
+            </div>
+            <div id="remote-audio-container" class="remote-audio-container" aria-hidden="true"></div>
+
+            <p id="message-status" class="message-status error" role="status"></p>
+            <div id="voice-rec" class="voice-rec hidden" role="status">
+                <span class="rec-dot"></span>
+                <span id="voice-rec-time">0:00 / 0:30</span>
+                <button id="voice-rec-cancel" class="invite-button" type="button">Отмена</button>
+                <button id="voice-rec-send" class="primary" type="button">Отправить</button>
+            </div>
+            <div class="composer">
+                <div id="message-muted" class="message-muted hidden" role="status">Ты в муте за флуд/спам</div>
+                <input id="message-input" type="text" placeholder="Написать сообщение…" disabled>
+                <span id="message-count" class="message-count" aria-hidden="true">0 / {{MESSAGE_LIMIT}}</span>
+                <button id="btn-attach" class="invite-button" type="button" disabled title="Прикрепить файл" aria-label="Прикрепить файл"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.5 11.5 22a4.95 4.95 0 1 1-7-7l9-9a3.3 3.3 0 0 1 4.7 4.7l-9.6 9.6a1.65 1.65 0 0 1-2.4-2.4l8.9-8.9"/></svg></button>
+                <input id="file-input" type="file" hidden>
+                <button id="btn-voice" class="invite-button hidden" type="button" disabled title="Голосовое сообщение (только личка, до 30 секунд)" aria-label="Голосовое сообщение"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3m-4 0h8"/></svg></button>
+                <button id="btn-send" class="primary" disabled>Отправить</button>
+            </div>
+        </main>
+        <aside id="server-roster" class="server-roster hidden" aria-label="Участники сервера">
+            <header><strong id="server-roster-title">Участники</strong><button id="server-roster-close" class="link" type="button" aria-label="Свернуть участников">×</button></header>
+            <div id="server-roster-list"></div>
+        </aside>
+    </div>
+
+    <dialog id="key-dialog">
+        <form method="dialog">
+            <h2>Ключи участников</h2>
+            <p>Сверьте отпечатки с участниками через другой доверенный канал.</p>
+            <ul id="key-list"></ul>
+            <button class="secondary">Закрыть</button>
+        </form>
+    </dialog>
+
+
+    <dialog id="totp-dialog">
+        <form id="totp-form">
+            <h2>Двухфакторная аутентификация</h2>
+            <p id="totp-instructions"></p>
+            <code id="totp-seed" class="hidden"></code>
+            <label>Пароль<input id="totp-password" type="password" autocomplete="current-password" required></label>
+            <label id="totp-code-label" class="hidden">Код из приложения<input id="totp-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}"></label>
+            <p id="totp-status" class="error" role="status"></p>
+            <button id="totp-submit" class="primary" type="submit"></button>
+            <button id="totp-close" class="secondary" type="button">Закрыть</button>
+        </form>
+    </dialog>
+
+    <dialog id="media-dialog">
+        <form method="dialog">
+            <h2>Звук и видео</h2>
+            <label>Микрофон<select id="media-microphone"></select></label>
+            <label>Камера<select id="media-camera"></select></label>
+            <label id="media-output-label">Вывод звука<select id="media-output"></select></label>
+            <label id="media-screen-audio-label">Звук демонстрации<select id="media-screen-audio"></select>
+                <small>Выбери системный монитор или виртуальный вход, если браузер не захватывает звук экрана. Не выбирай микрофон для системного звука.</small>
+            </label>
+            <label><input id="media-noise" type="checkbox" checked> Шумоподавление браузера</label>
+            <label><input id="media-push" type="checkbox"> Нажми и говори (пробел вне поля ввода или кнопка)</label>
+            <p id="media-status" role="status"></p>
+            <button class="secondary">Закрыть</button>
+        </form>
+    </dialog>
+
+    <dialog id="patch-dialog">
+        <form method="dialog">
+            <h2>Что нового</h2>
+            <div id="patch-list"><p class="ui-hint">Загружаем…</p></div>
+            <div id="patch-admin-form" class="hidden">
+                <h3>Новая запись (админ)</h3>
+                <label>Версия<input id="patch-version" class="ui-input" maxlength="32" placeholder="2.10"></label>
+                <label>Заголовок<input id="patch-title" class="ui-input" maxlength="160" placeholder="Коротко о главном"></label>
+                <label>Текст<textarea id="patch-body" class="ui-input" rows="6" maxlength="20000"></textarea></label>
+                <button id="patch-create" class="ui-button primary" type="button">Добавить запись</button>
+                <p id="patch-admin-status" class="settings-status" role="status"></p>
+            </div>
+        </form>
+    </dialog>
+
+    <div id="incoming-call" class="call-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="incoming-call-title">
+        <div class="call-dialog">
+            <div class="call-avatar" aria-hidden="true">☎</div>
+            <span class="eyebrow">ВХОДЯЩИЙ ЗВОНОК</span>
+            <h2 id="incoming-call-title">Вам звонят</h2>
+            <p id="incoming-call-subtitle">Личный аудиозвонок</p>
+            <div class="call-actions">
+                <button id="call-decline" class="call-decline" type="button">Отклонить</button>
+                <button id="call-accept" class="call-accept" type="button">Принять</button>
+                <button id="incoming-https" class="https-upgrade hidden" type="button">
+                    Принять звонок по HTTPS
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div id="outgoing-call" class="call-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="outgoing-call-title">
+        <div class="call-dialog">
+            <div class="call-avatar" aria-hidden="true">☎</div>
+            <span class="eyebrow">ИСХОДЯЩИЙ ЗВОНОК</span>
+            <h2 id="outgoing-call-title"></h2>
+            <p>Ожидаем ответа…</p>
+            <div class="call-actions">
+                <button id="call-cancel" class="call-decline" type="button">Отменить вызов</button>
+            </div>
+        </div>
+    </div>
+
+    <aside id="settings-drawer" class="settings-drawer" aria-hidden="true" aria-label="Настройки">
+        <div class="settings-head">
+            <h2>Настройки</h2>
+            <button id="settings-close" class="icon-button" type="button" aria-label="Закрыть настройки">×</button>
+        </div>
+        <section class="settings-section">
+            <h3>Профиль</h3>
+            <div id="settings-identity" class="settings-identity"></div>
+            <label class="settings-label" for="settings-bio">
+                О себе <span id="settings-bio-count" class="settings-count">0 / 100</span>
+            </label>
+            <textarea id="settings-bio" maxlength="100" rows="3"
+                      placeholder="Пара слов о себе. Ссылки запрещены."></textarea>
+            <div id="settings-link-row" class="settings-link hidden">
+                <span class="settings-label">Ссылка артиста</span>
+                <a id="settings-link" href="#" target="_blank" rel="noopener noreferrer nofollow"></a>
+            </div>
+            <button id="settings-save" class="primary" type="button">Сохранить</button>
+            <p id="settings-status" class="settings-status" role="status"></p>
+        </section>
+        <section class="settings-section">
+            <h3>Приватность</h3>
+            <label class="settings-label" for="settings-privacy">Кто может писать в личку</label>
+            <select id="settings-privacy">
+                <option value="all">Все</option>
+                <option value="friends">Только друзья</option>
+            </select>
+        </section>
+        <section class="settings-section">
+            <h3>Значок</h3>
+            <p id="settings-badge-state" class="ui-hint"></p>
+            <button id="settings-badge-request" class="secondary" type="button">Подать заявку на значок</button>
+        </section>
+        <section class="settings-section">
+            <h3>Оформление</h3>
+            <label for="settings-accent">Цвет акцента</label>
+            <input id="settings-accent" type="color" value="#ffffff">
+        </section>
+        <section class="settings-section">
+            <h3>Звук и видео</h3>
+            <button id="settings-media" class="secondary" type="button">
+                Устройства, шумодав, push-to-talk
+            </button>
+        </section>
+    </aside>
+    <div id="settings-backdrop" class="settings-backdrop"></div>
+    <button id="return-to-call" class="return-to-call hidden" type="button" aria-label="Вернуться в звонок" title="Вернуться в звонок">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h3l1 5-2 2a13 13 0 0 0 5 5l2-2 5 1v3a3 3 0 0 1-3 3C10 20 4 14 4 6a3 3 0 0 1 3-3z"/></svg>
+    </button>
+
+    <script src="accent.js?v=1"></script>
+    <script src="ui.js?v=6"></script>
+    <script src="crypto.js?v=3"></script>
+    <script src="sounds.js?v=2"></script>
+    <script src="fileshare.js?v=1"></script>
+    <!-- Консоль сервера и трансляции: отдельные файлы, чтобы app.js остался
+         про переписку. Оба модуля ничего не делают при загрузке — только
+         объявляют себя, поэтому порядок «до app.js» безопасен. -->
+    <script src="voice-media.js?v=6"></script>
+    <script src="voice-ui.js?v=12"></script>
+    <script src="directory.js?v=3"></script>
+    <script src="console.js?v=10"></script>
+    <script src="watch.js?v=3"></script>
+    <script src="app.js?v=18"></script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+    .video-panel {
+        flex-direction: column;
+        gap: 6px;
+        padding: 8px 8px 58px;
+    }
+
+    .voice-focused .voice-tiles {
+        flex: 0 0 min(24%, 64px);
+        flex-direction: row;
+        align-items: flex-start;
+        overflow-x: auto;
+    }
+
+    .voice-focused .voice-tiles::before { display: none; }
+    .voice-focused .voice-tile { width: 92px; }
+    .voice-toolbar { max-width: calc(100% - 12px); overflow-x: auto; bottom: 4px; }
+    .voice-toolbar button { flex-shrink: 0; min-width: 42px; min-height: 42px; }
+    .watch-panel { flex: 0 1 auto; max-height: 44dvh; padding: 8px; }
+    .watch-panel iframe { width: 100%; height: auto; min-height: 0; aspect-ratio: 16 / 9; }
+    .watch-panel .invite-button { min-height: 42px; }
+    dialog { max-height: calc(100dvh - 16px); overflow-y: auto; }
+}

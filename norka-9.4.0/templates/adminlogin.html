@@ -1,0 +1,12 @@
+{% extends "layout.html" %}
+{% block content %}
+<div class="gate">
+  <form class="panel narrow" method="post" action="/admin/login">
+    <h1 class="h1">Вход в админку</h1>
+    {% if error %}<div class="note bad">{{ error }}</div>{% endif %}
+    <div class="field"><label for="user">Логин</label><input type="text" id="user" name="user" autocomplete="username" required></div>
+    <div class="field"><label for="pass">Пароль</label><input type="password" id="pass" name="pass" autocomplete="current-password" required></div>
+    <div class="actions"><button class="btn primary" type="submit">Войти</button></div>
+  </form>
+</div>
+{% endblock %}

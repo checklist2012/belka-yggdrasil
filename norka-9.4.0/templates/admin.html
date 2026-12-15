@@ -1,0 +1,60 @@
+{% extends "layout.html" %}
+{% block content %}
+<h1 class="h1">Настройки медиатеки</h1>
+{% if saved %}<div class="note ok">Сохранено</div>{% endif %}
+<form class="panel" method="post" action="/admin/save">
+  <input type="hidden" name="t" value="{{ csrf }}">
+  <h2 class="h2">Оформление</h2>
+  <div class="field color">
+    <label for="accent">Акцентный цвет</label>
+    <div class="colorrow">
+      <input type="color" id="accent" name="accent" value="{{ accent }}">
+      <input type="text" id="accenthex" value="{{ accent }}" pattern="#?[0-9a-fA-F]{3,6}" spellcheck="false" aria-label="Цвет в hex">
+      <button type="button" class="btn small" data-reset-accent>Цвет по умолчанию</button>
+    </div>
+  </div>
+  <div class="field"><label for="fx">Фоновый эффект</label><select id="fx" name="fx">
+    {% for value, label in [('', 'Цвет темы'), ('blobs', 'Пятна'), ('blood', 'Капли'), ('water', 'Вода'), ('scan', 'Сканирование'), ('ink', 'Чернила'), ('none', 'Без эффекта')] %}
+    <option value="{{ value }}"{% if fx == value %} selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select></div>
+  <div class="field"><label for="trail">След курсора</label><select id="trail" name="trail">
+    {% for value, label in [('', 'Цвет темы'), ('blood', 'Капли'), ('spark', 'Искры'), ('ink', 'Чернила'), ('none', 'Выключен')] %}
+    <option value="{{ value }}"{% if trail == value %} selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select></div>
+  <div class="grid2">
+    <div class="field"><label for="speed">Скорость эффекта <b data-out="speed">{{ speed }}</b></label><input type="range" id="speed" name="speed" min="0" max="100" value="{{ speed }}"></div>
+    <div class="field"><label for="density">Плотность <b data-out="density">{{ density }}</b></label><input type="range" id="density" name="density" min="0" max="100" value="{{ density }}"></div>
+    <div class="field"><label for="blur">Размытие <b data-out="blur">{{ blur }}</b></label><input type="range" id="blur" name="blur" min="0" max="100" value="{{ blur }}"></div>
+  </div>
+  <h2 class="h2">Вход в админку</h2>
+  <div class="field"><label for="user">Логин</label><input type="text" id="user" name="user" value="{{ user }}" autocomplete="username"></div>
+  <div class="field"><label for="pass">Новый пароль</label><input type="password" id="pass" name="pass" placeholder="Оставьте пустым, чтобы не менять" autocomplete="new-password"></div>
+  <div class="actions"><button class="btn primary" type="submit">Сохранить настройки</button></div>
+</form>
+
+<h2 class="h2">Описания медиатеки</h2>
+<p class="hint">Эти подписи и описания сохраняются в <code>titles.json</code> и не меняют файлы на флешке.</p>
+{% for row in rows %}
+<details class="panel folder">
+  <summary><span class="sum-name">{{ row.name }}</span><span class="sum-rel">{{ row.rel }}</span></summary>
+  <form method="post" action="/admin/title">
+    <input type="hidden" name="t" value="{{ csrf }}"><input type="hidden" name="rel" value="{{ row.rel }}">
+    <div class="grid2">
+      <div class="field"><label>Название</label><input type="text" name="name" value="{{ row.name_custom }}" placeholder="{{ row.name }}"></div>
+      <div class="field"><label>Год</label><input type="text" name="year" value="{{ row.year }}" maxlength="16"></div>
+      <div class="field"><label>Статус</label><input type="text" name="status" value="{{ row.status }}" maxlength="64" placeholder="завершён / выходит"></div>
+      <div class="field"><label>Оценка (0–10)</label><input type="number" name="rating" min="0" max="10" value="{{ row.rating }}"></div>
+      <div class="field"><label>Акцент папки</label><input type="color" name="accent" value="{{ row.accent or accent }}"></div>
+    </div>
+    <div class="field"><label>Описание</label><textarea name="desc" rows="5">{{ row.desc }}</textarea></div>
+    <div class="actions"><button class="btn primary" type="submit">Сохранить описание</button><a class="btn" href="{{ row.url }}">Открыть папку</a></div>
+  </form>
+</details>
+{% else %}
+<div class="void"><p>Папок с видео пока не найдено</p><span>Проверьте корень медиатеки в настройках OpenWrt.</span></div>
+{% endfor %}
+<form method="post" action="/admin/logout" class="logout"><input type="hidden" name="t" value="{{ csrf }}"><button class="btn" type="submit">Выйти</button></form>
+<script src="/www/admin.js?v=94" defer></script>
+{% endblock %}

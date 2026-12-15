@@ -1,0 +1,6 @@
+{% extends "layout.html" %}
+{% block content %}
+<h1 class="h1">Архив не читается</h1>
+<div class="void bad"><p>{{ name }}</p><span>Файл повреждён или внутри нет изображений.</span></div>
+<div class="actions"><a class="btn primary" href="/f/{{ url }}">Скачать оригинал</a><a class="btn" href="/b/{{ parent_url }}">Вернуться в папку</a></div>
+{% endblock %}

@@ -1,0 +1,56 @@
+[package]
+name = "belka"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+default = ["watch"]
+# Совместный просмотр: только Clearnet-сборка. OpenWrt/Ygg собирается
+# с --no-default-features — роута, веб-кода панели и watch.js там нет.
+watch = []
+
+[dependencies]
+socket2 = "0.6"
+# Веб-фреймворк. Фича "json" включает работу с JSON-запросами/ответами,
+# фича "ws" — поддержку WebSocket.
+axum = { version = "0.8", features = ["json", "ws"] }
+
+# Асинхронный движок.
+tokio = { version = "1", features = ["full"] }
+
+# Работа с базой данных (SQLite).
+sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite"] }
+
+# Сериализация данных (структуры <-> JSON).
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+
+# Безопасное хеширование паролей.
+argon2 = "0.5"
+totp-rs = { version = "6.0", default-features = false, features = ["std"] }
+data-encoding = "2"
+
+# Генератор случайных чисел (для "соли" при хешировании пароля).
+rand_core = { version = "0.6", features = ["getrandom"] }
+
+# Подпись и проверка JWT-токенов (сессии).
+jsonwebtoken = "9"
+sha2 = "0.10"
+hmac = "0.12"
+async-trait = "0.1"
+turn = "0.17.3"
+webrtc-util = { version = "0.17.1", default-features = false, features = ["conn", "vnet"] }
+
+tower-http = { version = "0.6", features = ["set-header"] }
+
+# Чтение AndroidManifest.xml из APK для сверки версии Android-клиента
+# (ручной файл с флешки роутера может быть без сайдкара).
+zip = { version = "2", default-features = false, features = ["deflate"] }
+# Потоковая отдача APK (31 МБ нельзя целиком держать в RAM роутера).
+tokio-util = { version = "0.7", features = ["io"] }
+
+# Меньше размер бинаря и чуть быстрее старт: символы не нужны в проде.
+[profile.release]
+strip = true
+lto = "thin"

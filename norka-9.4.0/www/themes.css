@@ -1,0 +1,158 @@
+/* ═══════════════════════════════════════════════════════════════
+   Тема «кровь» — единственная.
+
+   Правило оформления: ни одного border-radius. Углы острые, как на
+   вырезке из бумаги. Всё цветовое выводится из одной переменной
+   --accent через color-mix, поэтому смена цвета в админке меняет
+   весь сайт, а не отдельные элементы.
+   ═══════════════════════════════════════════════════════════════ */
+
+.th-blood {
+  --bg: #000;
+  --panel: #101010;
+  --hover: #191919;
+  --ink: #eee;
+  --dim: #aaa;
+  --line: #292929;
+  --fx-op: .55;
+
+  background: var(--bg);
+}
+
+/* ── шапка ─────────────────────────────────────────────────── */
+
+.th-blood .bar {
+  border-bottom-color: color-mix(in srgb, var(--accent) 22%, var(--line));
+}
+
+.th-blood .logo-dot {
+  animation: beat 2.6s ease-in-out infinite;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+@keyframes beat {
+  0%, 100% { transform: rotate(45deg) scale(1); }
+  8%       { transform: rotate(45deg) scale(1.28); }
+  16%      { transform: rotate(45deg) scale(1); }
+  24%      { transform: rotate(45deg) scale(1.18); }
+  32%      { transform: rotate(45deg) scale(1); }
+}
+
+.th-blood .find input {
+  background: color-mix(in srgb, var(--panel) 80%, transparent);
+}
+
+.th-blood .find input::placeholder { color: color-mix(in srgb, var(--dim) 80%, transparent); }
+
+/* ── каталог ───────────────────────────────────────────────── */
+
+.th-blood .tile::after {
+  content: "";
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 2px;
+  background: var(--accent);
+  transform: scaleY(0);
+  transform-origin: top;
+  transition: transform .22s ease;
+}
+.th-blood .tile:hover::after { transform: scaleY(1); }
+
+.th-blood .tile:hover .tile-name { color: color-mix(in srgb, var(--accent) 78%, var(--ink)); }
+
+/* Капля под строкой при наведении: растёт сверху вниз. */
+.th-blood .tile:hover .tile-plate {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent),
+              0 6px 22px -8px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+/* ── кнопки ────────────────────────────────────────────────── */
+
+.th-blood .btn {
+  position: relative;
+  overflow: hidden;
+}
+.th-blood .btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom,
+    color-mix(in srgb, var(--accent) 14%, transparent),
+    transparent 60%);
+  transform: translateY(-100%);
+  transition: transform .3s ease;
+}
+.th-blood .btn:hover::before { transform: translateY(0); }
+
+.th-blood .btn.primary {
+  color: var(--accent-ink, #000);
+  background: var(--accent);
+  box-shadow: 0 0 24px -10px var(--accent);
+}
+
+.th-blood .btn.primary:hover {
+  animation: bleed 1.8s ease-in-out infinite;
+}
+
+@keyframes bleed {
+  0%, 100% { box-shadow: 0 0 24px -10px var(--accent); }
+  50%      { box-shadow: 0 0 34px -6px var(--accent); }
+}
+
+/* ── оценка ────────────────────────────────────────────────── */
+
+.th-blood .rating .dot.on {
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+/* ── плеер ─────────────────────────────────────────────────── */
+
+/* Плеер без рамки и без внешней тени: тема не должна возвращать обводку,
+   иначе она снова окажется поверх полноэкранного видео. */
+.th-blood .np {
+  border: 0;
+  box-shadow: none;
+}
+
+.th-blood .np-big {
+  border-radius: 50%;
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--accent) 16%, transparent),
+              0 0 48px -8px var(--accent);
+}
+
+.th-blood .np-ctl {
+  background: linear-gradient(to top,
+    color-mix(in srgb, #000 88%, transparent),
+    transparent);
+}
+
+.th-blood .pl-item.cur .pl-n { color: var(--accent); }
+
+/* ── панели админки ────────────────────────────────────────── */
+
+.th-blood .panel {
+  border-color: color-mix(in srgb, var(--accent) 12%, var(--line));
+}
+
+.th-blood .folder[open] {
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
+}
+
+.th-blood .field input[type=color] {
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
+}
+
+/* ── выделение текста ──────────────────────────────────────── */
+
+.th-blood ::selection {
+  background: color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--accent-ink, #000);
+}
+
+/* ── фокус с клавиатуры ────────────────────────────────────── */
+
+.th-blood :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

@@ -1,0 +1,393 @@
+'use strict';
+
+const BelkaMedia = (() => {
+    const MIC = 0;
+    const CAMERA = 1;
+    const SCREEN = 2;
+    const SCREEN_AUDIO = 3;
+    const RATE = 24000;
+    const MAX_PAYLOAD = 55 * 1024;
+    const sources = new Map();
+    let context = null;
+    let worklet = null;
+    let socket = null;
+    let reconnect = null;
+    let room = null;
+    let ticket = null;
+    let ready = false;
+    let keys = null;
+    let error = '';
+
+    // Браузер без AudioWorklet/captureStream (старый Safari) не тянет
+    // websocket-медиа: тогда интерфейс откатывается на WebRTC-путь.
+    const mediaSupported = () => typeof HTMLCanvasElement !== 'undefined'
+        && typeof HTMLCanvasElement.prototype.captureStream === 'function'
+        && typeof window.AudioWorkletNode === 'function'
+        && typeof (window.AudioContext || window.webkitAudioContext) === 'function';
+    const enabled = () => rtcConfig.mediaTransport === 'websocket' && mediaSupported();
+
+    function resume() {
+        const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextCtor) return;
+        if (!context) {
+            context = new AudioContextCtor({ latencyHint: 'balanced' });
+            context.onstatechange = renderVoiceUi;
+        }
+        context.resume().catch(() => {});
+    }
+
+    function status() {
+        if (error) return error;
+        if (!ready || [...peerConnections.values()].some((peer) => peer.media && !peer.media.key)) {
+            return 'Подключаем звук и видео…';
+        }
+        if (context?.state === 'suspended') return 'Нажмите «Включить звук звонка»';
+        return '';
+    }
+
+    function stop() {
+        clearTimeout(reconnect);
+        const previous = socket;
+        socket = null;
+        previous?.close();
+        ready = false;
+        room = ticket = keys = null;
+        error = '';
+        for (const source of sources.values()) source.stop();
+        sources.clear();
+        context?.suspend().catch(() => {});
+    }
+
+    function join(id, mediaTicket) {
+        stop();
+        room = id;
+        ticket = mediaTicket;
+        resume();
+        // Chrome часто держит AudioContext suspended, потому что join пришёл
+        // после await на getUserMedia и жест браузера уже не засчитан: без
+        // этого звук ждёт первого клика где угодно (а то и минутами).
+        window.addEventListener('pointerdown', resume, { once: true });
+        window.addEventListener('keydown', resume, { once: true });
+        if (!context?.audioWorklet || !HTMLCanvasElement.prototype.captureStream) {
+            error = 'Браузер не поддерживает звук и видео Belka';
+            renderVoiceUi();
+            return;
+        }
+        worklet ??= context.audioWorklet.addModule('/voice-capture.js?v=2').catch((err) => {
+            worklet = null;
+            throw err;
+        });
+        sync();
+        connect();
+    }
+
+    function connect() {
+        if (!ticket || !wsConnected) return;
+        const connection = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/voice-media/${room}`);
+        socket = connection;
+        connection.binaryType = 'arraybuffer';
+        connection.onopen = () => connection.send(ticket);
+        connection.onmessage = ({ data }) => {
+            if (socket !== connection) return;
+            if (data === 'ready') {
+                ready = true;
+                renderVoiceUi();
+            } else if (data instanceof ArrayBuffer) {
+                receive(data);
+            }
+        };
+        connection.onclose = () => {
+            if (socket !== connection) return;
+            socket = null;
+            ready = false;
+            renderVoiceUi();
+            reconnect = setTimeout(connect, 1200);
+        };
+    }
+
+    async function peerKey(id) {
+        const activeRoom = room;
+        keys ??= conversationKeys(activeRoom).catch(() => null);
+        let members = await keys;
+        if (room !== activeRoom) throw new Error('Вызов завершён');
+        if (!members?.some((member) => member.user_id === id)) {
+            keys = conversationKeys(activeRoom).catch(() => null);
+            members = await keys;
+        }
+        const member = members?.find((entry) => entry.user_id === id);
+        if (!member || room !== activeRoom) throw new Error('Не удалось получить ключ участника звонка');
+        return BelkaCrypto.pairKey(cryptoSession, member);
+    }
+
+    function addPeer(id, peer) {
+        peer.media = { key: null, queues: new Map(), pending: new Set(), audio: new Map(), video: new Map() };
+        peerKey(id).then((key) => {
+            peer.media.key = key;
+            if (peerConnections.get(id) === peer) renderVoiceUi();
+        }).catch((failure) => {
+            if (peerConnections.get(id) !== peer) return;
+            error = failure.message;
+            renderVoiceUi();
+        });
+    }
+
+    function closePeer(peer) {
+        for (const output of peer.media?.audio.values() || []) output.destination.disconnect();
+        for (const output of peer.media?.video.values() || []) output.track?.stop();
+        peer.audio.srcObject = peer.screenAudio.srcObject = null;
+    }
+
+    // Видео не должно душить голос: у аудио запас на отправку большой,
+    // у видео — маленький, кадры при отставании лучше просто терять.
+    // ВАЖНО: звук экрана (SCREEN_AUDIO) — это аудио, а не видео: раньше он
+    // попадал в лимит 48 КБ вместе с кадрами демки, и пока очередь сокета
+    // была занята видео, publish() молча не отправлял звук экрана — он
+    // появлялся короткими всплесками при дренировании очереди.
+    function bufferedLimit(kind) {
+        return (kind === MIC || kind === SCREEN_AUDIO) ? 256 * 1024 : 48 * 1024;
+    }
+
+    function targets(kind) {
+        if (!ready || socket?.bufferedAmount > bufferedLimit(kind)) return [];
+        return [...peerConnections].filter(([, peer]) => peer.media?.key
+            && (kind < SCREEN || peer.watchesScreen) && !peer.media.pending.has(kind));
+    }
+
+    // VAD-гейт аудио: тишину не шлём 50 раз в секунду каждому пиру,
+    // только keepalive раз в 240 мс (приёмник держит очередь живой).
+    const audioGate = new Map();
+
+    function publish(kind, bytes) {
+        if (bytes.byteLength > MAX_PAYLOAD) return;
+        if (kind === MIC || kind === SCREEN_AUDIO) {
+            const pcm = new Int16Array(bytes);
+            let peak = 0;
+            for (let i = 0; i < pcm.length; i++) {
+                const v = pcm[i] < 0 ? -pcm[i] : pcm[i];
+                if (v > peak) peak = v;
+                if (peak >= 300) break;
+            }
+            const gateNow = performance.now();
+            const gate = audioGate.get(kind) || { loud: 0, sent: 0 };
+            if (peak >= 300) gate.loud = gateNow;
+            if (gateNow - gate.loud > 250 && gateNow - gate.sent < 240) return;
+            gate.sent = gateNow;
+            audioGate.set(kind, gate);
+        }
+        const connection = socket;
+        const activeRoom = room;
+        for (const [id, peer] of targets(kind)) {
+            // Захватываем объект media: addPeer мог заменить его, пока seal летел,
+            // и finally чистил pending уже нового объекта.
+            const media = peer.media;
+            media.pending.add(kind);
+            BelkaCrypto.sealMedia(media.key, activeRoom, myId, id, kind, bytes).then(({ iv, ciphertext }) => {
+                if (socket !== connection || !ready || connection.bufferedAmount > bufferedLimit(kind)
+                    || peerConnections.get(id) !== peer || peer.media !== media
+                    || (kind >= SCREEN && !peer.watchesScreen)) return;
+                const packet = new Uint8Array(21 + ciphertext.byteLength);
+                new DataView(packet.buffer).setBigInt64(0, BigInt(id));
+                packet[8] = kind;
+                packet.set(iv, 9);
+                packet.set(new Uint8Array(ciphertext), 21);
+                connection.send(packet);
+            }).catch(console.error).finally(() => media.pending.delete(kind));
+        }
+    }
+
+    function setSource(kind, track) {
+        if (sources.get(kind)?.track === track) return;
+        sources.get(kind)?.stop();
+        sources.delete(kind);
+        if (!track) return;
+        const source = { track, stop() {} };
+        sources.set(kind, source);
+        if (kind === MIC || kind === SCREEN_AUDIO) {
+            worklet.then(() => {
+                if (sources.get(kind) !== source) return;
+                const input = context.createMediaStreamSource(new MediaStream([track]));
+                const node = new AudioWorkletNode(context, 'belka-capture', { numberOfOutputs: 0 });
+                node.port.onmessage = ({ data }) => {
+                    if (track.enabled && sources.get(kind) === source) publish(kind, data);
+                };
+                input.connect(node);
+                source.stop = () => {
+                    input.disconnect();
+                    node.port.close();
+                };
+            }).catch(() => {
+                if (sources.get(kind) !== source) return;
+                error = 'Не удалось запустить захват звука';
+                renderVoiceUi();
+            });
+        } else {
+            const video = document.createElement('video');
+            video.muted = video.playsInline = true;
+            video.srcObject = new MediaStream([track]);
+            video.play().catch(() => {});
+            const canvas = document.createElement('canvas');
+            const draw = canvas.getContext('2d', { alpha: false });
+            let encoding = false;
+            const isScreen = kind === SCREEN;
+            const maxWidth = isScreen ? 854 : 640;
+            const maxHeight = isScreen ? 480 : 360;
+            const frameLimit = 40 * 1024;
+            // Миниатюра 16×9 для сравнения кадров: статичная картинка не
+            // кодируется и не шлётся заново (keepalive — раз в 900 мс).
+            const thumb = document.createElement('canvas');
+            thumb.width = 16;
+            thumb.height = 9;
+            const thumbCtx = thumb.getContext('2d', { willReadFrequently: true });
+            let lastSig = null;
+            let lastPubAt = 0;
+            const timer = setInterval(() => {
+                if (encoding || video.readyState < 2 || !video.videoWidth || !targets(kind).length) return;
+                thumbCtx.drawImage(video, 0, 0, 16, 9);
+                const px = thumbCtx.getImageData(0, 0, 16, 9).data;
+                const sig = new Array(144);
+                let diff = 0;
+                for (let i = 0; i < 144; i++) {
+                    sig[i] = (px[i * 4] * 77 + px[i * 4 + 1] * 150 + px[i * 4 + 2] * 29) >> 8;
+                    if (lastSig) diff += Math.abs(sig[i] - lastSig[i]);
+                }
+                const sigNow = performance.now();
+                if (lastSig && diff / 144 <= 3 && sigNow - lastPubAt < 900) return;
+                lastSig = sig;
+                lastPubAt = sigNow;
+                const scale = Math.min(1, maxWidth / video.videoWidth, maxHeight / video.videoHeight);
+                const width = Math.max(1, Math.round(video.videoWidth * scale));
+                const height = Math.max(1, Math.round(video.videoHeight * scale));
+                if (canvas.width !== width || canvas.height !== height) {
+                    canvas.width = width;
+                    canvas.height = height;
+                }
+                draw.drawImage(video, 0, 0, width, height);
+                encoding = true;
+                const encode = (quality) => new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+                encode(0.5).then(async (blob) => {
+                    if (blob?.size > frameLimit) blob = await encode(0.3);
+                    if (blob?.size > frameLimit && sources.get(kind) === source) {
+                        canvas.width = Math.max(1, Math.round(width * 0.66));
+                        canvas.height = Math.max(1, Math.round(height * 0.66));
+                        draw.drawImage(video, 0, 0, canvas.width, canvas.height);
+                        blob = await encode(0.3);
+                    }
+                    if (!blob) return;
+                    const bytes = await blob.arrayBuffer();
+                    if (sources.get(kind) === source) publish(kind, bytes);
+                }).catch(console.error).finally(() => { encoding = false; });
+            // Вебка — около 14 кадров/с, демка — около 11: выше уже упирается
+            // не в таймер, а в кодирование JPEG и лимит буфера сокета, и
+            // кадры просто начнут выбрасываться.
+            }, isScreen ? 90 : 70);
+            source.stop = () => {
+                clearInterval(timer);
+                video.pause();
+                video.srcObject = null;
+            };
+        }
+    }
+
+    function sync() {
+        if (!ticket || !worklet) return;
+        setSource(MIC, localVoiceStream?.getAudioTracks()[0] || null);
+        setSource(CAMERA, visualTracks.camera);
+        setSource(SCREEN, visualTracks.screen);
+        setSource(SCREEN_AUDIO, screenAudioTrack);
+    }
+
+    function receive(data) {
+        if (!(data instanceof ArrayBuffer) || data.byteLength < 38) return;
+        const packet = new Uint8Array(data);
+        const id = Number(new DataView(data).getBigInt64(0));
+        const kind = packet[8];
+        const peer = peerConnections.get(id);
+        if (!peer?.media?.key || kind > SCREEN_AUDIO) return;
+        // Keep decryption and playback in arrival order for each track, with
+        // a small queue so a late frame cannot build up seconds of delay.
+        const queues = peer.media.queues;
+        const queue = queues.get(kind) || [];
+        const cap = (kind === MIC || kind === SCREEN_AUDIO) ? 12 : 5;
+        if (queue.length >= cap) return;
+        queue.push(packet);
+        queues.set(kind, queue);
+        if (queue.length === 1) drain(id, peer, kind, queue);
+    }
+
+    async function drain(id, peer, kind, queue) {
+        const activeRoom = room;
+        while (queue.length && peerConnections.get(id) === peer && room === activeRoom) {
+            try {
+                const data = await BelkaCrypto.openMedia(peer.media.key, activeRoom, id, myId, kind, queue[0]);
+                if (peerConnections.get(id) !== peer || room !== activeRoom) break;
+                if (kind === MIC || kind === SCREEN_AUDIO) play(peer, kind, data);
+                else await draw(id, peer, kind, data);
+            } catch (_) { /* Malformed or unauthenticated media packet. */ }
+            queue.shift();
+        }
+        queue.length = 0;
+    }
+
+    function play(peer, kind, data) {
+        if (data.byteLength !== RATE / 25) return;
+        let output = peer.media.audio.get(kind);
+        if (!output) {
+            const destination = context.createMediaStreamDestination();
+            output = { destination, next: 0 };
+            peer.media.audio.set(kind, output);
+            const sink = kind === MIC ? peer.audio : peer.screenAudio;
+            sink.srcObject = destination.stream;
+            BelkaVoice.render();
+        }
+        if (context.state !== 'running') return;
+        const now = context.currentTime;
+        if (output.next > now + 0.34) return;
+        const pcm = new Int16Array(data);
+        const buffer = context.createBuffer(1, pcm.length, RATE);
+        const samples = buffer.getChannelData(0);
+        for (let index = 0; index < pcm.length; index++) samples[index] = pcm[index] / 32768;
+        const source = context.createBufferSource();
+        source.buffer = buffer;
+        source.connect(output.destination);
+        // После длинного провала не ждём полные 120 мс: быстрее возвращаемся в звук.
+        const start = output.next < now - 0.25 ? now + 0.06 : output.next < now ? now + 0.12 : output.next;
+        source.start(start);
+        output.next = start + buffer.duration;
+    }
+
+    async function draw(id, peer, kind, data) {
+        const bitmap = await createImageBitmap(new Blob([data], { type: 'image/jpeg' }));
+        try {
+            // Вкладка свёрнута — кадр всё равно не виден: не рисуем в канвас,
+            // последний кадр остаётся на месте (и не тратим CPU на декод-рисование).
+            if (document.hidden) return;
+            if (peerConnections.get(id) !== peer || bitmap.width > 960 || bitmap.height > 540) return;
+            let output = peer.media.video.get(kind);
+            if (!output) {
+                const canvas = document.createElement('canvas');
+                canvas.width = bitmap.width;
+                canvas.height = bitmap.height;
+                const track = canvas.captureStream().getVideoTracks()[0];
+                if (!track) return;
+                output = { canvas, track, context: canvas.getContext('2d', { alpha: false }) };
+                peer.media.video.set(kind, output);
+                peer.videos[kind === CAMERA ? 'camera' : 'screen'] = track;
+                BelkaVoice.render();
+            }
+            // Собеседник повернул экран (портрет <-> ландшафт): канвас обязан
+            // принять размер нового кадра, иначе captureStream-трек навсегда
+            // остаётся в старой ориентации, а картинка растягивается в старый
+            // прямоугольник. Resize очищает канвас — рисуем сразу после.
+            if (output.canvas.width !== bitmap.width || output.canvas.height !== bitmap.height) {
+                output.canvas.width = bitmap.width;
+                output.canvas.height = bitmap.height;
+            }
+            output.context.drawImage(bitmap, 0, 0, output.canvas.width, output.canvas.height);
+        } finally {
+            bitmap.close();
+        }
+    }
+
+    return { enabled, join, stop, addPeer, closePeer, sync, resume, status,
+        needsAudio: () => enabled() && context?.state === 'suspended' && room !== null };
+})();

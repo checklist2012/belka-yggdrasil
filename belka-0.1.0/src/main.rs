@@ -6302,7 +6302,11 @@ async fn list_patch_notes(
 ) -> Result<Json<Vec<PatchNote>>, (StatusCode, String)> {
     current_user(&headers, &state.pool).await?;
     let rows: Vec<(i64, String, String, String, i64, i64, String)> = sqlx::query_as(
-        "SELECT id, version, title, body, created_at, updated_at, updated_by FROM patch_notes ORDER BY id DESC LIMIT 50",
+        // Сортировка по версии чисел, а не по id: сиды вставляются пачками,
+        // и порядок id не совпадает с хронологией релизов (2.29 после 2.30).
+        "SELECT id, version, title, body, created_at, updated_at, updated_by FROM patch_notes \
+         ORDER BY CAST(SUBSTR(version, 1, INSTR(version, '.') - 1) AS INTEGER) DESC, \
+                  CAST(SUBSTR(version, INSTR(version, '.') + 1) AS INTEGER) DESC, id DESC LIMIT 50",
     )
     .fetch_all(&state.pool)
     .await

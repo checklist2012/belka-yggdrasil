@@ -51,7 +51,7 @@ if [ "$CLEAN" = '--clean' ]; then
 	rm -f "$SBIN/belka-tls"
 	assets="$PREFIX/usr/share/belka/static"
 	if [ -d "$assets" ] && [ ! -L "$assets" ] && [ ! -L "$PREFIX/usr/share/belka" ]; then
-		for name in index.html style.css app.js console.js crypto.js fx.js party.js streams.js ui.js; do
+		for name in index.html style.css app.js console.js crypto.js ui.js; do
 			rm -f "$assets/$name"
 		done
 		rmdir "$assets" "$PREFIX/usr/share/belka" 2>/dev/null || true

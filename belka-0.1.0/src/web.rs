@@ -8,7 +8,10 @@ use axum::{
     routing::get,
 };
 
-pub async fn asset(uri: Uri) -> Response {
+pub async fn asset(
+    state: axum::extract::State<crate::AppState>,
+    uri: Uri,
+) -> Response {
     let audio: Option<(&str, &[u8])> = match uri.path() {
         "/notif.ogg" => Some(("audio/ogg", include_bytes!("../static/notif.ogg"))),
         "/ring.ogg" => Some(("audio/ogg", include_bytes!("../static/ring.ogg"))),
@@ -22,7 +25,14 @@ pub async fn asset(uri: Uri) -> Response {
     let (mime, content) = match uri.path() {
         "/" | "/index.html" => (
             "text/html; charset=utf-8",
-            include_str!(concat!(env!("OUT_DIR"), "/index.html")),
+            &*Box::leak(
+                include_str!(concat!(env!("OUT_DIR"), "/index.html"))
+                    .replace(
+                        "{{MESSAGE_LIMIT}}",
+                        &state.0.limits.read().await.message_limit.to_string(),
+                    )
+                    .into_boxed_str(),
+            ),
         ),
         "/style.css" => (
             "text/css; charset=utf-8",

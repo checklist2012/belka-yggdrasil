@@ -73,6 +73,7 @@ struct AppState {
     relay_tls: bool,
     online: Arc<Mutex<HashMap<i64, usize>>>,
     voice_media: voice_media::Clients,
+    limits: Arc<tokio::sync::RwLock<InstanceLimits>>,
     #[cfg(feature = "watch")]
     watch: watch::Sessions,
 }
@@ -625,6 +626,11 @@ async fn main() {
             "Исправлен hover интерфейса звонка при демонстрации экрана.\nСигналинг стал легче: меньше трафика и нагрузки.\nУскорена передача кадров видео.",
         ),
         (
+            "2.32",
+            "Лимиты, очистка и переводы до конца",
+            "Администратор Belka теперь настраивает лимиты экземпляра: символы сообщения, число сообщений в чате до очистки, каналы, голос и группы, недельная авто-очистка и очистка сейчас — на сайте и в Android. Переводы интерфейса доведены до конца.",
+        ),
+        (
             "2.31",
             "Четыре языка интерфейса",
             "Belka теперь на русском, английском, китайском и хинди. Язык выбирается автоматически по языку системы или вручную в настройках — на сайте и в Android.",
@@ -718,12 +724,14 @@ async fn main() {
     // сколько сообщений удерживать, если клиент отстал.
     let (tx, _rx) = broadcast::channel::<String>(512);
 
+    let limits = load_limits(&pool).await;
     let state = AppState {
         pool,
         data_dir: data_dir.clone(),
         tx,
         voice_users: Arc::new(Mutex::new(HashMap::new())),
         calls: calls::Calls::default(),
+        limits: Arc::new(tokio::sync::RwLock::new(limits)),
         totp_attempts: Arc::new(Mutex::new(HashMap::new())),
         relay,
         relay_tls,
@@ -819,6 +827,8 @@ async fn main() {
         .route("/patch-notes/{id}", post(update_patch_note))
         .route("/rtc-config", get(rtc_config));
     let app = app
+        .route("/admin/settings", get(admin_settings_get).post(admin_settings_set))
+        .route("/admin/cleanup-now", post(admin_cleanup_now))
         .route("/admin/users/{id}/badge", post(remove_user_badge))
         .route("/admin/users/{id}", delete(delete_user_account))
         .route("/admin/users/{id}/grant-admin", post(grant_admin));
@@ -2346,17 +2356,18 @@ async fn create_channel(
     .await
     .map_err(db_err)?;
 
+    let limits_now = state.limits.read().await.clone();
     let limit = if kind == "voice" {
-        MAX_VOICE_CHANNELS
+        limits_now.voice_channels_limit
     } else {
-        MAX_TEXT_CHANNELS
+        limits_now.text_channels_limit
     };
     if existing >= limit {
         return Err((
             StatusCode::CONFLICT,
             match kind {
-                "voice" => format!("На сервере уже {MAX_VOICE_CHANNELS} голосовых канала"),
-                _ => format!("На сервере уже {MAX_TEXT_CHANNELS} текстовых канала"),
+                "voice" => format!("На сервере уже {limit} голосовых канала"),
+                _ => format!("На сервере уже {limit} текстовых канала"),
             },
         ));
     }
@@ -3846,6 +3857,7 @@ async fn add_room_member(
         return Err((StatusCode::NOT_FOUND, "Пользователь не найден".to_string()));
     };
 
+    let group_limit = state.limits.read().await.group_limit;
     let result = sqlx::query(
         "INSERT OR IGNORE INTO conversation_members (conversation_id, user_id)
          SELECT ?, ? WHERE
@@ -3854,7 +3866,7 @@ async fn add_room_member(
     .bind(conversation_id)
     .bind(invited_id)
     .bind(conversation_id)
-    .bind(calls::GROUP_CAPACITY)
+    .bind(group_limit)
     .execute(&state.pool)
     .await
     .map_err(db_err)?;
@@ -3862,7 +3874,7 @@ async fn add_room_member(
     if result.rows_affected() == 0 {
         return Err((
             StatusCode::CONFLICT,
-            "Пользователь уже в группе или достигнут лимит в 20 человек".to_string(),
+            format!("Пользователь уже в группе или достигнут лимит в {group_limit} человек"),
         ));
     }
 
@@ -5027,6 +5039,54 @@ async fn send_message(
             "Ошибка шифротекста".to_string(),
         )
     })?;
+    // Административный лимит истории: переписка очищается целиком, когда
+    // в ней уже history_limit сообщений (0 = выключено, только недельная очистка).
+    let mut history_wiped = false;
+    let mut wiped_voice: Vec<i64> = Vec::new();
+    {
+        let history_limit = state.limits.read().await.history_limit;
+        if history_limit > 0 {
+            let count: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM messages WHERE conversation_id = ?",
+            )
+            .bind(conversation_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db_err)?;
+            if count >= history_limit {
+                history_wiped = true;
+                let keep_voice = req.voice_id.unwrap_or(-1);
+                wiped_voice = sqlx::query_scalar(
+                    "SELECT id FROM voice_messages WHERE conversation_id = ? AND id <> ?",
+                )
+                .bind(conversation_id)
+                .bind(keep_voice)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db_err)?;
+                for vid in &wiped_voice {
+                    sqlx::query("DELETE FROM voice_message_listens WHERE voice_id = ?")
+                        .bind(vid)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(db_err)?;
+                }
+                sqlx::query(
+                    "DELETE FROM voice_messages WHERE conversation_id = ? AND id <> ?",
+                )
+                .bind(conversation_id)
+                .bind(keep_voice)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_err)?;
+                sqlx::query("DELETE FROM messages WHERE conversation_id = ?")
+                    .bind(conversation_id)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db_err)?;
+            }
+        }
+    }
     let result = sqlx::query(
         "INSERT INTO messages (conversation_id, user_id, payload, created_at) VALUES (?, ?, ?, ?)",
     )
@@ -5087,6 +5147,18 @@ async fn send_message(
     };
 
     let recipients: Vec<i64> = recipients.into_iter().map(|(id,)| id).collect();
+    if history_wiped {
+        for vid in &wiped_voice {
+            let _ = tokio::fs::remove_file(voice_file_path(&state, *vid)).await;
+        }
+        broadcast(
+            &state.tx,
+            recipients.clone(),
+            serde_json::json!({ "type": "history_reset", "data": {
+                "conversation_id": conversation_id, "first_id": id, "weekly": false
+            }}),
+        );
+    }
     broadcast(
         &state.tx,
         recipients,
@@ -5552,9 +5624,10 @@ async fn handle_ws_command(
             // Лимит комнаты проверяем до вставки и не считаем самого
             // пользователя: повторный voice_join не должен упираться в лимит
             // из-за собственной же записи.
+            let room_limit = state.limits.read().await.voice_room_limit.max(1) as usize;
             let full = {
                 let users = rooms.entry(conversation_id).or_default();
-                users.len() >= VOICE_ROOM_CAPACITY && !users.contains_key(&user_id)
+                users.len() >= room_limit && !users.contains_key(&user_id)
             };
             if full {
                 drop(rooms);
@@ -5564,7 +5637,7 @@ async fn handle_ws_command(
                         "type": "voice_error",
                         "data": {
                             "conversation_id": conversation_id,
-                        "message": format!("В комнате уже {VOICE_ROOM_CAPACITY} участников")
+                        "message": format!("В комнате уже {room_limit} участников")
                         }
                     }),
                 )
@@ -6238,6 +6311,140 @@ fn donation_link(value: &str) -> Result<String, (StatusCode, String)> {
     Ok(url.to_owned())
 }
 
+/// Настройки экземпляра Belka (лимиты), которые правит администратор Belka
+/// в настройках клиента. Одна строка в instance_settings; кэш Live в AppState.
+#[derive(Clone, Serialize, Deserialize)]
+struct InstanceLimits {
+    /// Лимит символов одного сообщения (клиент режет ввод именно по нему).
+    message_limit: i64,
+    /// Сообщений в беседе, после которых переписка очищается целиком (0 = выкл).
+    history_limit: i64,
+    /// Полная очистка всех сообщений каждую неделю (модуль history).
+    weekly_clean: bool,
+    text_channels_limit: i64,
+    voice_channels_limit: i64,
+    voice_room_limit: i64,
+    group_limit: i64,
+}
+
+impl Default for InstanceLimits {
+    fn default() -> Self {
+        Self {
+            message_limit: 5000,
+            history_limit: 0,
+            weekly_clean: true,
+            text_channels_limit: MAX_TEXT_CHANNELS,
+            voice_channels_limit: MAX_VOICE_CHANNELS,
+            voice_room_limit: VOICE_ROOM_CAPACITY as i64,
+            group_limit: calls::GROUP_CAPACITY,
+        }
+    }
+}
+
+async fn load_limits(pool: &SqlitePool) -> InstanceLimits {
+    let _ = sqlx::query(
+        "CREATE TABLE IF NOT EXISTS instance_settings (
+            id INTEGER PRIMARY KEY CHECK(id=1),
+            message_limit INTEGER NOT NULL DEFAULT 5000,
+            history_limit INTEGER NOT NULL DEFAULT 0,
+            weekly_clean INTEGER NOT NULL DEFAULT 1,
+            text_channels_limit INTEGER NOT NULL DEFAULT 4,
+            voice_channels_limit INTEGER NOT NULL DEFAULT 2,
+            voice_room_limit INTEGER NOT NULL DEFAULT 20,
+            group_limit INTEGER NOT NULL DEFAULT 20
+        )",
+    )
+    .execute(pool)
+    .await;
+    let _ = sqlx::query("INSERT OR IGNORE INTO instance_settings VALUES (1, 5000, 0, 1, 4, 2, 20, 20)")
+        .execute(pool)
+        .await;
+    sqlx::query_as::<_, (i64, i64, i64, i64, i64, i64, i64)>(
+        "SELECT message_limit, history_limit, weekly_clean, text_channels_limit, \
+                voice_channels_limit, voice_room_limit, group_limit \
+         FROM instance_settings WHERE id=1",
+    )
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten()
+    .map(|(message_limit, history_limit, weekly_clean, text_channels_limit, voice_channels_limit, voice_room_limit, group_limit)| {
+        InstanceLimits {
+            message_limit,
+            history_limit,
+            weekly_clean: weekly_clean != 0,
+            text_channels_limit,
+            voice_channels_limit,
+            voice_room_limit,
+            group_limit,
+        }
+    })
+    .unwrap_or_default()
+}
+
+async fn admin_settings_get(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<InstanceLimits>, (StatusCode, String)> {
+    let (id, _) = current_user(&headers, &state.pool).await?;
+    if !is_admin(&state.pool, id).await? {
+        return Err(forbidden("Только администратор Belka"));
+    }
+    Ok(Json(state.limits.read().await.clone()))
+}
+
+async fn admin_settings_set(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<InstanceLimits>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let (id, _) = current_user(&headers, &state.pool).await?;
+    if !is_admin(&state.pool, id).await? {
+        return Err(forbidden("Только администратор Belka"));
+    }
+    let valid = (50..=100_000).contains(&req.message_limit)
+        && (0..=100_000).contains(&req.history_limit)
+        && (1..=100).contains(&req.text_channels_limit)
+        && (1..=100).contains(&req.voice_channels_limit)
+        && (2..=200).contains(&req.voice_room_limit)
+        && (2..=500).contains(&req.group_limit);
+    if !valid {
+        return Err(bad_request("Некорректные значения лимитов"));
+    }
+    sqlx::query(
+        "INSERT INTO instance_settings VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET message_limit=excluded.message_limit,
+            history_limit=excluded.history_limit, weekly_clean=excluded.weekly_clean,
+            text_channels_limit=excluded.text_channels_limit,
+            voice_channels_limit=excluded.voice_channels_limit,
+            voice_room_limit=excluded.voice_room_limit, group_limit=excluded.group_limit",
+    )
+    .bind(req.message_limit)
+    .bind(req.history_limit)
+    .bind(req.weekly_clean as i64)
+    .bind(req.text_channels_limit)
+    .bind(req.voice_channels_limit)
+    .bind(req.voice_room_limit)
+    .bind(req.group_limit)
+    .execute(&state.pool)
+    .await
+    .map_err(db_err)?;
+    *state.limits.write().await = req;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn admin_cleanup_now(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let (id, _) = current_user(&headers, &state.pool).await?;
+    if !is_admin(&state.pool, id).await? {
+        return Err(forbidden("Только администратор Belka"));
+    }
+    let (messages, voice) = history::wipe_all_messages(&state).await;
+    Ok(Json(serde_json::json!({ "ok": true, "messages": messages, "voice": voice })))
+}
+
 async fn donation_settings(State(state): State<AppState>, headers: HeaderMap)
     -> Result<Json<DonationSettings>, (StatusCode, String)> {
     current_user(&headers, &state.pool).await?;
@@ -6647,6 +6854,7 @@ fn cookie_header(token: &str, max_age: i64) -> HeaderMap {
 
 async fn rtc_config(headers: HeaderMap, State(state): State<AppState>) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     let (user, _) = current_user(&headers, &state.pool).await?;
+    let limits_now = state.limits.read().await.clone();
     let mut ice = std::env::var("BELKA_ICE_SERVERS").ok()
         .and_then(|value| serde_json::from_str::<Vec<serde_json::Value>>(&value).ok())
         .unwrap_or_else(|| vec![serde_json::json!({ "urls": "stun:stun.l.google.com:19302" })]);
@@ -6660,7 +6868,11 @@ async fn rtc_config(headers: HeaderMap, State(state): State<AppState>) -> Result
         "websocket"
     };
     Ok(Json(serde_json::json!({ "iceServers": ice, "mediaTransport": media_transport,
-        "voiceCapacity": VOICE_ROOM_CAPACITY, "weeklyHistory": true })))
+        "voiceCapacity": limits_now.voice_room_limit, "weeklyHistory": limits_now.weekly_clean,
+         "messageLimit": limits_now.message_limit, "groupCapacity": limits_now.group_limit,
+         "historyLimit": limits_now.history_limit,
+         "textChannelsLimit": limits_now.text_channels_limit,
+         "voiceChannelsLimit": limits_now.voice_channels_limit })))
 }
 
 /// Токен из куки. Нужен там, где Authorization задать нельзя: WebSocket и

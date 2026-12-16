@@ -31,5 +31,7 @@ fn main() {
         strip_watch_blocks(&source)
     };
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
-    fs::write(out.join("index.html"), source.replace("{{MESSAGE_LIMIT}}", "5000")).expect("write index.html");
+    // Лимит символов сообщения подставляет web.rs в рантайме из настроек
+    // экземпляра (токен {{MESSAGE_LIMIT}} остаётся в раздаваемой странице).
+    fs::write(out.join("index.html"), source).expect("write index.html");
 }

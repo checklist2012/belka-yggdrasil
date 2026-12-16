@@ -30,11 +30,13 @@ const BelkaConsole = (() => {
         ['join_voice', 'Заходить в голос', 'Слушать и говорить в голосовых каналах'],
     ];
 
-    // Пределы каналов повторены из main.rs (MAX_TEXT_CHANNELS / MAX_VOICE_CHANNELS).
-    // Дублирование осознанное: сервер всё равно проверит и ответит 409, а здесь
-    // это нужно только чтобы не рисовать заведомо мёртвую кнопку. Если пределы
-    // разойдутся, худшее — лишний клик и понятная ошибка.
-    const LIMITS = { text: 4, voice: 2 };
+    // Пределы каналов задаёт администратор экземпляра (сервер отдаёт их в
+    // /rtc-config); фолбэк 4/2 — дефолты сервера. Сервер всё равно проверит
+    // и ответит 409 при создании сверх лимита.
+    const chanLimits = () => ({
+        text: Number(typeof rtcConfig !== 'undefined' ? rtcConfig?.textChannelsLimit : 0) > 0 ? Number(rtcConfig.textChannelsLimit) : 4,
+        voice: Number(typeof rtcConfig !== 'undefined' ? rtcConfig?.voiceChannelsLimit : 0) > 0 ? Number(rtcConfig.voiceChannelsLimit) : 2,
+    });
 
     // Кэш списка каналов. Ключ — id сервера, чтобы переключение между
     // серверами не показывало каналы предыдущего.
@@ -712,7 +714,7 @@ const BelkaConsole = (() => {
         footer.append(node(
             'p',
             'console-hint',
-            `Текстовых ${counts.text} из ${LIMITS.text}, голосовых ${counts.voice} из ${LIMITS.voice}.`,
+            `Текстовых ${counts.text} из ${chanLimits().text}, голосовых ${counts.voice} из ${chanLimits().voice}.`,
         ));
 
         if (canEdit) {

@@ -29,7 +29,57 @@ pub async fn start(state: &AppState) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
+pub async fn wipe_all_messages(state: &AppState) -> (u64, u64) {
+    let voice_ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM voice_messages")
+        .fetch_all(&state.pool)
+        .await
+        .unwrap_or_default();
+    for vid in &voice_ids {
+        let _ = tokio::fs::remove_file(crate::voice_file_path(state, *vid)).await;
+    }
+    let _ = sqlx::query("DELETE FROM voice_message_listens").execute(&state.pool).await;
+    let voice_deleted = sqlx::query("DELETE FROM voice_messages")
+        .execute(&state.pool)
+        .await
+        .map(|r| r.rows_affected())
+        .unwrap_or(0);
+    let messages_deleted = sqlx::query("DELETE FROM messages")
+        .execute(&state.pool)
+        .await
+        .map(|r| r.rows_affected())
+        .unwrap_or(0);
+    let floor: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(
+        (SELECT seq FROM sqlite_sequence WHERE name='messages'), 0)+1",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .unwrap_or(0);
+    let _ = sqlx::query("UPDATE weekly_history SET floor=? WHERE id=1")
+        .bind(floor)
+        .execute(&state.pool)
+        .await;
+    let users = state.online.lock().await.keys().copied().collect();
+    broadcast(
+        &state.tx,
+        users,
+        json!({ "type":"history_reset", "data":{
+            "conversation_id": null, "first_id": floor, "weekly": true
+        }}),
+    );
+    (messages_deleted, voice_deleted)
+}
+
 async fn clear_if_due(state: &AppState) -> Result<(), sqlx::Error> {
+    // Недельная очистка выключается администратором в настройках экземпляра.
+    let weekly_clean: Option<i64> = sqlx::query_scalar(
+        "SELECT weekly_clean FROM instance_settings WHERE id=1",
+    )
+    .fetch_optional(&state.pool)
+    .await?;
+    if weekly_clean == Some(0) {
+        return Ok(());
+    }
     let now = now_ts();
     let next_at: i64 = sqlx::query_scalar("SELECT next_at FROM weekly_history WHERE id=1")
         .fetch_one(&state.pool)
@@ -44,29 +94,12 @@ async fn clear_if_due(state: &AppState) -> Result<(), sqlx::Error> {
     if next_at > now {
         return Ok(());
     }
-    let floor: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(
-        (SELECT seq FROM sqlite_sequence WHERE name='messages'), 0)+1",
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    sqlx::query("DELETE FROM messages")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("UPDATE weekly_history SET next_at=?, floor=? WHERE id=1")
+    sqlx::query("UPDATE weekly_history SET next_at=? WHERE id=1")
         .bind(next_at + ((now - next_at) / WEEK + 1) * WEEK)
-        .bind(floor)
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    let users = state.online.lock().await.keys().copied().collect();
-    broadcast(
-        &state.tx,
-        users,
-        json!({ "type":"history_reset", "data":{
-            "conversation_id": null, "first_id": floor, "weekly": true
-        }}),
-    );
+    let _ = wipe_all_messages(state).await;
     Ok(())
 }
 

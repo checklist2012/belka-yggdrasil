@@ -215,9 +215,10 @@ async fn accept(
     if resume && !call.active {
         return Err(bad_request("Звонок ещё не начался"));
     }
-    if !call.participants.contains_key(&user) && call.participants.len() >= VOICE_ROOM_CAPACITY {
+    let room_limit = state.limits.read().await.voice_room_limit as usize;
+    if !call.participants.contains_key(&user) && call.participants.len() >= room_limit {
         return Err(bad_request(&format!(
-            "В звонке уже {VOICE_ROOM_CAPACITY} участников"
+            "В звонке уже {room_limit} участников"
         )));
     }
     let notify_caller = !call.active && call.owner != user;
@@ -432,10 +433,11 @@ async fn add(
             .fetch_all(&mut *tx)
             .await
             .map_err(db_err)?;
-    if members.contains(&friend) || members.len() >= GROUP_CAPACITY as usize {
-        return Err(bad_request(
-            "Друг уже в группе или достигнут лимит в 20 человек",
-        ));
+    let group_limit = state.limits.read().await.group_limit as usize;
+    if members.contains(&friend) || members.len() >= group_limit {
+        return Err(bad_request(&format!(
+            "Друг уже в группе или достигнут лимит в {group_limit} человек"
+        )));
     }
     let title = name.unwrap_or_else(|| format!("Группа · {display}"));
     let dest = if group {

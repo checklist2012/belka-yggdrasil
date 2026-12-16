@@ -31,6 +31,7 @@ first, then the architecture and the self-deploying installer.
 
 ## Features
 - **UI in four languages** — Russian, English, Chinese and Hindi; the language follows your system locale or can be picked in settings.
+- **Admin limits & cleanup** — a Belka administrator tunes instance limits (message length, messages per chat before wipe, channels, voice, groups), toggles weekly auto-cleanup and can wipe all messages now; same in Android.
 
 - **Servers, channels and direct messages** — text channels, voice rooms,
   roles with permissions, friends, invite links.
@@ -364,6 +365,18 @@ points the SMB share "flash" at the same path — Belka keeps `belka.apk` there
 for Android client self-updates. An SSD/HDD powered from the router is
 recommended; ext4 for a dedicated disk, exFAT if the media is often plugged
 into Windows.
+
+## Instances: how to add your server to the selection list
+
+The server already serves itself at `GET /instances.json`. Extra servers can be added
+three ways (full guide in the belka-android repository, "How to add your instance"):
+a line in the GitHub `instances.json` of belka-android (every client sees it; servers
+pull it at startup and daily); the `instances.json` file in the server's data
+directory (VPS: `/var/lib/belka-clearnet/`, router: `/etc/belka/data/`; created
+automatically at first start, extra addresses are merged with the GitHub list and
+re-read on every request); and adding an address manually on the phone.
+Format: `{"name": "...", "url": "https://..."}`; for Ygg — `https://[IPv6]:8443`
+in square brackets.
 
 ## Repository map (for AI agents)
 

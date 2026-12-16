@@ -36,6 +36,18 @@ jobs:
             --pattern belka.apk --pattern android-latest.json \
             --dir build/belka-bin
 
+      - name: Кэш cargo и zig
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cache/belka-build
+            belka-0.1.0/target
+            tlswrap/target
+          key: ${{ runner.os }}-belka-${{ hashFiles('belka-0.1.0/Cargo.lock', 'tlswrap/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-belka-
       - name: Сборка .run
         run: sh build/build.sh dist
 

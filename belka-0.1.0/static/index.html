@@ -403,6 +403,25 @@
             </select>
             <p class="ui-hint">Применяется сразу, без перезагрузки.</p>
         </section>
+        <section class="settings-section hidden" id="admin-limits-section">
+            <h3>Администрирование</h3>
+            <label class="settings-label" for="adm-msg-limit">Лимит символов сообщения</label>
+            <input id="adm-msg-limit" type="number" min="50" max="100000" step="50">
+            <label class="settings-label" for="adm-history-limit">Сообщений в чате до очистки (0 = выкл.)</label>
+            <input id="adm-history-limit" type="number" min="0" max="100000" step="50">
+            <label class="settings-label" for="adm-text-channels">Текстовых каналов на сервере</label>
+            <input id="adm-text-channels" type="number" min="1" max="100">
+            <label class="settings-label" for="adm-voice-channels">Голосовых каналов на сервере</label>
+            <input id="adm-voice-channels" type="number" min="1" max="100">
+            <label class="settings-label" for="adm-voice-limit">Людей в голосовом канале</label>
+            <input id="adm-voice-limit" type="number" min="2" max="200">
+            <label class="settings-label" for="adm-group-limit">Людей в групповом звонке</label>
+            <input id="adm-group-limit" type="number" min="2" max="500">
+            <label class="settings-label"><input id="adm-weekly" type="checkbox"> Авто-очистка каждую неделю</label>
+            <button id="adm-save" class="primary" type="button">Сохранить лимиты</button>
+            <button id="adm-clean-now" class="secondary" type="button">Очистить все сообщения сейчас</button>
+            <p id="adm-status" class="settings-status" role="status"></p>
+        </section>
         <section class="settings-section">
             <h3>Звук и видео</h3>
             <button id="settings-media" class="secondary" type="button">

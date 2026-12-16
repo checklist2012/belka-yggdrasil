@@ -3051,6 +3051,49 @@ function renderSettings() {
     }
     const adminBox = $('#btn-badge-admin');
     if (adminBox) adminBox.classList.toggle('hidden', !myProfile.is_admin);
+    loadAdminLimits();
+}
+
+async function loadAdminLimits() {
+    const box = $('#admin-limits-section');
+    if (!box || !myProfile?.is_admin) return;
+    box.classList.remove('hidden');
+    try {
+        const res = await api('/admin/settings');
+        if (!res.ok) return;
+        const s = await res.json();
+        $('#adm-msg-limit').value = s.message_limit;
+        $('#adm-history-limit').value = s.history_limit;
+        $('#adm-text-channels').value = s.text_channels_limit;
+        $('#adm-voice-channels').value = s.voice_channels_limit;
+        $('#adm-voice-limit').value = s.voice_room_limit;
+        $('#adm-group-limit').value = s.group_limit;
+        $('#adm-weekly').checked = !!s.weekly_clean;
+    } catch (_) {}
+}
+
+async function saveAdminLimits() {
+    const status = $('#adm-status');
+    const num = (id) => Number($(id).value);
+    const body = {
+        message_limit: num('#adm-msg-limit'),
+        history_limit: num('#adm-history-limit'),
+        weekly_clean: $('#adm-weekly').checked,
+        text_channels_limit: num('#adm-text-channels'),
+        voice_channels_limit: num('#adm-voice-channels'),
+        voice_room_limit: num('#adm-voice-limit'),
+        group_limit: num('#adm-group-limit'),
+    };
+    const res = await api('/admin/settings', 'POST', body);
+    if (status) status.textContent = res.ok ? 'Лимиты сохранены' : await errorText(res);
+}
+
+async function cleanupNow() {
+    if (!await BelkaUI.confirm('Очистить все сообщения во всех чатах и каналах?', { danger: true, okLabel: 'Очистить все сообщения сейчас' })) return;
+    const status = $('#adm-status');
+    const res = await api('/admin/cleanup-now', 'POST', {});
+    if (status) status.textContent = res.ok ? 'Сообщения очищены' : await errorText(res);
+    if (res.ok) loadMessages();
 }
 
 function openSettings() {
@@ -3417,6 +3460,8 @@ $('#btn-public-servers').onclick = openPublicServers;
 $('#settings-close').onclick = closeSettings;
 $('#settings-backdrop').onclick = closeSettings;
 $('#settings-save').onclick = saveProfile;
+$('#adm-save')?.addEventListener('click', saveAdminLimits);
+$('#adm-clean-now')?.addEventListener('click', cleanupNow);
 $('#settings-badge-request').onclick = openBadgeRequest;
 $('#settings-media').onclick = () => showMediaSettings();
 document.addEventListener('visibilitychange', () => {

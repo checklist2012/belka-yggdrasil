@@ -401,6 +401,10 @@ function handleEvent(ev) {
                 }
                 if (BelkaMedia.enabled()) BelkaMedia.join(voiceConversationId, ev.data.media_ticket);
                 voicePeers = new Set(ev.data.users);
+                if (rtcConfig?.mediaTransport === 'webrtc' && typeof BelkaRtc !== 'undefined') {
+                    BelkaRtc.start(voiceConversationId, localVoiceStream, myId, sendWsCommand);
+                    BelkaRtc.onRoster([...voicePeers]);
+                }
                 for (const peerId of voicePeers) {
                     // Договорённое правило: участник с большим id начинает offer.
                     connectVoicePeer(peerId, myId > peerId);
@@ -414,6 +418,10 @@ function handleEvent(ev) {
                 const peerId = ev.data.user_id;
                 closeVoicePeer(peerId);
                 voicePeers.add(peerId);
+                if (rtcConfig?.mediaTransport === 'webrtc' && typeof BelkaRtc !== 'undefined') {
+                    BelkaRtc.start(voiceConversationId, localVoiceStream, myId, sendWsCommand);
+                    BelkaRtc.onRoster([...voicePeers]);
+                }
                 // Тот же tie-breaker, что и при получении roster:
                 // клиент с большим id всегда создаёт offer.
                 connectVoicePeer(peerId, myId > peerId);
@@ -431,7 +439,12 @@ function handleEvent(ev) {
 
         case 'voice_signal':
             if (ev.data.conversation_id === voiceConversationId) {
-                handleVoiceSignal(ev.data);
+                if (ev.data.signal?.rtc && rtcConfig?.mediaTransport === 'webrtc'
+                    && typeof BelkaRtc !== 'undefined') {
+                    BelkaRtc.onSignal(ev.data);
+                } else {
+                    handleVoiceSignal(ev.data);
+                }
             }
             break;
 
@@ -986,6 +999,7 @@ async function joinVoiceChat(conversationId) {
 }
 
 function leaveVoiceChat(notifyServer = true) {
+    if (typeof BelkaRtc !== 'undefined') BelkaRtc.stop();
     voiceJoinGeneration += 1;
     const conversationId = voiceConversationId;
     const wasViewingRoom = voiceChannelView !== null;

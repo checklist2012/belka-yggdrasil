@@ -44,6 +44,7 @@ pub async fn asset(
         ),
         "/app.js" => script(include_str!("../static/app.js")),
         "/i18n.js" => script(include_str!("../static/i18n.js")),
+        "/webrtc.js" => script(include_str!("../static/webrtc.js")),
         "/accent.js" => script(include_str!("../static/accent.js")),
         "/console.js" => script(include_str!("../static/console.js")),
         "/voice-ui.js" => script(include_str!("../static/voice-ui.js")),

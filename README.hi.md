@@ -375,6 +375,14 @@ Android क्लाइंट स्व-अपडेट के लिए। र�
 राउटर पर `sh build/check-router.sh`: Ygg कॉन्फ़िग, AdminListen, डुप्लिकेट पोर्ट,
 OOM, फ़्लैश पथ खोजता है। लॉग: `logread | grep belka`।
 
+## Belka डेवलपर्स का समर्थन करें
+
+अगर Belka आपके काम की है, तो आप इसके निर्माताओं और डेवलपर्स को सीधे सहायता दे सकते हैं (यह इंस्टेंस स्पॉन्सर बैज नहीं है — वह आपके सर्वर के मालिक सेट करते हैं):
+
+- BTC: `bc1qtt67fvj2r8g9u60dxnlvp9q7h4r4cctl0ar7vp`
+- ETH: `0x09a404df79d3521e6a317d8a455416e442b0a8a9`
+- USDT (TRC-20): `TBz6d1yGetZfkA9a4C1KphKYtTTjnTS5Zx`
+
 ## लाइसेंस
 
 MIT — रिपॉज़िटरी रूट में `LICENSE` फ़ाइल देखें।

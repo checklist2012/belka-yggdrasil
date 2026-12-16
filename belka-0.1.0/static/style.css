@@ -1689,6 +1689,11 @@ body.ui-blocked { overflow: hidden; }
 #admin-limits-section .settings-label { display: block; margin-top: 8px; }
 .adm-danger { color: var(--danger); border-color: var(--danger); margin-top: 8px; }
 .adm-danger:hover { background: var(--danger); color: #fff; }
+.donation-dev { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; }
+.donation-dev-row { display: flex; gap: 8px; align-items: baseline; font-size: 12px; margin: 4px 0; }
+.donation-dev-row span { color: var(--text-muted); min-width: 40px; }
+.donation-dev-row code { color: var(--text); word-break: break-all; }
+
 .admin-update-banner {
     position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
     z-index: 1200; max-width: min(92vw, 520px);

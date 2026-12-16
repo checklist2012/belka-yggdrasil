@@ -349,6 +349,14 @@ Android 客户端自更新。推荐由路由器供电的 SSD/HDD；专用磁盘�
 在路由器上运行 `sh build/check-router.sh`：查找 Ygg 配置、AdminListen、
 重复端口、OOM、闪存路径。日志：`logread | grep belka`。
 
+## 支持 Belka 开发者
+
+如果 Belka 对你有帮助，可以直接支持项目的创建者和开发者（这不是实例赞助者徽章——那个由你的服务器所有者设置）：
+
+- BTC：`bc1qtt67fvj2r8g9u60dxnlvp9q7h4r4cctl0ar7vp`
+- ETH：`0x09a404df79d3521e6a317d8a455416e442b0a8a9`
+- USDT（TRC-20）：`TBz6d1yGetZfkA9a4C1KphKYtTTjnTS5Zx`
+
 ## 许可证
 
 MIT——见仓库根目录的 `LICENSE` 文件。

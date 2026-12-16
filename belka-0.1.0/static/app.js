@@ -3323,6 +3323,12 @@ async function openDonation() {
         после проверки администратором у твоего ника в профиле появится плашка «Спонсор».</p>
         <div class="donation-footer">
             <button class="ui-button donation-proof" type="button">Доказать пожертвование</button>
+        </div>
+        <div class="donation-dev">
+            <p class="ui-hint">Поддержать разработчиков проекта Belka</p>
+            <div class="donation-dev-row"><span>BTC</span><code>bc1qtt67fvj2r8g9u60dxnlvp9q7h4r4cctl0ar7vp</code></div>
+            <div class="donation-dev-row"><span>ETH</span><code>0x09a404df79d3521e6a317d8a455416e442b0a8a9</code></div>
+            <div class="donation-dev-row"><span>USDT</span><code>TBz6d1yGetZfkA9a4C1KphKYtTTjnTS5Zx</code></div>
         </div>`;
     BelkaUI.modal({ title: '❤️ Поддержать проект', body, focusInput: false, actions: [{ label: 'Закрыть', value: null }] });
     const status = body.querySelector('.donation-status');

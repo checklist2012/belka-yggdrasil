@@ -518,8 +518,8 @@ const BelkaConsole = (() => {
             if (owner) line.append(node('span', 'member-tag', 'владелец'));
             const granted = PERMISSION_LIST
                 .filter(([key]) => role.permissions?.[key])
-                .map(([, title]) => title.toLowerCase());
-            line.append(node('span', 'role-perms', granted.length ? granted.join(' · ') : 'без прав'));
+                .map(([, title]) => (typeof BelkaI18n !== 'undefined' ? BelkaI18n.t(title) : title).toLowerCase());
+            line.append(node('span', 'role-perms', granted.length ? granted.join(' · ') : (typeof BelkaI18n !== 'undefined' ? BelkaI18n.t('без прав') : 'без прав')));
             row.append(line);
 
             const actions = node('div', 'console-row-actions');

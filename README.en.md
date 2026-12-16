@@ -33,6 +33,7 @@ first, then the architecture and the self-deploying installer.
 - **UI in four languages** — Russian, English, Chinese and Hindi; the language follows your system locale or can be picked in settings.
 - **Admin limits & cleanup** — a Belka administrator tunes instance limits (message length, messages per chat before wipe, channels, voice, groups), toggles weekly auto-cleanup and can wipe all messages now; same in Android.
 - **WebRTC (experimental)** — an administrator can enable P2P media for everyone with one checkbox in settings; clients without WebRTC automatically stay on the websocket relay, and Android always uses the relay for now.
+- **Server auto-updates**: the VPS and router check GitHub daily and install fresh releases themselves; the administrator sees an update reminder and can press "Check GitHub updates now".
 
 - **Servers, channels and direct messages** — text channels, voice rooms,
   roles with permissions, friends, invite links.

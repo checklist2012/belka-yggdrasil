@@ -15,10 +15,17 @@ DATA_DIR="$(uci -q get belka.main.data 2>/dev/null || echo /etc/belka/data)"
 REPO="$(uci -q get belka.main.update_repo 2>/dev/null || echo checklist2012/belka-yggdrasil)"
 VERSION_FILE=/etc/belka/version
 TOKEN_FILE=/etc/belka/github-token
+LOG_FILE=/tmp/belka-updater.log
 ASSET=belka-0.1.0-openwrt-arm64.run
+log() { printf '%s %s\n' "$(date '+%F %T')" "$*" >> "$LOG_FILE" 2>/dev/null || true; }
+log "check start (repo=$REPO, data=$DATA_DIR)"
 
-if [ "${BELKA_AUTOUPDATE:-1}" = 0 ]; then exit 0; fi
-if [ "$(cat "$DATA_DIR/auto-update" 2>/dev/null || echo 1)" = 0 ]; then exit 0; fi
+if [ "${BELKA_AUTOUPDATE:-1}" = 0 ]; then log "disabled by env"; exit 0; fi
+if [ "$(cat "$DATA_DIR/auto-update" 2>/dev/null || echo 1)" = 0 ]; then log "disabled in admin settings"; exit 0; fi
+if [ ! -r "$TOKEN_FILE" ]; then
+    log "no GitHub token at $TOKEN_FILE — private release cannot be read; add a fine-grained PAT there"
+    exit 0
+fi
 
 fetch() {
     if command -v curl >/dev/null 2>&1; then
@@ -34,15 +41,19 @@ fetch() {
 
 API="https://api.github.com/repos/$REPO/releases/latest"
 latest=$(fetch "$API" 2>/dev/null | grep -o '"tag_name": "[^"]*"' | head -1 | cut -d'"' -f4 || true)
-[ -n "$latest" ] || exit 0
+[ -n "$latest" ] || { log "no release info (network/token issue)"; exit 0; }
+log "latest=$latest"
 cur=$(cat "$VERSION_FILE" 2>/dev/null || echo none)
-[ "$latest" = "$cur" ] && exit 0
+[ "$latest" = "$cur" ] && { log "already on $cur"; exit 0; }
 
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 url=$(fetch "$API" 2>/dev/null | grep -o "\"browser_download_url\": \"[^\"]*$ASSET\"" | head -1 | cut -d'"' -f4 || true)
-[ -n "$url" ] || exit 0
+[ -n "$url" ] || { log "no .run asset in release"; exit 0; }
+log "downloading $url"
 fetch "$url" > "$d/$ASSET"
-sh "$d/$ASSET"
+log "installing $ASSET"
+sh "$d/$ASSET" >> "$LOG_FILE" 2>&1 || { log "install failed"; exit 1; }
 printf '%s' "$latest" > "$VERSION_FILE"
+log "updated to $latest"
 logger -t belka-updater "updated to $latest" 2>/dev/null || true

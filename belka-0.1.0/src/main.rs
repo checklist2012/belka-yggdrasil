@@ -626,6 +626,11 @@ async fn main() {
             "Исправлен hover интерфейса звонка при демонстрации экрана.\nСигналинг стал легче: меньше трафика и нагрузки.\nУскорена передача кадров видео.",
         ),
         (
+            "2.35",
+            "Переводы до конца и мост WebRTC для Android",
+            "Исправлены последние непереведённые окна: удаление аккаунта, права ролей, предупреждение о файлах и пустой экран чата. Язык в Android меняется без переподключения. При включённом WebRTC звук ПК теперь слышно и в Android — через серверный мост.",
+        ),
+        (
             "2.34",
             "Выход сразу к выбору инстанса и апдейтер серверов",
             "После выхода из аккаунта Android снова показывает выбор инстанса, а не экран входа; инстанс можно сменить и из настроек. Серверы сами обновляются с GitHub, администратору о новой версии подскажет всплывающее окно в настройках. Демонстрация экрана вернулась к экономным настройкам.",
@@ -4889,7 +4894,7 @@ fn instances_file_cached(
 
 /// Версия этого сервера. Поддерживать вровень с релизом (тот же номер,
 /// что у Android versionName), сверяется в /admin/update-check.
-const SERVER_VERSION: &str = "2.34";
+const SERVER_VERSION: &str = "2.35";
 
 fn version_tuple(text: &str) -> Option<(u64, u64, u64)> {
     let clean = text.trim().trim_start_matches('v');
@@ -4926,6 +4931,7 @@ async fn github_latest_release(repo: &str, token: Option<&str>) -> Option<serde_
 async fn admin_update_check(
     State(state): State<AppState>,
     headers: HeaderMap,
+    axum::extract::Query(query): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     let (id, _) = current_user(&headers, &state.pool).await?;
     if !is_admin(&state.pool, id).await? {
@@ -4957,7 +4963,7 @@ async fn admin_update_check(
         .lock()
         .ok()
         .and_then(|slot| slot.clone())
-        .filter(|(at, _, _, _)| at.elapsed() < TTL);
+        .filter(|(at, _, _, _)| query.get("force").map(|v| v == "1").unwrap_or(false) || at.elapsed() < TTL);
     let (apk_latest, server_latest) = match cached {
         Some((_, _, apk, server)) => (apk, server),
         None => {
@@ -5017,6 +5023,7 @@ async fn admin_update_check(
             "versionCode": info.version_code, "versionName": info.version_name
         })),
         "apk_update": apk_update,
+        "token": token.as_deref().map(|t| !t.is_empty()).unwrap_or(false),
     })))
 }
 
@@ -7178,7 +7185,8 @@ async fn rtc_config(headers: HeaderMap, State(state): State<AppState>) -> Result
          "historyLimit": limits_now.history_limit,
          "textChannelsLimit": limits_now.text_channels_limit,
          "voiceChannelsLimit": limits_now.voice_channels_limit,
-         "autoUpdate": limits_now.auto_update })))
+         "autoUpdate": limits_now.auto_update,
+         "bridgeWebRtcToWs": media_transport == "webrtc" })))
 }
 
 /// Токен из куки. Нужен там, где Authorization задать нельзя: WebSocket и

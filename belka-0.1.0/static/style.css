@@ -711,7 +711,7 @@ button.link:hover {
 .messages.is-loading:empty::before { content: none; }
 
 .messages:empty::before {
-    content: "Выбери беседу слева или найди друга, чтобы начать общение";
+    content: attr(data-empty-hint);
     max-width: 290px;
     margin: auto;
     color: #777a8d;

@@ -241,7 +241,7 @@
                 <span class="loading-dots"><span class="loading-dot"></span><span class="loading-dot"></span><span class="loading-dot"></span></span>
                 <span>Подождите, диалог загружается</span>
             </div>
-            <div id="messages" class="messages"></div>
+            <div id="messages" class="messages" data-empty-hint="Выбери беседу слева или найди друга, чтобы начать общение"></div>
             <div id="history-reset" class="history-reset hidden" role="status">
                 <strong>История очищена</strong>
                 <span>Старые сообщения удалены для экономии ресурсов сервера.</span>
@@ -423,6 +423,7 @@
             <p class="ui-hint">Клиенты без WebRTC автоматически останутся на websocket-релее. Android пока всегда использует websocket-релей.</p>
             <button id="adm-save" class="primary" type="button">Сохранить лимиты</button>
             <button id="adm-clean-now" class="secondary adm-danger" type="button">Очистить все сообщения сейчас</button>
+            <button id="adm-check-updates" class="secondary" type="button">Проверить обновления с GitHub сейчас</button>
             <p id="adm-status" class="settings-status" role="status"></p>
         </section>
         <section class="settings-section">
@@ -448,9 +449,9 @@
     <script src="voice-media.js?v=6"></script>
     <script src="voice-ui.js?v=12"></script>
     <script src="directory.js?v=3"></script>
+    <script src="i18n.js?v=1"></script>
     <script src="console.js?v=10"></script>
     <script src="watch.js?v=3"></script>
-    <script src="i18n.js?v=1"></script>
     <script src="app.js?v=18"></script>
 </body>
 </html>

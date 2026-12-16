@@ -29,6 +29,9 @@ const BelkaMedia = (() => {
     const webrtcCapable = () => typeof RTCPeerConnection !== 'undefined'
         && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
     const enabled = () => {
+        // При включённом WebRTC релей всё равно нужен: через него Android
+        // (где нативного WebRTC нет) слышит звук ПК. Мост включается сервером.
+        if (rtcConfig.bridgeWebRtcToWs) return mediaSupported();
         if (rtcConfig.mediaTransport === 'webrtc') return !webrtcCapable() && mediaSupported();
         return mediaSupported();
     };

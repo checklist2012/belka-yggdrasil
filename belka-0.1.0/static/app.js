@@ -3495,6 +3495,25 @@ $('#settings-backdrop').onclick = closeSettings;
 $('#settings-save').onclick = saveProfile;
 $('#adm-save')?.addEventListener('click', saveAdminLimits);
 $('#adm-clean-now')?.addEventListener('click', cleanupNow);
+$('#adm-check-updates')?.addEventListener('click', forceCheckUpdates);
+
+async function forceCheckUpdates() {
+    const status = $('#adm-status');
+    if (status) status.textContent = 'Загрузка…';
+    try {
+        const res = await api('/admin/update-check?force=1');
+        const info = await res.json();
+        const parts = [];
+        if (info.server_update) parts.push(`Новая версия сервера: ${info.server_latest}`);
+        else parts.push(`Сервер актуален: ${info.server_local}`);
+        if (info.apk_update) parts.push(`Новая версия Android: ${info.apk_latest?.versionName || ''}`);
+        else if (info.apk_local) parts.push(`Android актуален: ${info.apk_local.versionName}`);
+        parts.push(`Токен GitHub: ${info.token ? 'настроен' : 'не задан (для приватного репозитория нужен)'}`);
+        if (status) status.textContent = parts.join(' · ');
+    } catch (error) {
+        if (status) status.textContent = String(error?.message || error);
+    }
+}
 $('#settings-badge-request').onclick = openBadgeRequest;
 $('#settings-media').onclick = () => showMediaSettings();
 document.addEventListener('visibilitychange', () => {

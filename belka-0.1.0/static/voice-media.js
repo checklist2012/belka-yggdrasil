@@ -229,9 +229,9 @@ const BelkaMedia = (() => {
             const draw = canvas.getContext('2d', { alpha: false });
             let encoding = false;
             const isScreen = kind === SCREEN;
-            const maxWidth = isScreen ? 854 : 640;
-            const maxHeight = isScreen ? 480 : 360;
-            const frameLimit = 40 * 1024;
+            const maxWidth = isScreen ? 960 : 640;
+            const maxHeight = isScreen ? 540 : 360;
+            const frameLimit = 52 * 1024;
             // Миниатюра 16×9 для сравнения кадров: статичная картинка не
             // кодируется и не шлётся заново (keepalive — раз в 900 мс).
             const thumb = document.createElement('canvas');
@@ -276,10 +276,12 @@ const BelkaMedia = (() => {
                     const bytes = await blob.arrayBuffer();
                     if (sources.get(kind) === source) publish(kind, bytes);
                 }).catch(console.error).finally(() => { encoding = false; });
-            // Вебка — около 14 кадров/с, демка — около 11: выше уже упирается
-            // не в таймер, а в кодирование JPEG и лимит буфера сокета, и
-            // кадры просто начнут выбрасываться.
-            }, isScreen ? 90 : 70);
+            // Вебка — около 14 кадров/с; демка экрана целится в ~30 кадров/с:
+            // статичный экран по-прежнему пропускается сигнатурой выше, а
+            // кодирование и так асинхронно и не накладывается само на себя
+            // (флаг encoding), поэтому на слабых машинах частота сама
+            // проседает до доступной, а не очередь кадров растёт.
+            }, isScreen ? 33 : 70);
             source.stop = () => {
                 clearInterval(timer);
                 video.pause();

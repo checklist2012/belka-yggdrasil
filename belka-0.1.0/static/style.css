@@ -1685,6 +1685,10 @@ body.ui-blocked { overflow: hidden; }
 .settings-link a { color: var(--accent); font-size: 13px; word-break: break-all; }
 
 /* Выбор акцента: свой скруглённый свотч вместо браузерного серо-радужного color-input. */
+.settings-section .ui-input { margin: 2px 0 10px; }
+#admin-limits-section .settings-label { display: block; margin-top: 8px; }
+.adm-danger { color: var(--danger); border-color: var(--danger); margin-top: 8px; }
+.adm-danger:hover { background: var(--danger); color: #fff; }
 .settings-section label[for="settings-accent"] {
     display: flex;
     align-items: center;

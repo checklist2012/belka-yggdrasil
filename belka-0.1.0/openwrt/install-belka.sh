@@ -44,6 +44,22 @@ fi
 install_tls
 mv -f "$SBIN/.belka.new" "$SBIN/belka"
 mv -f "$SBIN/.belka-tlswrap.new" "$SBIN/belka-tlswrap"
+if [ -f "$HERE/updater.sh" ]; then
+	mkdir -p "$PREFIX/usr/libexec"
+	cp "$HERE/updater.sh" "$PREFIX/usr/libexec/belka-updater.sh"
+	chmod 755 "$PREFIX/usr/libexec/belka-updater.sh"
+	if [ -z "$PREFIX" ] && command -v crond >/dev/null 2>&1; then
+		touch /etc/crontabs/root
+		grep -q 'belka-updater' /etc/crontabs/root || echo '17 4 * * * /usr/libexec/belka-updater.sh >/dev/null 2>&1' >> /etc/crontabs/root
+	fi
+fi
+if [ -f "$HERE/android-latest.json" ]; then
+	ver=$(grep -o '"versionName":"[^"]*"' "$HERE/android-latest.json" | head -1 | cut -d'"' -f4 || true)
+	if [ -n "$ver" ]; then
+		mkdir -p "$PREFIX/etc/belka"
+		printf 'v%s' "$ver" > "$PREFIX/etc/belka/version"
+	fi
+fi
 cp "$HERE/belka.init" "$INIT"
 chmod 755 "$INIT"
 if [ ! -f "$CONFIG" ]; then cp "$HERE/belka.config" "$CONFIG"; fi

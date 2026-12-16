@@ -107,7 +107,7 @@ and blocks cannot see it.
   servers from **both** networks at once (Clearnet and Ygg): the node is already
   up, and Clearnet works anyway. The list is assembled from the connected server's
   `/instances.json` (each server syncs it with GitHub daily), the `instances.json`
-  file in the belka-android repository, and your own added addresses.
+  files in the belka-clearnet and belka-yggdrasil repositories (one per type), and your own added addresses.
   Accounts on different instances are different — databases are not shared.
 
 ### Inside the server: one WebSocket
@@ -370,13 +370,13 @@ into Windows.
 
 The server already serves itself at `GET /instances.json`. Extra servers can be added
 three ways (full guide in the belka-android repository, "How to add your instance"):
-a line in the GitHub `instances.json` of belka-android (every client sees it; servers
-pull it at startup and daily); the `instances.json` file in the server's data
-directory (VPS: `/var/lib/belka-clearnet/`, router: `/etc/belka/data/`; created
-automatically at first start, extra addresses are merged with the GitHub list and
-re-read on every request); and adding an address manually on the phone.
-Format: `{"name": "...", "url": "https://..."}`; for Ygg — `https://[IPv6]:8443`
-in square brackets.
+a line in the `instances.json` of its own repository (Clearnet — belka-clearnet,
+Ygg — belka-yggdrasil; every client sees it; servers pull it at startup and daily); the
+`instances.json` file in the server's data directory (VPS: `/var/lib/belka-clearnet/`,
+router: `/etc/belka/data/`; created automatically at first start, extra addresses are
+merged with the GitHub list and re-read on every request); and adding an address
+manually on the phone. Format: `{"name": "...", "url": "https://..."}`; for Ygg —
+`https://[IPv6]:8443` in square brackets.
 
 ## Repository map (for AI agents)
 
@@ -402,5 +402,5 @@ duplicate ports, OOM, the flash path. Logs: `logread | grep belka`.
 
 ## License
 
-Add a LICENSE file of your choice here when publishing the repository.
+MIT — see the `LICENSE` file at the repository root.
 Third-party components (Yggdrasil etc.) — see their licenses in the respective directories.

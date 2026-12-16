@@ -3069,6 +3069,7 @@ async function loadAdminLimits() {
         $('#adm-voice-limit').value = s.voice_room_limit;
         $('#adm-group-limit').value = s.group_limit;
         $('#adm-weekly').checked = !!s.weekly_clean;
+        $('#adm-autoupdate').checked = s.auto_update !== false;
     } catch (_) {}
 }
 
@@ -3079,6 +3080,7 @@ async function saveAdminLimits() {
         message_limit: num('#adm-msg-limit'),
         history_limit: num('#adm-history-limit'),
         weekly_clean: $('#adm-weekly').checked,
+        auto_update: $('#adm-autoupdate').checked,
         text_channels_limit: num('#adm-text-channels'),
         voice_channels_limit: num('#adm-voice-channels'),
         voice_room_limit: num('#adm-voice-limit'),

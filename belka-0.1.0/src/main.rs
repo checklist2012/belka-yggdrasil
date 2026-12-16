@@ -626,6 +626,11 @@ async fn main() {
             "Исправлен hover интерфейса звонка при демонстрации экрана.\nСигналинг стал легче: меньше трафика и нагрузки.\nУскорена передача кадров видео.",
         ),
         (
+            "2.33",
+            "Инстансы, автообновление и демка 30 fps",
+            "Выход из аккаунта снова ведёт к выбору инстанса, инстанс меняется и из настроек. Демонстрация экрана стала плавнее — до 30 кадров в секунду без лишнего трафика. Серверы сами обновляются с GitHub, когда включено автообновление.",
+        ),
+        (
             "2.32",
             "Лимиты, очистка и переводы до конца",
             "Администратор Belka теперь настраивает лимиты экземпляра: символы сообщения, число сообщений в чате до очистки, каналы, голос и группы, недельная авто-очистка и очистка сейчас — на сайте и в Android. Переводы интерфейса доведены до конца.",
@@ -4760,8 +4765,20 @@ async fn fetch_url_text(url: &str) -> Option<String> {
 /// Общий список инстансов с GitHub сливается в локальный instances.json
 /// (GitHub-записи + локальные дополнительные, дедуп по URL).
 async fn sync_instances_from_github(data_dir: &std::path::Path) {
+    // Общий список каждый тип серверов держит в СВОЁМ репозитории:
+    // Clearnet-инстансы — в belka-clearnet, Ygg-инстансы — в belka-yggdrasil.
+    // Какая сборка собрана, решает фича watch.
     let url = std::env::var("BELKA_INSTANCES_URL").unwrap_or_else(|_| {
-        "https://raw.githubusercontent.com/checklist2012/belka-android/main/instances.json".to_string()
+        #[cfg(feature = "watch")]
+        {
+            "https://raw.githubusercontent.com/checklist2012/belka-clearnet/main/instances.json"
+                .to_string()
+        }
+        #[cfg(not(feature = "watch"))]
+        {
+            "https://raw.githubusercontent.com/checklist2012/belka-yggdrasil/main/instances.json"
+                .to_string()
+        }
     });
     let Some(text) = fetch_url_text(&url).await else {
         return;
@@ -4803,6 +4820,56 @@ async fn sync_instances_from_github(data_dir: &std::path::Path) {
 /// Этот сервер добавляет себя сам (тип сети — по фиче watch: Clearnet-сборка
 /// это clearnet, Ygg/OpenWrt — ygg); дополнительные инстансы можно дописать
 /// файлом instances.json в каталог данных — структура та же, что в GitHub.
+/// Разбор конверта broadcast без полного парсинга JSON: префикс
+/// {"recipients":[...],"event":...} собирается в broadcast() вручную,
+/// поэтому формат стабилен. Возвращает (user в получателях, сырой JSON event).
+fn scan_envelope(text: &str, user_id: i64) -> Option<(bool, &str)> {
+    let rest = text.strip_prefix("{\"recipients\":[")?;
+    let close = rest.find(']')?;
+    let mine = rest[..close]
+        .split(',')
+        .any(|part| part.trim().parse::<i64>().ok() == Some(user_id));
+    let event = rest[close + 1..].strip_prefix(",\"event\":")?;
+    Some((mine, event.strip_suffix('}')?))
+}
+
+/// Кэш распарсенного instances.json из каталога данных: файл перечитывается
+/// только когда изменились mtime/размер, а не на каждый запрос списка.
+fn instances_file_cached(
+    path: &std::path::Path,
+) -> Option<(Vec<serde_json::Value>, Vec<serde_json::Value>)> {
+    use std::sync::Mutex as StdMutex;
+    use std::sync::OnceLock as StdOnceLock;
+    use std::time::SystemTime;
+    static CACHE: StdOnceLock<
+        StdMutex<Option<(SystemTime, u64, Vec<serde_json::Value>, Vec<serde_json::Value>)>>,
+    > = StdOnceLock::new();
+    let cache = CACHE.get_or_init(|| StdMutex::new(None));
+    let meta = std::fs::metadata(path).ok()?;
+    let stamp = (meta.modified().ok()?, meta.len());
+    if let Some(Some((mtime, len, clearnet, ygg))) = cache.lock().ok().as_deref().cloned() {
+        if (mtime, len) == stamp {
+            return Some((clearnet, ygg));
+        }
+    }
+    let text = std::fs::read_to_string(path).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let clearnet = value
+        .get("clearnet")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let ygg = value
+        .get("ygg")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    if let Ok(mut slot) = cache.lock() {
+        *slot = Some((stamp.0, stamp.1, clearnet.clone(), ygg.clone()));
+    }
+    Some((clearnet, ygg))
+}
+
 async fn instances_list(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -4813,7 +4880,10 @@ async fn instances_list(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("belka")
         .to_string();
-    let self_entry = serde_json::json!({ "name": format!("Belka ({host})"), "url": format!("https://{host}") });
+    let self_entry = serde_json::json!({
+        "name": if is_clearnet { "Clearnet instance" } else { "Yggdrasil instance" },
+        "url": format!("https://{host}")
+    });
     let mut clearnet: Vec<serde_json::Value> = Vec::new();
     let mut ygg: Vec<serde_json::Value> = Vec::new();
     if is_clearnet {
@@ -4831,11 +4901,11 @@ async fn instances_list(
             }
         }
     };
-    if let Ok(text) = tokio::fs::read_to_string(state.data_dir.join("instances.json")).await {
-        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
-            merge(&mut clearnet, value.get("clearnet").and_then(|v| v.as_array()));
-            merge(&mut ygg, value.get("ygg").and_then(|v| v.as_array()));
-        }
+    if let Some((file_clearnet, file_ygg)) = instances_file_cached(
+        &state.data_dir.join("instances.json"),
+    ) {
+        merge(&mut clearnet, Some(&file_clearnet));
+        merge(&mut ygg, Some(&file_ygg));
     }
     axum::Json(serde_json::json!({ "version": 1, "clearnet": clearnet, "ygg": ygg }))
 }
@@ -5439,6 +5509,26 @@ async fn handle_socket(
             msg = rx.recv() => {
                 match msg {
                     Ok(text) => {
+                        // Быстрый путь: получателей проверяем сканированием
+                        // префикса конверта, event пересылаем сырой подстрокой.
+                        // Полный парсинг нужен только редким типам событий,
+                        // которым сокетный цикл меняет своё состояние.
+                        if let Some((mine, raw_event)) = scan_envelope(&text, user_id) {
+                            if mine {
+                                let special = ["voice_replaced", "call_ended", "call_left", "voice_error",
+                                    "call_moved", "sessions_changed", "session_revoked", "account_deleted"]
+                                    .iter()
+                                    .any(|kind| raw_event.contains(&format!("\"type\":\"{kind}\"")));
+                                if !special {
+                                    if socket.send(WsMessage::Text(raw_event.to_string().into())).await.is_err() {
+                                        break;
+                                    }
+                                    continue;
+                                }
+                            } else {
+                                continue;
+                            }
+                        }
                         // Не отправляем события и приватные сообщения посторонним.
                         if let Ok(envelope) = serde_json::from_str::<RealtimeEnvelope>(&text) {
                             if envelope.recipients.contains(&user_id) {
@@ -6321,6 +6411,9 @@ struct InstanceLimits {
     history_limit: i64,
     /// Полная очистка всех сообщений каждую неделю (модуль history).
     weekly_clean: bool,
+    /// Автообновление самого сервера с GitHub (внешний updater-скрипт читает
+    /// маркер auto-update в каталоге данных; сервер пишет его при сохранении).
+    auto_update: bool,
     text_channels_limit: i64,
     voice_channels_limit: i64,
     voice_room_limit: i64,
@@ -6333,6 +6426,7 @@ impl Default for InstanceLimits {
             message_limit: 5000,
             history_limit: 0,
             weekly_clean: true,
+            auto_update: true,
             text_channels_limit: MAX_TEXT_CHANNELS,
             voice_channels_limit: MAX_VOICE_CHANNELS,
             voice_room_limit: VOICE_ROOM_CAPACITY as i64,
@@ -6351,28 +6445,35 @@ async fn load_limits(pool: &SqlitePool) -> InstanceLimits {
             text_channels_limit INTEGER NOT NULL DEFAULT 4,
             voice_channels_limit INTEGER NOT NULL DEFAULT 2,
             voice_room_limit INTEGER NOT NULL DEFAULT 20,
-            group_limit INTEGER NOT NULL DEFAULT 20
+            group_limit INTEGER NOT NULL DEFAULT 20,
+            auto_update INTEGER NOT NULL DEFAULT 1
         )",
     )
     .execute(pool)
     .await;
-    let _ = sqlx::query("INSERT OR IGNORE INTO instance_settings VALUES (1, 5000, 0, 1, 4, 2, 20, 20)")
+    let _ = sqlx::query(
+        "ALTER TABLE instance_settings ADD COLUMN auto_update INTEGER NOT NULL DEFAULT 1",
+    )
+    .execute(pool)
+    .await;
+    let _ = sqlx::query("INSERT OR IGNORE INTO instance_settings VALUES (1, 5000, 0, 1, 4, 2, 20, 20, 1)")
         .execute(pool)
         .await;
-    sqlx::query_as::<_, (i64, i64, i64, i64, i64, i64, i64)>(
+    sqlx::query_as::<_, (i64, i64, i64, i64, i64, i64, i64, i64)>(
         "SELECT message_limit, history_limit, weekly_clean, text_channels_limit, \
-                voice_channels_limit, voice_room_limit, group_limit \
+                voice_channels_limit, voice_room_limit, group_limit, auto_update \
          FROM instance_settings WHERE id=1",
     )
     .fetch_optional(pool)
     .await
     .ok()
     .flatten()
-    .map(|(message_limit, history_limit, weekly_clean, text_channels_limit, voice_channels_limit, voice_room_limit, group_limit)| {
+    .map(|(message_limit, history_limit, weekly_clean, text_channels_limit, voice_channels_limit, voice_room_limit, group_limit, auto_update)| {
         InstanceLimits {
             message_limit,
             history_limit,
             weekly_clean: weekly_clean != 0,
+            auto_update: auto_update != 0,
             text_channels_limit,
             voice_channels_limit,
             voice_room_limit,
@@ -6412,12 +6513,13 @@ async fn admin_settings_set(
         return Err(bad_request("Некорректные значения лимитов"));
     }
     sqlx::query(
-        "INSERT INTO instance_settings VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+        "INSERT INTO instance_settings VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET message_limit=excluded.message_limit,
             history_limit=excluded.history_limit, weekly_clean=excluded.weekly_clean,
             text_channels_limit=excluded.text_channels_limit,
             voice_channels_limit=excluded.voice_channels_limit,
-            voice_room_limit=excluded.voice_room_limit, group_limit=excluded.group_limit",
+            voice_room_limit=excluded.voice_room_limit, group_limit=excluded.group_limit,
+            auto_update=excluded.auto_update",
     )
     .bind(req.message_limit)
     .bind(req.history_limit)
@@ -6426,9 +6528,16 @@ async fn admin_settings_set(
     .bind(req.voice_channels_limit)
     .bind(req.voice_room_limit)
     .bind(req.group_limit)
+    .bind(req.auto_update as i64)
     .execute(&state.pool)
     .await
     .map_err(db_err)?;
+    // Маркер для внешнего updater-а: 1/0 в каталоге данных (обновлятор от root его читает).
+    let _ = tokio::fs::write(
+        state.data_dir.join("auto-update"),
+        if req.auto_update { "1" } else { "0" },
+    )
+    .await;
     *state.limits.write().await = req;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -6872,7 +6981,8 @@ async fn rtc_config(headers: HeaderMap, State(state): State<AppState>) -> Result
          "messageLimit": limits_now.message_limit, "groupCapacity": limits_now.group_limit,
          "historyLimit": limits_now.history_limit,
          "textChannelsLimit": limits_now.text_channels_limit,
-         "voiceChannelsLimit": limits_now.voice_channels_limit })))
+         "voiceChannelsLimit": limits_now.voice_channels_limit,
+         "autoUpdate": limits_now.auto_update })))
 }
 
 /// Токен из куки. Нужен там, где Authorization задать нельзя: WebSocket и
@@ -6941,9 +7051,10 @@ fn db_err(error: sqlx::Error) -> (StatusCode, String) {
 
 // Публикует событие в общий канал; WebSocket пересылает его только указанным пользователям.
 fn broadcast(tx: &broadcast::Sender<String>, recipients: Vec<i64>, event: serde_json::Value) {
-    let envelope = serde_json::json!({
-        "recipients": recipients,
-        "event": event,
-    });
-    let _ = tx.send(envelope.to_string());
+    // Конверт собирается вручную: event сериализуется один раз, а дерево
+    // {"recipients":…,"event":…} не строится. Потребитель в handle_socket
+    // умеет разрезать такой конверт без полного парсинга JSON.
+    let event = serde_json::to_string(&event).unwrap_or_else(|_| "{}".to_string());
+    let envelope = format!("{{\"recipients\":{:?},\"event\":{}}}", recipients, event);
+    let _ = tx.send(envelope);
 }

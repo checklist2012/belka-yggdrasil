@@ -320,6 +320,11 @@ Clearnet/Ygg 实例写在里面。公共列表由服务器自己在启动时和�
 Android 客户端自更新。推荐由路由器供电的 SSD/HDD；专用磁盘用 ext4，
 若存储经常插 Windows 则用 exFAT。
 
+## 实例：如何把自己的服务器加入选择列表
+
+服务器已经在 `GET /instances.json` 中提供自身。额外服务器有三种加法（完整指南在 belka-android 仓库）：
+在自己仓库根目录的 `instances.json` 里加一行（Clearnet——belka-clearnet；Ygg——belka-yggdrasil；所有客户端可见，服务器启动时和每天同步）；或写进服务器数据目录的 `instances.json`（VPS：`/var/lib/belka-clearnet/`；路由器：`/etc/belka/data/`；首次启动自动创建，与 GitHub 列表合并，每次请求重新读取）；或在手机上手动添加。格式：`{"name": "...", "url": "https://..."}`；Ygg 用 `https://[IPv6]:8443`（方括号）。
+
 ## 仓库地图（供 AI 助手）
 
 - `belka-0.1.0/src/main.rs`——整个 Belka 服务器：认证、消息（E2E）、
@@ -344,5 +349,5 @@ Android 客户端自更新。推荐由路由器供电的 SSD/HDD；专用磁盘�
 
 ## 许可证
 
-发布仓库时请在此添加您选择的 LICENSE 文件。
+MIT——见仓库根目录的 `LICENSE` 文件。
 第三方组件（Yggdrasil 等）——见各目录中的其许可证。

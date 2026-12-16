@@ -392,6 +392,18 @@
             <input id="settings-accent" type="color" value="#ffffff">
         </section>
         <section class="settings-section">
+            <h3>Язык</h3>
+            <label class="settings-label" for="settings-lang">Язык интерфейса</label>
+            <select id="settings-lang">
+                <option value="">Системный (auto)</option>
+                <option value="en">English</option>
+                <option value="ru">Русский</option>
+                <option value="zh">中文</option>
+                <option value="hi">हिन्दी</option>
+            </select>
+            <p class="ui-hint">Применяется сразу, без перезагрузки.</p>
+        </section>
+        <section class="settings-section">
             <h3>Звук и видео</h3>
             <button id="settings-media" class="secondary" type="button">
                 Устройства, шумодав, push-to-talk
@@ -416,6 +428,7 @@
     <script src="directory.js?v=3"></script>
     <script src="console.js?v=10"></script>
     <script src="watch.js?v=3"></script>
+    <script src="i18n.js?v=1"></script>
     <script src="app.js?v=18"></script>
 </body>
 </html>

@@ -33,6 +33,7 @@ pub async fn asset(uri: Uri) -> Response {
             include_str!("../static/mobile-media.css"),
         ),
         "/app.js" => script(include_str!("../static/app.js")),
+        "/i18n.js" => script(include_str!("../static/i18n.js")),
         "/accent.js" => script(include_str!("../static/accent.js")),
         "/console.js" => script(include_str!("../static/console.js")),
         "/voice-ui.js" => script(include_str!("../static/voice-ui.js")),

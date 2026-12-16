@@ -30,6 +30,7 @@ no e-mail, no phone number. Below: what Belka can do from a user's perspective
 first, then the architecture and the self-deploying installer.
 
 ## Features
+- **UI in four languages** — Russian, English, Chinese and Hindi; the language follows your system locale or can be picked in settings.
 
 - **Servers, channels and direct messages** — text channels, voice rooms,
   roles with permissions, friends, invite links.

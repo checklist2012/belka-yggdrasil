@@ -419,6 +419,8 @@
             <input id="adm-group-limit" class="ui-input" type="number" min="2" max="500">
             <label class="settings-label"><input id="adm-weekly" type="checkbox"> Авто-очистка каждую неделю</label>
             <label class="settings-label"><input id="adm-autoupdate" type="checkbox"> Автообновление сервера с GitHub</label>
+            <label class="settings-label"><input id="adm-webrtc" type="checkbox"> WebRTC для звонков (экспериментальное)</label>
+            <p class="ui-hint">Клиенты без WebRTC автоматически останутся на websocket-релее. Android пока всегда использует websocket-релей.</p>
             <button id="adm-save" class="primary" type="button">Сохранить лимиты</button>
             <button id="adm-clean-now" class="secondary adm-danger" type="button">Очистить все сообщения сейчас</button>
             <p id="adm-status" class="settings-status" role="status"></p>

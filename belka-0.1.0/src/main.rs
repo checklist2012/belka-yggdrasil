@@ -626,6 +626,11 @@ async fn main() {
             "Исправлен hover интерфейса звонка при демонстрации экрана.\nСигналинг стал легче: меньше трафика и нагрузки.\nУскорена передача кадров видео.",
         ),
         (
+            "2.34",
+            "Выход сразу к выбору инстанса и апдейтер серверов",
+            "После выхода из аккаунта Android снова показывает выбор инстанса, а не экран входа; инстанс можно сменить и из настроек. Серверы сами обновляются с GitHub, администратору о новой версии подскажет всплывающее окно в настройках. Демонстрация экрана вернулась к экономным настройкам.",
+        ),
+        (
             "2.33",
             "Инстансы, автообновление и демка 30 fps",
             "Выход из аккаунта снова ведёт к выбору инстанса, инстанс меняется и из настроек. Демонстрация экрана стала плавнее — до 30 кадров в секунду без лишнего трафика. Серверы сами обновляются с GitHub, когда включено автообновление.",
@@ -834,6 +839,7 @@ async fn main() {
     let app = app
         .route("/admin/settings", get(admin_settings_get).post(admin_settings_set))
         .route("/admin/cleanup-now", post(admin_cleanup_now))
+        .route("/admin/update-check", get(admin_update_check))
         .route("/admin/users/{id}/badge", post(remove_user_badge))
         .route("/admin/users/{id}", delete(delete_user_account))
         .route("/admin/users/{id}/grant-admin", post(grant_admin));
@@ -4799,9 +4805,20 @@ async fn sync_instances_from_github(data_dir: &std::path::Path) {
     ) {
         if let Some(list) = src {
             for row in list {
-                let u = row.get("url").and_then(|v| v.as_str()).unwrap_or("").trim_end_matches('/');
-                if u.starts_with("https://") && seen.insert(u.to_string()) {
-                    rows.push(row.clone());
+                match row {
+                    serde_json::Value::String(text) => {
+                        // Ссылки через запятую: храним как есть, разберёт при выдаче.
+                        let key = text.trim().to_string();
+                        if key.starts_with("https://") && seen.insert(key) {
+                            rows.push(row.clone());
+                        }
+                    }
+                    _ => {
+                        let u = row.get("url").and_then(|v| v.as_str()).unwrap_or("").trim_end_matches('/');
+                        if u.starts_with("https://") && seen.insert(u.to_string()) {
+                            rows.push(row.clone());
+                        }
+                    }
                 }
             }
         }
@@ -4870,6 +4887,139 @@ fn instances_file_cached(
     Some((clearnet, ygg))
 }
 
+/// Версия этого сервера. Поддерживать вровень с релизом (тот же номер,
+/// что у Android versionName), сверяется в /admin/update-check.
+const SERVER_VERSION: &str = "2.34";
+
+fn version_tuple(text: &str) -> Option<(u64, u64, u64)> {
+    let clean = text.trim().trim_start_matches('v');
+    let mut parts = clean.split('.');
+    let major: u64 = parts.next()?.parse().ok()?;
+    let minor: u64 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+    let patch: u64 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+    Some((major, minor, patch))
+}
+
+async fn github_latest_release(repo: &str, token: Option<&str>) -> Option<serde_json::Value> {
+    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
+    let text = match token {
+        Some(token) if !token.is_empty() => {
+            let out = tokio::process::Command::new("curl")
+                .args(["-fsSL", "--max-time", "10", "-H", &format!("Authorization: Bearer {token}"), &url])
+                .output()
+                .await
+                .ok()?;
+            if !out.status.success() {
+                return None;
+            }
+            String::from_utf8(out.stdout).ok()?
+        }
+        _ => fetch_url_text(&url).await?,
+    };
+    serde_json::from_str(&text).ok()
+}
+
+/// Проверка обновлений для администраторов: сервер сверяет свою версию и
+/// версию лежащего APK с последними релизами GitHub (кэш — час, чтобы не
+/// ходить в API на каждый показ). Токен для приватных репозиториев:
+/// env BELKA_GITHUB_TOKEN или файл github-token в каталоге данных.
+async fn admin_update_check(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let (id, _) = current_user(&headers, &state.pool).await?;
+    if !is_admin(&state.pool, id).await? {
+        return Err(forbidden("Только администратор Belka"));
+    }
+    use std::sync::Mutex as StdMutex;
+    use std::sync::OnceLock as StdOnceLock;
+    use std::time::{Duration, Instant};
+    static CACHE: StdOnceLock<StdMutex<Option<(Instant, String, Option<(i64, String)>, String)>>> =
+        StdOnceLock::new();
+    let cache = CACHE.get_or_init(|| StdMutex::new(None));
+    const TTL: Duration = Duration::from_secs(3600);
+    let token_file = state.data_dir.join("github-token");
+    let token = std::env::var("BELKA_GITHUB_TOKEN")
+        .ok()
+        .filter(|t| !t.trim().is_empty())
+        .or_else(|| {
+            std::fs::read_to_string(&token_file)
+                .ok()
+                .map(|t| t.trim().to_string())
+                .filter(|t| !t.is_empty())
+        });
+    let server_repo = if cfg!(feature = "watch") {
+        "checklist2012/belka-clearnet"
+    } else {
+        "checklist2012/belka-yggdrasil"
+    };
+    let cached = cache
+        .lock()
+        .ok()
+        .and_then(|slot| slot.clone())
+        .filter(|(at, _, _, _)| at.elapsed() < TTL);
+    let (apk_latest, server_latest) = match cached {
+        Some((_, _, apk, server)) => (apk, server),
+        None => {
+            let mut apk_latest: Option<(i64, String)> = None;
+            if let Some(release) =
+                github_latest_release("checklist2012/belka-android", token.as_deref()).await
+            {
+                if let Some(sidecar_url) = release
+                    .get("assets")
+                    .and_then(|a| a.as_array())
+                    .and_then(|assets| {
+                        assets.iter().find_map(|asset| {
+                            if asset.get("name").and_then(|n| n.as_str()) == Some("android-latest.json") {
+                                asset.get("browser_download_url").and_then(|u| u.as_str()).map(str::to_string)
+                            } else {
+                                None
+                            }
+                        })
+                    })
+                {
+                    if let Some(text) = fetch_url_text(&sidecar_url).await {
+                        if let Ok(side) = serde_json::from_str::<serde_json::Value>(&text) {
+                            apk_latest = Some((
+                                side.get("versionCode").and_then(|v| v.as_i64()).unwrap_or(0),
+                                side.get("versionName").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                            ));
+                        }
+                    }
+                }
+            }
+            let server_latest = github_latest_release(server_repo, token.as_deref())
+                .await
+                .and_then(|r| r.get("tag_name").and_then(|t| t.as_str()).map(str::to_string))
+                .unwrap_or_default();
+            if let Ok(mut slot) = cache.lock() {
+                *slot = Some((Instant::now(), server_repo.to_string(), apk_latest.clone(), server_latest.clone()));
+            }
+            (apk_latest, server_latest)
+        }
+    };
+    let local = android_update_info_cached(&state).await;
+    let apk_update = match (&apk_latest, &local) {
+        (Some((latest_code, _)), Some(local_info)) => *latest_code > local_info.version_code,
+        (Some(_), None) => true,
+        _ => false,
+    };
+    let server_update = match (version_tuple(&server_latest), version_tuple(SERVER_VERSION)) {
+        (Some(latest), Some(current)) => latest > current,
+        _ => false,
+    };
+    Ok(Json(serde_json::json!({
+        "server_local": SERVER_VERSION,
+        "server_latest": server_latest,
+        "server_update": server_update,
+        "apk_latest": apk_latest.map(|(code, name)| serde_json::json!({ "versionCode": code, "versionName": name })),
+        "apk_local": local.map(|info| serde_json::json!({
+            "versionCode": info.version_code, "versionName": info.version_name
+        })),
+        "apk_update": apk_update,
+    })))
+}
+
 async fn instances_list(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -4891,21 +5041,50 @@ async fn instances_list(
     } else {
         ygg.push(self_entry);
     }
-    let merge = |dst: &mut Vec<serde_json::Value>, extra: Option<&Vec<serde_json::Value>>| {
-        if let Some(rows) = extra {
-            for row in rows {
-                let url = row.get("url").and_then(|v| v.as_str()).unwrap_or("");
-                if !url.is_empty() && !dst.iter().any(|e| e.get("url").and_then(|v| v.as_str()) == Some(url)) {
-                    dst.push(row.clone());
+    fn push_instance(dst: &mut Vec<serde_json::Value>, name: &str, url: &str) {
+        let url = url.trim().trim_end_matches('/');
+        if !url.starts_with("https://") {
+            return;
+        }
+        if dst.iter().any(|e| e.get("url").and_then(|v| v.as_str()) == Some(url)) {
+            return;
+        }
+        dst.push(serde_json::json!({ "name": name, "url": url }));
+    }
+    fn merge_instances(
+        dst: &mut Vec<serde_json::Value>,
+        extra: Option<&Vec<serde_json::Value>>,
+        kind_name: &str,
+    ) {
+        let Some(rows) = extra else { return };
+        for row in rows {
+            match row {
+                serde_json::Value::String(text) => {
+                    // Простой формат: ссылки через запятую одной строкой.
+                    for part in text.split(',') {
+                        push_instance(dst, kind_name, part);
+                    }
                 }
+                serde_json::Value::Object(_) => {
+                    let name = row.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                    let url = row.get("url").and_then(|v| v.as_str()).unwrap_or("");
+                    for (index, part) in url.split(',').enumerate() {
+                        let label = if index == 0 && !name.is_empty() { name } else { kind_name };
+                        push_instance(dst, label, part);
+                    }
+                }
+                _ => {}
             }
         }
-    };
+    }
+    let merge = |dst: &mut Vec<serde_json::Value>,
+                 extra: Option<&Vec<serde_json::Value>>,
+                 kind_name: &str| merge_instances(dst, extra, kind_name);
     if let Some((file_clearnet, file_ygg)) = instances_file_cached(
         &state.data_dir.join("instances.json"),
     ) {
-        merge(&mut clearnet, Some(&file_clearnet));
-        merge(&mut ygg, Some(&file_ygg));
+        merge(&mut clearnet, Some(&file_clearnet), "Clearnet instance");
+        merge(&mut ygg, Some(&file_ygg), "Yggdrasil instance");
     }
     axum::Json(serde_json::json!({ "version": 1, "clearnet": clearnet, "ygg": ygg }))
 }
@@ -6414,6 +6593,10 @@ struct InstanceLimits {
     /// Автообновление самого сервера с GitHub (внешний updater-скрипт читает
     /// маркер auto-update в каталоге данных; сервер пишет его при сохранении).
     auto_update: bool,
+    /// Транспорт медиа звонков: "websocket" (релей сервера, по умолчанию)
+    /// или экспериментальный "webrtc" (P2P у клиентов с поддержкой).
+    /// Env BELKA_MEDIA_TRANSPORT, если задан, перекрывает настройку.
+    media_transport: String,
     text_channels_limit: i64,
     voice_channels_limit: i64,
     voice_room_limit: i64,
@@ -6427,6 +6610,7 @@ impl Default for InstanceLimits {
             history_limit: 0,
             weekly_clean: true,
             auto_update: true,
+            media_transport: "websocket".to_string(),
             text_channels_limit: MAX_TEXT_CHANNELS,
             voice_channels_limit: MAX_VOICE_CHANNELS,
             voice_room_limit: VOICE_ROOM_CAPACITY as i64,
@@ -6446,7 +6630,8 @@ async fn load_limits(pool: &SqlitePool) -> InstanceLimits {
             voice_channels_limit INTEGER NOT NULL DEFAULT 2,
             voice_room_limit INTEGER NOT NULL DEFAULT 20,
             group_limit INTEGER NOT NULL DEFAULT 20,
-            auto_update INTEGER NOT NULL DEFAULT 1
+            auto_update INTEGER NOT NULL DEFAULT 1,
+            media_transport TEXT NOT NULL DEFAULT 'websocket'
         )",
     )
     .execute(pool)
@@ -6456,19 +6641,24 @@ async fn load_limits(pool: &SqlitePool) -> InstanceLimits {
     )
     .execute(pool)
     .await;
-    let _ = sqlx::query("INSERT OR IGNORE INTO instance_settings VALUES (1, 5000, 0, 1, 4, 2, 20, 20, 1)")
+    let _ = sqlx::query(
+        "ALTER TABLE instance_settings ADD COLUMN media_transport TEXT NOT NULL DEFAULT 'websocket'",
+    )
+    .execute(pool)
+    .await;
+    let _ = sqlx::query("INSERT OR IGNORE INTO instance_settings VALUES (1, 5000, 0, 1, 4, 2, 20, 20, 1, 'websocket')")
         .execute(pool)
         .await;
-    sqlx::query_as::<_, (i64, i64, i64, i64, i64, i64, i64, i64)>(
+    sqlx::query_as::<_, (i64, i64, i64, i64, i64, i64, i64, i64, String)>(
         "SELECT message_limit, history_limit, weekly_clean, text_channels_limit, \
-                voice_channels_limit, voice_room_limit, group_limit, auto_update \
+                voice_channels_limit, voice_room_limit, group_limit, auto_update, media_transport \
          FROM instance_settings WHERE id=1",
     )
     .fetch_optional(pool)
     .await
     .ok()
     .flatten()
-    .map(|(message_limit, history_limit, weekly_clean, text_channels_limit, voice_channels_limit, voice_room_limit, group_limit, auto_update)| {
+    .map(|(message_limit, history_limit, weekly_clean, text_channels_limit, voice_channels_limit, voice_room_limit, group_limit, auto_update, media_transport)| {
         InstanceLimits {
             message_limit,
             history_limit,
@@ -6478,6 +6668,7 @@ async fn load_limits(pool: &SqlitePool) -> InstanceLimits {
             voice_channels_limit,
             voice_room_limit,
             group_limit,
+            media_transport,
         }
     })
     .unwrap_or_default()
@@ -6503,7 +6694,8 @@ async fn admin_settings_set(
     if !is_admin(&state.pool, id).await? {
         return Err(forbidden("Только администратор Belka"));
     }
-    let valid = (50..=100_000).contains(&req.message_limit)
+    let valid = (req.media_transport == "websocket" || req.media_transport == "webrtc")
+        && (50..=100_000).contains(&req.message_limit)
         && (0..=100_000).contains(&req.history_limit)
         && (1..=100).contains(&req.text_channels_limit)
         && (1..=100).contains(&req.voice_channels_limit)
@@ -6513,13 +6705,13 @@ async fn admin_settings_set(
         return Err(bad_request("Некорректные значения лимитов"));
     }
     sqlx::query(
-        "INSERT INTO instance_settings VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
+        "INSERT INTO instance_settings VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET message_limit=excluded.message_limit,
             history_limit=excluded.history_limit, weekly_clean=excluded.weekly_clean,
             text_channels_limit=excluded.text_channels_limit,
             voice_channels_limit=excluded.voice_channels_limit,
             voice_room_limit=excluded.voice_room_limit, group_limit=excluded.group_limit,
-            auto_update=excluded.auto_update",
+            auto_update=excluded.auto_update, media_transport=excluded.media_transport",
     )
     .bind(req.message_limit)
     .bind(req.history_limit)
@@ -6529,6 +6721,7 @@ async fn admin_settings_set(
     .bind(req.voice_room_limit)
     .bind(req.group_limit)
     .bind(req.auto_update as i64)
+    .bind(&req.media_transport)
     .execute(&state.pool)
     .await
     .map_err(db_err)?;
@@ -6971,10 +7164,13 @@ async fn rtc_config(headers: HeaderMap, State(state): State<AppState>) -> Result
         headers.get(axum::http::header::HOST).and_then(|host| host.to_str().ok())
     } else { None };
     ice.extend(voice_relay::ice_server(&state.relay, host, user));
-    let media_transport = if std::env::var("BELKA_MEDIA_TRANSPORT").as_deref() == Ok("webrtc") {
-        "webrtc"
-    } else {
-        "websocket"
+    let media_transport = match std::env::var("BELKA_MEDIA_TRANSPORT").as_deref() {
+        Ok("webrtc") => "webrtc",
+        Ok("websocket") => "websocket",
+        // Экспериментальный WebRTC включается администратором в настройках;
+        // веб-клиент сам откатывается на websocket-релей, если WebRTC недоступен.
+        _ if limits_now.media_transport == "webrtc" => "webrtc",
+        _ => "websocket",
     };
     Ok(Json(serde_json::json!({ "iceServers": ice, "mediaTransport": media_transport,
         "voiceCapacity": limits_now.voice_room_limit, "weeklyHistory": limits_now.weekly_clean,

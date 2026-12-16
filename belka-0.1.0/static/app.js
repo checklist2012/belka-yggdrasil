@@ -3000,6 +3000,35 @@ async function loadProfile() {
     myProfile = await res.json();
     renderIdentity();
     renderSettings();
+    checkAdminUpdates();
+}
+
+// Всплывающее напоминание только администраторам: вышла новая версия
+// (сервера или Android APK на сервере). Само исчезает через 10 секунд.
+let adminUpdateChecked = false;
+async function checkAdminUpdates() {
+    if (adminUpdateChecked || !myProfile?.is_admin) return;
+    adminUpdateChecked = true;
+    try {
+        const res = await api('/admin/update-check');
+        if (!res.ok) return;
+        const info = await res.json();
+        const parts = [];
+        if (info.server_update) parts.push(`Доступна новая версия сервера Belka: ${info.server_latest}`);
+        if (info.apk_update) parts.push(`Доступна новая версия Android-приложения: ${info.apk_latest?.versionName || ''}`);
+        if (!parts.length) return;
+        const banner = document.createElement('div');
+        banner.className = 'admin-update-banner';
+        banner.setAttribute('role', 'status');
+        for (const text of parts) {
+            const line = document.createElement('div');
+            line.textContent = text;
+            banner.append(line);
+        }
+        banner.onclick = () => banner.remove();
+        document.body.append(banner);
+        setTimeout(() => banner.remove(), 10000);
+    } catch (_) {}
 }
 
 // Обычная подпись ника: никаких значков и подсветки у ника нет,
@@ -3070,6 +3099,7 @@ async function loadAdminLimits() {
         $('#adm-group-limit').value = s.group_limit;
         $('#adm-weekly').checked = !!s.weekly_clean;
         $('#adm-autoupdate').checked = s.auto_update !== false;
+        const wb = $('#adm-webrtc'); if (wb) wb.checked = s.media_transport === 'webrtc';
     } catch (_) {}
 }
 
@@ -3081,6 +3111,7 @@ async function saveAdminLimits() {
         history_limit: num('#adm-history-limit'),
         weekly_clean: $('#adm-weekly').checked,
         auto_update: $('#adm-autoupdate').checked,
+        media_transport: $('#adm-webrtc')?.checked ? 'webrtc' : 'websocket',
         text_channels_limit: num('#adm-text-channels'),
         voice_channels_limit: num('#adm-voice-channels'),
         voice_room_limit: num('#adm-voice-limit'),

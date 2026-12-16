@@ -49,11 +49,11 @@ fn main() -> ExitCode {
     if let Some(hosts) = args.hosts.as_deref() {
         return match issue_certificate(&args.dir, hosts) {
             Ok(()) => {
-                println!("сертификат выпущен в {}", args.dir.display());
+                println!("certificate issued in {}", args.dir.display());
                 ExitCode::SUCCESS
             }
             Err(error) => {
-                eprintln!("не удалось выпустить сертификат: {error}");
+                eprintln!("failed to issue certificate: {error}");
                 ExitCode::FAILURE
             }
         };
@@ -65,7 +65,7 @@ fn main() -> ExitCode {
     {
         Ok(runtime) => runtime,
         Err(error) => {
-            eprintln!("не удалось запустить runtime: {error}");
+            eprintln!("failed to start runtime: {error}");
             return ExitCode::FAILURE;
         }
     };
@@ -119,7 +119,7 @@ impl Args {
                     match parsed {
                         Ok(addr) if addr.ip() == std::net::Ipv4Addr::LOCALHOST => args.turn_upstream = Some(addr),
                         _ => {
-                            eprintln!("-turn-upstream требует адрес 127.0.0.1:порт");
+                            eprintln!("-turn-upstream requires a 127.0.0.1:port address");
                             std::process::exit(2);
                         }
                     }
@@ -128,7 +128,7 @@ impl Args {
                     match value("").parse::<Ipv4Addr>() {
                         Ok(ip) if !ip.is_loopback() && !ip.is_unspecified() => args.turn_source = Some(ip),
                         _ => {
-                            eprintln!("-turn-source требует локальный IPv4-адрес LAN");
+                            eprintln!("-turn-source requires a local LAN IPv4 address");
                             std::process::exit(2);
                         }
                     }
@@ -143,7 +143,7 @@ impl Args {
                     std::process::exit(0);
                 }
                 other => {
-                    eprintln!("неизвестный флаг: {other}");
+                    eprintln!("unknown flag: {other}");
                     std::process::exit(2);
                 }
             }

@@ -3,12 +3,12 @@ set -eu
 
 case "$(uname -m)" in
 	aarch64|arm64) ;;
-	*) echo "Этот пакет Belka предназначен для OpenWrt ARM64." >&2; exit 1 ;;
+	*) echo "This Belka package is for OpenWrt ARM64." >&2; exit 1 ;;
 esac
 
 PREFIX="${PREFIX:-}"
 if [ -z "$PREFIX" ] && { [ "$(id -u)" != 0 ] || [ ! -f /etc/rc.common ] || ! command -v uci >/dev/null; }; then
-	echo "Запустите установщик от root на OpenWrt." >&2
+	echo "Run this installer as root on OpenWrt." >&2
 	exit 1
 fi
 
@@ -80,7 +80,7 @@ https_addr="$(uci -q get belka.main.https_addr || echo ':8443')"
 https_port="${https_addr##*:}"
 http_port="$(uci -q get belka.main.http_port || echo '8081')"
 case "$https_port:$http_port" in
-	:*|*:|*[!0-9:]*) echo 'Belka: некорректный HTTPS или HTTP порт в UCI.' >&2; exit 1 ;;
+	:*|*:|*[!0-9:]*) echo 'Belka: invalid HTTPS or HTTP port in UCI.' >&2; exit 1 ;;
 esac
 ygg_zone="$(openwrt_ygg_zone)"
 if [ -n "$ygg_zone" ]; then
@@ -99,7 +99,7 @@ if [ -n "$ygg_zone" ]; then
 	uci commit firewall
 	/etc/init.d/firewall reload
 else
-	echo 'Зона firewall ygg не найдена; настройки firewall не изменены.'
+	echo 'Ygg firewall zone not found; firewall settings unchanged.'
 fi
 
 "$INIT" enable
@@ -109,10 +109,10 @@ if [ -f "$HERE/belka.apk" ]; then
 	if [ -d /mnt/flash ] && [ -w /mnt/flash ]; then
 		cp "$HERE/belka.apk" /mnt/flash/belka.apk
 		[ -f "$HERE/android-latest.json" ] && cp "$HERE/android-latest.json" /mnt/flash/android-latest.json
-		echo "Android APK для обновлений: /mnt/flash/belka.apk"
+		echo "Android APK for updates: /mnt/flash/belka.apk"
 	else
-		echo "Android APK из пакета: положите belka.apk вручную в /mnt/flash/ — сервер отдаст его клиентам для обновления."
+		echo "Android APK from the package: put belka.apk manually into /mnt/flash/ — the server will hand it to clients for updates."
 	fi
 fi
-echo "Belka: HTTPS TCP/$https_port; HTTP TCP/$http_port переадресует на HTTPS."
-echo 'Скопируйте /etc/belka/tls/ca.crt с роутера и доверьте ему в браузере или ОС.'
+echo "Belka: HTTPS TCP/$https_port; HTTP TCP/$http_port redirects to HTTPS."
+echo 'Copy /etc/belka/tls/ca.crt from the router and trust it on your devices: then the browser padlock turns green instead of the red shield. This is optional — Belka works without it too.'

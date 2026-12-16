@@ -163,7 +163,6 @@ function connectWs() {
         // Соединение работает — резервный опрос не нужен.
         stopPolling();
         loadMessages();
-        window.BelkaStream?.refreshServerList();
         BelkaDirectory.refresh();
         if (pendingVoiceLeave) {
             if (pendingVoiceLeave.user === myId) sendWsCommand(pendingVoiceLeave.command);
@@ -533,10 +532,9 @@ function handleEvent(ev) {
             break;
     }
 
-    // Панель трансляции и консоль сервера слушают те же события. Каждая сама решает по
+    // Панель совместного просмотра и консоль сервера слушают те же события. Каждая сама решает по
     // conversation_id / server_id, её ли это событие, — здесь никакого выбора не делаем,
     // иначе появилось бы третье место, где надо помнить про все ветки.
-    window.BelkaStream?.onEvent(ev);
     window.BelkaWatch?.onEvent(ev);
     BelkaConsole.onEvent(ev);
 }
@@ -1658,7 +1656,6 @@ function renderServers() {
     $('#sidebar-title').textContent = active?.name || 'Belka';
     $('#home-panel').classList.toggle('hidden', Boolean(active));
     $('#server-panel').classList.toggle('hidden', !active);
-    window.BelkaStream?.refreshServerList();
     if (!active) return;
     $('#server-summary').textContent = `${roleLabels[active.role]} · ${active.member_count} / 64`;
     // Каналы и кнопки рисует консоль сервера: она знает и типы каналов, и

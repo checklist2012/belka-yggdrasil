@@ -31,7 +31,7 @@ Belka 是一款与 Discord 相当的即时通讯与语音聊天软件，但完�
 ## 功能
 - **四语言界面**——俄语、英语、中文、印地语；语言随系统区域自动选择，也可在设置中手动切换。
 - **管理员限额与清理**——Belka 管理员可设置实例限额（消息长度、聊天消息数上限、频道、语音、群组）、开关每周自动清理，并可立即清空所有消息；Android 中同样可用。
-- **WebRTC（实验性）**——管理员在设置中勾选一次即可为所有客户端启用 P2P 媒体；不支持 WebRTC 的客户端自动继续使用 websocket 中继，Android 目前始终走中继。
+- **WebRTC（实验性）**——管理员在设置中勾选一次即可为所有客户端启用 P2P 媒体；不支持 WebRTC 的客户端自动继续使用 websocket 中继，失败时自动回退 websocket 中继。
 - **服务器自动更新**：VPS 与路由器每天检查 GitHub 并自动安装新版本；管理员会看到更新提醒，并可点击「立即检查 GitHub 更新」。
 
 - **服务器、频道与私聊**——文字频道、语音房、带权限的角色、好友、邀请链接。
@@ -167,7 +167,7 @@ curl -fsSL https://raw.githubusercontent.com/checklist2012/belka-yggdrasil/main/
 
 说明：`curl -fsSL …` 从 GitHub 下载脚本，`| sh` 运行它。脚本不提问、无需改文件；
 可选设置用环境变量放在命令前：`BELKA_REPO=owner/belka-yggdrasil`（您的分支）、
-`BELKA_RELEASE=v2.30`（指定版本，而非最新版）。
+`BELKA_RELEASE=v2.37.1`（指定版本，而非最新版）。
 
 ### 第 2 步：安装脚本接下来做什么（按顺序）
 
@@ -325,7 +325,7 @@ Android 客户端自更新。推荐由路由器供电的 SSD/HDD；专用磁盘�
 ## 实例：如何把自己的服务器加入选择列表
 
 服务器已经在 `GET /instances.json` 中提供自身。额外服务器有三种加法（完整指南在 belka-android 仓库）：
-在自己仓库根目录的 `instances.json` 里加一行（Clearnet——belka-clearnet；Ygg——belka-yggdrasil；所有客户端可见，服务器启动时和每天同步）；或写进服务器数据目录的 `instances.json`（VPS：`/var/lib/belka-clearnet/`；路由器：`/etc/belka/data/`；首次启动自动创建，与 GitHub 列表合并，每次请求重新读取）；或在手机上手动添加。格式：`{"name": "...", "url": "https://..."}`；Ygg 用 `https://[IPv6]:8443`（方括号）。
+在自己仓库根目录的 `instances.json` 里加一行（Clearnet——belka-clearnet；Ygg——belka-yggdrasil；所有客户端可见，服务器启动时和每天同步）；或写进服务器数据目录的 `instances.json`（VPS：`/var/lib/belka-clearnet/`；路由器：`/etc/belka/data/`；首次启动自动创建，与 GitHub 列表合并，文件变化会自动使缓存失效，无需重启）；或在手机上手动添加。格式：`{"name": "...", "url": "https://..."}`；Ygg 用 `https://[IPv6]:8443`（方括号）。
 
 通过 `http://…` 访问时，Yggdrasil 服务器会显示简短提示：请用 HTTPS 打开 Belka — 通话和实时消息依赖 WebRTC 与 WebSocket。提示中还有 `belka-yggdrasil` 源码链接供核查。
 

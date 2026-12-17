@@ -106,7 +106,15 @@ pub async fn origin_guard(request: Request, next: axum::middleware::Next) -> Res
 }
 
 #[cfg(not(feature = "watch"))]
+fn html_escape(value: &str) -> String {
+    value.replace('&', "&amp;").replace('"', "&quot;")
+        .replace('<', "&lt;").replace('>', "&gt;")
+}
+
+#[cfg(not(feature = "watch"))]
 fn https_notice(host: &str, https_port: u16, path: &str) -> String {
+    let host = html_escape(host);
+    let path = html_escape(path);
     format!(
         r#"<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Belka — HTTPS</title><style>
@@ -145,7 +153,8 @@ pub async fn redirect_listener(addr: &str, https_port: u16) -> std::io::Result<(
             }
             #[cfg(feature = "watch")]
             {
-                Redirect::permanent(&format!("https://{}:{https_port}{path}", host.host()))
+                let safe_path = path.replace('"', "%22").replace('<', "%3C").replace('>', "%3E");
+                Redirect::permanent(&format!("https://{}:{https_port}{safe_path}", host.host()))
                     .into_response()
             }
         },

@@ -53,12 +53,14 @@ if [ -f "$HERE/updater.sh" ]; then
 		grep -q 'belka-updater' /etc/crontabs/root || echo '17 4 * * * /usr/libexec/belka-updater.sh >/dev/null 2>&1' >> /etc/crontabs/root
 	fi
 fi
-if [ -f "$HERE/android-latest.json" ]; then
-	ver=$(grep -o '"versionName":"[^"]*"' "$HERE/android-latest.json" | head -1 | cut -d'"' -f4 || true)
-	if [ -n "$ver" ]; then
-		mkdir -p "$PREFIX/etc/belka"
-		printf 'v%s' "$ver" > "$PREFIX/etc/belka/version"
-	fi
+if [ -f "$HERE/version.txt" ]; then
+	ver=$(cat "$HERE/version.txt")
+else
+	ver=$(grep -o '"versionName"[[:space:]]*:[[:space:]]*"[^"]*"' "$HERE/android-latest.json" 2>/dev/null | head -1 | cut -d'"' -f4 || true)
+fi
+if [ -n "$ver" ]; then
+	mkdir -p "$(dirname "$PREFIX/etc/belka/version")"
+	printf 'v%s' "$ver" > "$PREFIX/etc/belka/version"
 fi
 cp "$HERE/belka.init" "$INIT"
 chmod 755 "$INIT"

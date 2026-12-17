@@ -12,6 +12,10 @@ const BelkaVoice = (() => {
     let lastSpeaking = false;
     const meter = new Uint8Array(512);
     const mixes = new Map();
+    // WebRTC уже доставляет звук этого участника: релейная копия глушится,
+    // чтобы не было двойного звука. Список живёт здесь, чтобы render()
+    // применял его вместе с остальными правилами мьютинга.
+    const rtcMuted = new Set();
     const microphoneOff = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 10V6a3 3 0 0 1 6 0v5m4-1v2a7 7 0 0 1-1 3.6M5 10v2a7 7 0 0 0 11.6 5.3M12 19v3m-4 0h8M3 3l18 18"/></svg>';
     const headphonesOff = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15v-3a9 9 0 0 1 1-4m3-3.5A9 9 0 0 1 21 12v3"/><rect x="3" y="13" width="5" height="7" rx="2"/><rect x="16" y="13" width="5" height="7" rx="2"/><path d="M3 3l18 18"/></svg>';
 
@@ -144,7 +148,9 @@ const BelkaVoice = (() => {
     }
 
     function remoteAudio() {
-        return [...peerConnections.values()].flatMap(({ audio, screenAudio }) => [audio, screenAudio]);
+        const relay = [...peerConnections.values()].flatMap(({ audio, screenAudio }) => [audio, screenAudio]);
+        const rtc = typeof BelkaRtc !== 'undefined' ? [...BelkaRtc.remoteAudios().values()] : [];
+        return [...relay, ...rtc];
     }
 
     const playButton = document.getElementById('voice-play-audio');
@@ -321,15 +327,24 @@ const BelkaVoice = (() => {
         if (stage) bindTrack(spotlight.querySelector('video'), stage === 'screen' ? screenTrack(target) : cameraTrack(target));
         for (const [id, peer] of peerConnections) {
             const mix = mixes.get(id);
+            const relayMuted = rtcMuted.has(id);
             peer.audio.volume = peer.screenAudio.volume = mix?.volume ?? 1;
-            peer.audio.muted = deafened || Boolean(mix?.muted || voiceMember(id)?.admin_muted);
+            peer.audio.muted = relayMuted || deafened || Boolean(mix?.muted || voiceMember(id)?.admin_muted);
             // Звук экрана слышен сразу, как только демка видна: раньше он был
             // заглушён, пока экран не кликнут в фокус, и пользователь мог
             // смотреть демку минутами без звука. Мьютим только когда фокус
             // занят экраном другого участника (несколько демок одновременно).
-            peer.screenAudio.muted = deafened || Boolean(mix?.muted) || (focus !== null && focus !== id);
+            peer.screenAudio.muted = relayMuted || deafened || Boolean(mix?.muted) || (focus !== null && focus !== id);
             playAudio(peer.audio);
             playAudio(peer.screenAudio);
+        }
+        if (typeof BelkaRtc !== 'undefined') {
+            for (const [id, audio] of BelkaRtc.remoteAudios()) {
+                const mix = mixes.get(id);
+                audio.volume = mix?.volume ?? 1;
+                audio.muted = deafened || Boolean(mix?.muted || voiceMember(id)?.admin_muted);
+                if (!audio.muted) playAudio(audio);
+            }
         }
         updatePlayButton();
     }
@@ -387,5 +402,11 @@ const BelkaVoice = (() => {
         render();
     }
 
-    return { monitor, presence, speaking, render, reset, resetActivity, voiceMember, muteIcon, participantMenu };
+    function setRtcMuted(id, muted) {
+        if (muted) rtcMuted.add(id);
+        else rtcMuted.delete(id);
+        render();
+    }
+
+    return { monitor, presence, speaking, render, reset, resetActivity, voiceMember, muteIcon, participantMenu, setRtcMuted };
 })();

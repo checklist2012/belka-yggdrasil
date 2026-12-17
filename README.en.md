@@ -12,7 +12,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Rust-axum%20%2B%20SQLite-8a5a2b?style=flat-square" alt="Rust">
-  <img src="https://img.shields.io/badge/real--time-WebSocket%20%2B%20WebRTC-2b6cb0?style=flat-square" alt="WebRTC">
+  <img src="https://img.shields.io/badge/real--time-WebSocket%20%2B%20WebRTC-2b6cb0?style=flat-square" alt="WebSocket + WebRTC">
   <img src="https://img.shields.io/badge/E2E-ECDH%20%2B%20AES--GCM-276749?style=flat-square" alt="E2E">
   <img src="https://img.shields.io/badge/network-Yggdrasil%20mesh-718096?style=flat-square" alt="Yggdrasil">
 </p>
@@ -189,7 +189,7 @@ curl -fsSL https://raw.githubusercontent.com/checklist2012/belka-yggdrasil/main/
 Breakdown: `curl -fsSL …` downloads the script from GitHub, `| sh` runs it.
 The script works without questions and without editing the file; optional
 settings via env before the command: `BELKA_REPO=owner/belka-yggdrasil`
-(your fork), `BELKA_RELEASE=v2.30` (a specific version instead of the freshest).
+(your fork), `BELKA_RELEASE=v2.37.1` (a specific version instead of the freshest).
 
 ### Step 2. What the installer does next (in order)
 
@@ -289,7 +289,9 @@ sh /tmp/belka-0.1.0-openwrt-arm64.run --clean   # re-issue the HTTPS kit (DB and
 
 Then Steps 3–5 of the main instruction (certificate, address, registration).
 
-The installer also sets up a daily GitHub auto-updater (a systemd timer on the VPS, cron on the router): new releases are pulled and installed automatically. Turn it off with the "Server auto-update from GitHub" checkbox in the admin settings; for a private repository provide a token in `/etc/belka-clearnet/github-token` (VPS) or `/etc/belka/github-token` (router).
+The installer also sets up a daily GitHub auto-updater (a systemd timer on the VPS, cron on the router): new releases are pulled and installed automatically. Turn it off with the "Server auto-update from GitHub" checkbox in the admin settings.
+
+The updater reads its setting from the data directory (`auto-update`): `0` disables it. A private repository needs a fine-grained PAT (this repo only, Contents: Read-only): put it in `/etc/belka-clearnet/github-token` (VPS) or `/etc/belka/github-token` (router), mode 600, for auto-update; the admin force-check button reads `<data>/github-token` or the `BELKA_GITHUB_TOKEN` env var. Without a token a private repo is skipped; the reason is in `journalctl -u belka-updater` (VPS) or `/tmp/belka-updater.log` (router). The force-check button ignores the 1-hour response cache.
 
 ## Building from sources
 
@@ -347,7 +349,7 @@ UCI: `/etc/config/belka` (section `main`):
 |---|---|---|
 | `data` | `BELKA_DATA_DIR` | `/etc/belka/data` |
 | `https_addr` | `BELKA_ADDR` (internal) + tlswrap | `:8443` |
-| `http_port` | — | `8081` (redirect to HTTPS) |
+| `http_port` | — | `8081` (short HTTPS notice) |
 
 The server serves `GET /instances.json` with its own Ygg address — the Android
 client uses it in instance selection (selection in the UI is a native-client
@@ -378,7 +380,7 @@ a line in the `instances.json` of its own repository (Clearnet — belka-clearne
 Ygg — belka-yggdrasil; every client sees it; servers pull it at startup and daily); the
 `instances.json` file in the server's data directory (VPS: `/var/lib/belka-clearnet/`,
 router: `/etc/belka/data/`; created automatically at first start, extra addresses are
-merged with the GitHub list and re-read on every request); and adding an address
+merged with the GitHub list and file changes invalidate the cache automatically (no restart needed)); and adding an address
 manually on the phone. Format: `{"name": "...", "url": "https://..."}`; for Ygg —
 `https://[IPv6]:8443` in square brackets.
 

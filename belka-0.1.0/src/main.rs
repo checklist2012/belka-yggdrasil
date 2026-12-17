@@ -4557,7 +4557,13 @@ fn android_apk_path(state: &AppState) -> Option<PathBuf> {
 }
 
 fn android_sidecar_path(state: &AppState, apk: &PathBuf) -> Option<PathBuf> {
-    let mut candidates = vec![apk.with_file_name("android-latest.json")];
+    // Только сайдкар рядом с выбранным APK: чужой файл из другого каталога
+    // может содержать другую версию и sha256 и сорвать обновление.
+    let local = apk.with_file_name("android-latest.json");
+    if local.is_file() {
+        return Some(local);
+    }
+    let mut candidates: Vec<PathBuf> = vec![];
     for dir in android_update_dirs(state) {
         let candidate = if dir.extension().is_some_and(|ext| ext == "apk") {
             dir.with_file_name("android-latest.json")
@@ -4777,8 +4783,9 @@ async fn fetch_url_text(url: &str) -> Option<String> {
             tokio::process::Command::new(prog).args(&args).output(),
         )
         .await
-        .ok()?
-        .ok()?;
+        .ok()
+        .and_then(|done| done.ok());
+        let Some(out) = out else { continue };
         if out.status.success() {
             if let Ok(text) = String::from_utf8(out.stdout) {
                 return Some(text);
@@ -4879,13 +4886,13 @@ fn instances_file_cached(
     use std::sync::OnceLock as StdOnceLock;
     use std::time::SystemTime;
     static CACHE: StdOnceLock<
-        StdMutex<Option<(SystemTime, u64, Vec<serde_json::Value>, Vec<serde_json::Value>)>>,
+        StdMutex<Option<(PathBuf, SystemTime, u64, Vec<serde_json::Value>, Vec<serde_json::Value>)>>,
     > = StdOnceLock::new();
     let cache = CACHE.get_or_init(|| StdMutex::new(None));
     let meta = std::fs::metadata(path).ok()?;
-    let stamp = (meta.modified().ok()?, meta.len());
-    if let Some(Some((mtime, len, clearnet, ygg))) = cache.lock().ok().as_deref().cloned() {
-        if (mtime, len) == stamp {
+    let stamp = (path.to_path_buf(), meta.modified().ok()?, meta.len());
+    if let Some(Some((cached_path, mtime, len, clearnet, ygg))) = cache.lock().ok().as_deref().cloned() {
+        if cached_path == stamp.0 && (mtime, len) == (stamp.1, stamp.2) {
             return Some((clearnet, ygg));
         }
     }
@@ -4902,7 +4909,7 @@ fn instances_file_cached(
         .cloned()
         .unwrap_or_default();
     if let Ok(mut slot) = cache.lock() {
-        *slot = Some((stamp.0, stamp.1, clearnet.clone(), ygg.clone()));
+        *slot = Some((stamp.0.clone(), stamp.1, stamp.2, clearnet.clone(), ygg.clone()));
     }
     Some((clearnet, ygg))
 }
@@ -4959,15 +4966,26 @@ async fn admin_update_check(
         StdOnceLock::new();
     let cache = CACHE.get_or_init(|| StdMutex::new(None));
     const TTL: Duration = Duration::from_secs(3600);
-    let token_file = state.data_dir.join("github-token");
+    // Токен автообновления тот же, что у updater-а, плюс локальный
+    // вариант в каталоге данных и env — все три пути принимаем.
+    let token_paths = [
+        state.data_dir.join("github-token"),
+        std::path::PathBuf::from(if cfg!(feature = "watch") {
+            "/etc/belka-clearnet/github-token"
+        } else {
+            "/etc/belka/github-token"
+        }),
+    ];
     let token = std::env::var("BELKA_GITHUB_TOKEN")
         .ok()
         .filter(|t| !t.trim().is_empty())
         .or_else(|| {
-            std::fs::read_to_string(&token_file)
-                .ok()
-                .map(|t| t.trim().to_string())
-                .filter(|t| !t.is_empty())
+            token_paths.iter().find_map(|path| {
+                std::fs::read_to_string(path)
+                    .ok()
+                    .map(|t| t.trim().to_string())
+                    .filter(|t| !t.is_empty())
+            })
         });
     let server_repo = if cfg!(feature = "watch") {
         "checklist2012/belka-clearnet"
@@ -4978,7 +4996,10 @@ async fn admin_update_check(
         .lock()
         .ok()
         .and_then(|slot| slot.clone())
-        .filter(|(at, _, _, _)| query.get("force").map(|v| v == "1").unwrap_or(false) || at.elapsed() < TTL);
+        .filter(|(at, _, _, _)| {
+            let force = query.get("force").is_some_and(|v| v == "1");
+            !force && at.elapsed() < TTL
+        });
     let (apk_latest, server_latest) = match cached {
         Some((_, _, apk, server)) => (apk, server),
         None => {

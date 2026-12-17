@@ -83,7 +83,11 @@ function callableNow() {
 function httpsUpgradeUrl() {
     const url = new URL(location.href);
     url.protocol = 'https:';
-    if (url.port === '8081') url.port = '8443';
+    // Порт HTTPS берём из конфигурации сервера (/rtc-config), а не хардкодим.
+    if (url.port === '8081' || (url.port && Number(url.port) === Number(rtcConfig?.httpPort || 8081))) {
+        const securePort = Number(rtcConfig?.httpsPort || 8443);
+        url.port = securePort === 443 ? '' : String(securePort);
+    }
     return url.toString();
 }
 
@@ -432,6 +436,9 @@ function handleEvent(ev) {
         case 'voice_user_left':
             if (ev.data.conversation_id === voiceConversationId) {
                 voicePeers.delete(ev.data.user_id);
+                if (rtcConfig?.mediaTransport === 'webrtc' && typeof BelkaRtc !== 'undefined') {
+                    BelkaRtc.remove(ev.data.user_id);
+                }
                 closeVoicePeer(ev.data.user_id);
                 renderVoiceUi();
             }
@@ -3516,6 +3523,11 @@ $('#settings-save').onclick = saveProfile;
 $('#adm-save')?.addEventListener('click', saveAdminLimits);
 $('#adm-clean-now')?.addEventListener('click', cleanupNow);
 $('#adm-check-updates')?.addEventListener('click', forceCheckUpdates);
+// WebRTC даёт звук напрямую: выключаем релейную копию этого участника.
+// Мьютинг применяется в BelkaVoice.render() вместе с остальными правилами.
+document.addEventListener('belka-rtc-audio', (event) => {
+    BelkaVoice.setRtcMuted(Number(event.detail.user_id), event.detail.muted);
+});
 
 async function forceCheckUpdates() {
     const status = $('#adm-status');

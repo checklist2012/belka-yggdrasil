@@ -8,7 +8,8 @@
 # Репозиторий релизов: UCI belka.main.update_repo (по умолчанию
 # checklist2012/belka-yggdrasil). Для приватного репозитория положи
 # fine-grained PAT (только этот репозиторий, Contents: Read-only) в
-# /etc/belka/github-token (chmod 600).
+# /etc/belka/github-token (chmod 600). Для публичного репозитория токен
+# не нужен; для приватного — обязателен.
 set -eu
 
 DATA_DIR="$(uci -q get belka.main.data 2>/dev/null || echo /etc/belka/data)"
@@ -22,10 +23,6 @@ log "check start (repo=$REPO, data=$DATA_DIR)"
 
 if [ "${BELKA_AUTOUPDATE:-1}" = 0 ]; then log "disabled by env"; exit 0; fi
 if [ "$(cat "$DATA_DIR/auto-update" 2>/dev/null || echo 1)" = 0 ]; then log "disabled in admin settings"; exit 0; fi
-if [ ! -r "$TOKEN_FILE" ]; then
-    log "no GitHub token at $TOKEN_FILE — private release cannot be read; add a fine-grained PAT there"
-    exit 0
-fi
 
 fetch() {
     if command -v curl >/dev/null 2>&1; then

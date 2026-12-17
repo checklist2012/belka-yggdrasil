@@ -30,6 +30,8 @@ cp "$BIN/belka" "$BIN/tlswrap" "$STAGE/belka/"
 [ -f "$BIN/belka.apk" ] && cp "$BIN/belka.apk" "$STAGE/belka/"
 [ -f "$BIN/android-latest.json" ] && cp "$BIN/android-latest.json" "$STAGE/belka/"
 cp "$BELKA/openwrt/install-belka.sh" "$STAGE/belka/install.sh"
+VER=$(sed -n 's/^const SERVER_VERSION: &str = "\([^"]*\)";/\1/p' "$BELKA/src/main.rs" | head -1)
+[ -n "$VER" ] && printf 'v%s' "$VER" > "$STAGE/belka/version.txt"
 cp "$BELKA/openwrt/updater.sh" "$STAGE/belka/"
 cp "$HERE/openwrt-tls.sh" "$STAGE/belka/"
 cp "$BELKA/openwrt/belka.init" "$BELKA/openwrt/belka.config" "$STAGE/belka/"

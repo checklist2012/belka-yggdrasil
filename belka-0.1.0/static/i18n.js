@@ -122,7 +122,8 @@ const BelkaI18n = (() => {
       while ((n = walker.nextNode())) nodes.push(n);
       for (const node of nodes) {
         if (!nativeOrig.has(node)) nativeOrig.set(node, node.nodeValue);
-        node.nodeValue = translate(nativeOrig.get(node));
+        const translated = translate(nativeOrig.get(node));
+        if (node.nodeValue !== translated) node.nodeValue = translated;
       }
       // Attributes whose text came from the same Russian literals.
       const scope = root.nodeType === 1 ? [root, ...root.querySelectorAll('*')] : [];
@@ -132,7 +133,9 @@ const BelkaI18n = (() => {
           let rec = attrOrig.get(el);
           if (!rec) { rec = {}; attrOrig.set(el, rec); }
           if (!(attr in rec)) rec[attr] = el.getAttribute(attr);
-          el.setAttribute(attr, translate(rec[attr]));
+          const translated = translate(rec[attr]);
+          const current = el.getAttribute(attr);
+          if (current !== translated) el.setAttribute(attr, translated);
         }
       }
     } finally { applying = false; }

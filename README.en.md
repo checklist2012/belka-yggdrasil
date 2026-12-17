@@ -189,7 +189,7 @@ curl -fsSL https://raw.githubusercontent.com/checklist2012/belka-yggdrasil/main/
 Breakdown: `curl -fsSL …` downloads the script from GitHub, `| sh` runs it.
 The script works without questions and without editing the file; optional
 settings via env before the command: `BELKA_REPO=owner/belka-yggdrasil`
-(your fork), `BELKA_RELEASE=v2.37.1` (a specific version instead of the freshest).
+(your fork), `BELKA_RELEASE=v2.38` (a specific version instead of the freshest).
 
 ### Step 2. What the installer does next (in order)
 

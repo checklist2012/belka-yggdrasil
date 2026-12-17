@@ -167,7 +167,7 @@ curl -fsSL https://raw.githubusercontent.com/checklist2012/belka-yggdrasil/main/
 
 说明：`curl -fsSL …` 从 GitHub 下载脚本，`| sh` 运行它。脚本不提问、无需改文件；
 可选设置用环境变量放在命令前：`BELKA_REPO=owner/belka-yggdrasil`（您的分支）、
-`BELKA_RELEASE=v2.37.1`（指定版本，而非最新版）。
+`BELKA_RELEASE=v2.38`（指定版本，而非最新版）。
 
 ### 第 2 步：安装脚本接下来做什么（按顺序）
 

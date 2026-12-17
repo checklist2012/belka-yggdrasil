@@ -4,9 +4,11 @@ use axum::{
     Router,
     extract::{OriginalUri, Request},
     http::{HeaderMap, StatusCode, Uri, header},
-    response::{IntoResponse, Redirect, Response},
+    response::{IntoResponse, Response},
     routing::get,
 };
+#[cfg(feature = "watch")]
+use axum::response::Redirect;
 
 pub async fn asset(
     state: axum::extract::State<crate::AppState>,
@@ -103,6 +105,25 @@ pub async fn origin_guard(request: Request, next: axum::middleware::Next) -> Res
     next.run(request).await
 }
 
+#[cfg(not(feature = "watch"))]
+fn https_notice(host: &str, https_port: u16, path: &str) -> String {
+    format!(
+        r#"<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Belka — HTTPS</title><style>
+body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#17151b;color:#f0e9dd;font:15px/1.6 system-ui,sans-serif}}
+main{{max-width:560px;padding:28px;text-align:center}}h1{{font-size:22px;margin:0 0 12px}}
+a{{color:#9fd0ff}}p{{margin:8px 0}}
+</style><main><h1>Перейдите на HTTPS</h1>
+<p>English: open Belka over HTTPS — calls and live messages need WebRTC and WebSocket.</p>
+<p>中文：请通过 HTTPS 打开 Belka — 通话和实时消息需要 WebRTC 与 WebSocket。</p>
+<p>हिन्दी: Belka HTTPS पर खोलें — कॉल और तुरंत संदेश WebRTC और WebSocket पर निर्भर हैं।</p>
+<p><a href="https://{host}:{https_port}{path}">Открыть Belka по HTTPS</a></p>
+<p>Если HTTPS вызывает сомнения — <a href="https://github.com/checklist2012/belka-yggdrasil">исходный код belka-yggdrasil</a> открыт для проверки.</p>
+</main></html>"#,
+        host = host, https_port = https_port, path = path,
+    )
+}
+
 pub async fn redirect_listener(addr: &str, https_port: u16) -> std::io::Result<()> {
     let router = Router::new().fallback(get(
         move |headers: HeaderMap, OriginalUri(uri): OriginalUri| async move {
@@ -117,8 +138,16 @@ pub async fn redirect_listener(addr: &str, https_port: u16) -> std::io::Result<(
                 return StatusCode::BAD_REQUEST.into_response();
             }
             let path = uri.path_and_query().map_or("/", |path| path.as_str());
-            Redirect::permanent(&format!("https://{}:{https_port}{path}", host.host()))
-                .into_response()
+
+            #[cfg(not(feature = "watch"))]
+            {
+                axum::response::Html(https_notice(host.host(), https_port, path)).into_response()
+            }
+            #[cfg(feature = "watch")]
+            {
+                Redirect::permanent(&format!("https://{}:{https_port}{path}", host.host()))
+                    .into_response()
+            }
         },
     ));
     let addr: std::net::SocketAddr = addr

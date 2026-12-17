@@ -327,6 +327,8 @@ Android 客户端自更新。推荐由路由器供电的 SSD/HDD；专用磁盘�
 服务器已经在 `GET /instances.json` 中提供自身。额外服务器有三种加法（完整指南在 belka-android 仓库）：
 在自己仓库根目录的 `instances.json` 里加一行（Clearnet——belka-clearnet；Ygg——belka-yggdrasil；所有客户端可见，服务器启动时和每天同步）；或写进服务器数据目录的 `instances.json`（VPS：`/var/lib/belka-clearnet/`；路由器：`/etc/belka/data/`；首次启动自动创建，与 GitHub 列表合并，每次请求重新读取）；或在手机上手动添加。格式：`{"name": "...", "url": "https://..."}`；Ygg 用 `https://[IPv6]:8443`（方括号）。
 
+通过 `http://…` 访问时，Yggdrasil 服务器会显示简短提示：请用 HTTPS 打开 Belka — 通话和实时消息依赖 WebRTC 与 WebSocket。提示中还有 `belka-yggdrasil` 源码链接供核查。
+
 ## 仓库地图（供 AI 助手）
 
 - `belka-0.1.0/src/main.rs`——整个 Belka 服务器：认证、消息（E2E）、

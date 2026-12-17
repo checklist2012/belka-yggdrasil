@@ -626,6 +626,11 @@ async fn main() {
             "Исправлен hover интерфейса звонка при демонстрации экрана.\nСигналинг стал легче: меньше трафика и нагрузки.\nУскорена передача кадров видео.",
         ),
         (
+            "2.37.1",
+            "HTTPS на Yggdrasil",
+            "По HTTP Yggdrasil-сервер теперь показывает короткую подсказку перейти на HTTPS: звонки и живые сообщения используют WebRTC и WebSocket. Ссылка на исходный код — для тех, кто хочет проверить сервер.",
+        ),
+        (
             "2.37",
             "Поддержка разработчиков",
             "В донатной модалке сайта и Android добавлены адреса создателей и разработчиков Belka: BTC, ETH и USDT. Кнопка владельца инстанса по-прежнему настраивается отдельно.",
@@ -4904,7 +4909,7 @@ fn instances_file_cached(
 
 /// Версия этого сервера. Поддерживать вровень с релизом (тот же номер,
 /// что у Android versionName), сверяется в /admin/update-check.
-const SERVER_VERSION: &str = "2.37";
+const SERVER_VERSION: &str = "2.37.1";
 
 fn version_tuple(text: &str) -> Option<(u64, u64, u64)> {
     let clean = text.trim().trim_start_matches('v');
@@ -5047,9 +5052,24 @@ async fn instances_list(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("belka")
         .to_string();
+    let https_port = std::env::var("BELKA_HTTPS_PORT")
+        .ok()
+        .and_then(|port| port.parse::<u16>().ok())
+        .unwrap_or(8443);
     let self_entry = serde_json::json!({
         "name": if is_clearnet { "Clearnet instance" } else { "Yggdrasil instance" },
-        "url": format!("https://{host}")
+        "url": if is_clearnet {
+            format!("https://{host}")
+        } else {
+            // Host может прийти с портом внутреннего HTTP-слушателя —
+            // оставляем только адрес (IPv6 в квадратных скобках).
+            let host_only = if let Some(inner) = host.strip_prefix('[') {
+                inner.split(']').next().map(|h| format!("[{h}]")).unwrap_or_else(|| host.clone())
+            } else {
+                host.split(':').next().unwrap_or(&host).to_string()
+            };
+            format!("https://{host_only}:{https_port}")
+        }
     });
     let mut clearnet: Vec<serde_json::Value> = Vec::new();
     let mut ygg: Vec<serde_json::Value> = Vec::new();

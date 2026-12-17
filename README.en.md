@@ -382,6 +382,8 @@ merged with the GitHub list and re-read on every request); and adding an address
 manually on the phone. Format: `{"name": "...", "url": "https://..."}`; for Ygg —
 `https://[IPv6]:8443` in square brackets.
 
+At `http://…` the Yggdrasil server shows a short notice: open Belka over HTTPS — calls and live messages use WebRTC and WebSocket. It also links to the `belka-yggdrasil` source code for inspection.
+
 ## Repository map (for AI agents)
 
 - `belka-0.1.0/src/main.rs` — the whole Belka server: auth, messages (E2E),

@@ -2279,7 +2279,7 @@ function messageElement(m) {
     div.querySelector('.author').append(author);
     appendInviteCards(div, m.text);
     appendFileCards(div, m.text);
-    appendVoiceCards(div, m.text);
+    appendVoiceCards(div, m.text, own);
     div.oncontextmenu = (event) => {
         event.preventDefault();
         void deleteMessageWithConfirm(div, m);
@@ -2326,7 +2326,7 @@ function parseVoiceMarker(text) {
 
 // Голосовое сообщение: файл живёт на сервере ровно до прослушивания
 // (сервер удаляет его, когда услышали все получатели; в личке — после тебя).
-function appendVoiceCards(message, text) {
+function appendVoiceCards(message, text, own = false) {
     const info = parseVoiceMarker(text);
     if (!info) return;
     message.querySelector('.bubble')?.remove();
@@ -2336,7 +2336,7 @@ function appendVoiceCards(message, text) {
     play.type = 'button';
     play.className = 'voice-play';
     play.textContent = '▶';
-    play.title = 'Прослушать (сообщение удалится после прослушивания)';
+    play.title = own ? 'Прослушать (можно повторять)' : 'Прослушать (сообщение удалится после прослушивания)';
     play.setAttribute('aria-label', 'Прослушать голосовое сообщение');
     const bars = document.createElement('span');
     bars.className = 'voice-bars';
@@ -2368,6 +2368,12 @@ function appendVoiceCards(message, text) {
                 url = URL.createObjectURL(await res.blob());
                 audio = new Audio(url);
                 audio.onended = () => {
+                    if (own) {
+                        // Отправитель может слушать своё сообщение сколько угодно.
+                        play.textContent = '▶';
+                        status.textContent = 'Прослушано';
+                        return;
+                    }
                     URL.revokeObjectURL(url);
                     url = null;
                     audio = null;
@@ -2393,6 +2399,7 @@ function appendVoiceCards(message, text) {
             }
             play.disabled = false;
         }
+        if (own && audio) audio.currentTime = 0;
         audio?.play().catch(() => {});
     };
     message.append(card);
@@ -3118,6 +3125,7 @@ async function loadAdminLimits() {
         $('#adm-voice-channels').value = s.voice_channels_limit;
         $('#adm-voice-limit').value = s.voice_room_limit;
         $('#adm-group-limit').value = s.group_limit;
+        $('#adm-voice-msg-limit').value = s.voice_message_limit ?? 10;
         $('#adm-weekly').checked = !!s.weekly_clean;
         $('#adm-autoupdate').checked = s.auto_update !== false;
         const wb = $('#adm-webrtc'); if (wb) wb.checked = s.media_transport === 'webrtc';
@@ -3137,6 +3145,7 @@ async function saveAdminLimits() {
         voice_channels_limit: num('#adm-voice-channels'),
         voice_room_limit: num('#adm-voice-limit'),
         group_limit: num('#adm-group-limit'),
+        voice_message_limit: num('#adm-voice-msg-limit'),
     };
     const res = await api('/admin/settings', 'POST', body);
     if (status) status.textContent = res.ok ? 'Лимиты сохранены' : await errorText(res);
@@ -3534,6 +3543,7 @@ async function forceCheckUpdates() {
     if (status) status.textContent = 'Загрузка…';
     try {
         const res = await api('/admin/update-check?force=1');
+        if (!res.ok) throw new Error(await errorText(res));
         const info = await res.json();
         const parts = [];
         if (info.server_update) parts.push(`Новая версия сервера: ${info.server_latest}`);

@@ -24,18 +24,16 @@ pub async fn asset(
     if let Some((mime, bytes)) = audio {
         return ([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "public, max-age=604800")], bytes).into_response();
     }
+    // Раньше здесь был Box::leak: каждый запрос "/" утекал на весь процесс.
+    // Отдаём обычную owned-строку: axum сам её корректно освобождает.
+    if matches!(uri.path(), "/" | "/index.html") {
+        let html = include_str!(concat!(env!("OUT_DIR"), "/index.html")).replace(
+            "{{MESSAGE_LIMIT}}",
+            &state.0.limits.read().await.message_limit.to_string(),
+        );
+        return ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], html).into_response();
+    }
     let (mime, content) = match uri.path() {
-        "/" | "/index.html" => (
-            "text/html; charset=utf-8",
-            &*Box::leak(
-                include_str!(concat!(env!("OUT_DIR"), "/index.html"))
-                    .replace(
-                        "{{MESSAGE_LIMIT}}",
-                        &state.0.limits.read().await.message_limit.to_string(),
-                    )
-                    .into_boxed_str(),
-            ),
-        ),
         "/style.css" => (
             "text/css; charset=utf-8",
             include_str!("../static/style.css"),

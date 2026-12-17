@@ -508,6 +508,7 @@ async fn main() {
         "CREATE INDEX IF NOT EXISTS server_roles_server ON server_roles (server_id, id)",
         "CREATE INDEX IF NOT EXISTS friend_requests_to ON friend_requests (to_user, status)",
         "CREATE INDEX IF NOT EXISTS messages_user_created ON messages (user_id, created_at)",
+        "CREATE INDEX IF NOT EXISTS voice_messages_conversation ON voice_messages (conversation_id, id)",
         "DELETE FROM revoked_sessions WHERE expires_at <= ?",
         "DELETE FROM server_invites WHERE expires_at IS NOT NULL AND expires_at <= ?",
     ] {
@@ -624,6 +625,11 @@ async fn main() {
             "2.18",
             "Интерфейс звонка и сигналинг",
             "Исправлен hover интерфейса звонка при демонстрации экрана.\nСигналинг стал легче: меньше трафика и нагрузки.\nУскорена передача кадров видео.",
+        ),
+        (
+            "2.39",
+            "Голосовые лимиты и интерфейс",
+            "Лимит голосовых сообщений в диалоге (по умолчанию 10) настраивается в лимитах; при превышении удаляется самое старое сообщение.\nОтправитель может прослушивать своё голосовое сколько угодно; у получателя оно по-прежнему удаляется после прослушивания.\nAndroid: копирование своих сообщений, таймштампы и эмодзи возле ника, убраны серые точки в звонке, исправлен возврат из многозадачности.\nВеб: исправлены исчезновение удалённых сообщений и перевод карточек файлов.",
         ),
         (
             "2.38",
@@ -2108,11 +2114,10 @@ async fn delete_role(
         .execute(&mut *tx)
         .await
         .map_err(db_err)?;
-    tx.commit().await.map_err(db_err)?;
-
     if removed.rows_affected() == 0 {
         return Err((StatusCode::NOT_FOUND, "Роль не найдена".into()));
     }
+    tx.commit().await.map_err(db_err)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -2497,6 +2502,7 @@ async fn delete_channel(
         }
     }
 
+    purge_voice_for_conversations(&state, &[channel_id]).await;
     let mut tx = state.pool.begin().await.map_err(db_err)?;
     sqlx::query("DELETE FROM conversation_members WHERE conversation_id = ?")
         .bind(channel_id)
@@ -2620,6 +2626,7 @@ async fn delete_conversation(
     .await
     .map_err(db_err)?;
 
+    purge_voice_for_conversations(&state, &[conversation_id]).await;
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await.map_err(db_err)?;
     for query in [
         "DELETE FROM messages WHERE conversation_id = ?",
@@ -2839,6 +2846,9 @@ async fn delete_server(
         .bind(server_id).fetch_all(&mut *tx).await.map_err(db_err)?;
     let channels: Vec<i64> = sqlx::query_scalar("SELECT id FROM conversations WHERE server_id = ?")
         .bind(server_id).fetch_all(&mut *tx).await.map_err(db_err)?;
+    drop(tx);
+    purge_voice_for_conversations(&state, &channels).await;
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await.map_err(db_err)?;
     for query in [
         "DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE server_id = ?)",
         "DELETE FROM voice_mutes WHERE conversation_id IN (SELECT id FROM conversations WHERE server_id = ?)",
@@ -4199,6 +4209,24 @@ fn voice_file_path(state: &AppState, id: i64) -> PathBuf {
 /// Полное удаление голосового: файл, строки голосового/прослушиваний И само
 /// сообщение чата с маркером; всем участникам уходит `message_deleted`,
 /// чтобы пузырёк исчез из открытых чатов сразу, а не после перезагрузки.
+/// Удаляет голосовые вместе с файлами и сообщениями для набора бесед.
+/// Используется при удалении каналов, серверов, личек и аккаунтов — иначе
+/// файлы и строки voice_messages оставались бы сиротами до еженедельной уборки.
+async fn purge_voice_for_conversations(state: &AppState, ids: &[i64]) {
+    for conversation_id in ids {
+        let voices: Vec<i64> = sqlx::query_scalar(
+            "SELECT id FROM voice_messages WHERE conversation_id = ?",
+        )
+        .bind(*conversation_id)
+        .fetch_all(&state.pool)
+        .await
+        .unwrap_or_default();
+        for id in voices {
+            delete_voice_row(state, id).await;
+        }
+    }
+}
+
 async fn delete_voice_row(state: &AppState, id: i64) {
     let link: Option<(i64, Option<i64>)> = sqlx::query_as(
         "SELECT conversation_id, message_id FROM voice_messages WHERE id = ?",
@@ -4322,6 +4350,23 @@ async fn upload_voice_message(
         return Err(forbidden("Роль запрещает отправку сообщений"));
     }
     sweep_expired_voice(&state.pool, &state.data_dir).await;
+    // Лимит голосовых в диалоге: при отправке сверх лимита удаляем самые
+    // старые — так злоумышленник не заполнить память сервера/роутера.
+    let voice_limit = state.limits.read().await.voice_message_limit;
+    if voice_limit > 0 {
+        let keep = voice_limit.saturating_sub(1).max(0) as i64;
+        let ids: Vec<i64> = sqlx::query_scalar(
+            "SELECT id FROM voice_messages WHERE conversation_id = ? ORDER BY id DESC LIMIT -1 OFFSET ?",
+        )
+        .bind(conversation_id)
+        .bind(keep)
+        .fetch_all(&state.pool)
+        .await
+        .unwrap_or_default();
+        for old_id in ids {
+            delete_voice_row(&state, old_id).await;
+        }
+    }
     let recipients: Vec<i64> = sqlx::query_scalar(
         "SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id != ?",
     )
@@ -4921,7 +4966,7 @@ fn instances_file_cached(
 
 /// Версия этого сервера. Поддерживать вровень с релизом (тот же номер,
 /// что у Android versionName), сверяется в /admin/update-check.
-const SERVER_VERSION: &str = "2.38";
+const SERVER_VERSION: &str = "2.39";
 
 fn version_tuple(text: &str) -> Option<(u64, u64, u64)> {
     let clean = text.trim().trim_start_matches('v');
@@ -6515,6 +6560,11 @@ async fn delete_user_account(
         return Err(forbidden("Только администратор Belka"));
     }
     let recipients = account_audience(&state.pool, target, &[actor]).await;
+    let dm_ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT c.id FROM conversations c JOIN conversation_members m ON m.conversation_id = c.id
+         WHERE m.user_id = ? AND c.kind = 'dm'",
+    ).bind(target).fetch_all(&state.pool).await.unwrap_or_default();
+    purge_voice_for_conversations(&state, &dm_ids).await;
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await.map_err(db_err)?;
     let row: Option<(String, i64)> = sqlx::query_as("SELECT username, is_admin FROM users WHERE id = ?")
         .bind(target).fetch_optional(&mut *tx).await.map_err(db_err)?;
@@ -6664,6 +6714,8 @@ struct InstanceLimits {
     voice_channels_limit: i64,
     voice_room_limit: i64,
     group_limit: i64,
+    /// Голосовых сообщений в беседе, после чего старое удаляется (0 = выкл).
+    voice_message_limit: i64,
 }
 
 impl Default for InstanceLimits {
@@ -6678,6 +6730,7 @@ impl Default for InstanceLimits {
             voice_channels_limit: MAX_VOICE_CHANNELS,
             voice_room_limit: VOICE_ROOM_CAPACITY as i64,
             group_limit: calls::GROUP_CAPACITY,
+            voice_message_limit: 10,
         }
     }
 }
@@ -6694,7 +6747,8 @@ async fn load_limits(pool: &SqlitePool) -> InstanceLimits {
             voice_room_limit INTEGER NOT NULL DEFAULT 20,
             group_limit INTEGER NOT NULL DEFAULT 20,
             auto_update INTEGER NOT NULL DEFAULT 1,
-            media_transport TEXT NOT NULL DEFAULT 'websocket'
+            media_transport TEXT NOT NULL DEFAULT 'websocket',
+            voice_message_limit INTEGER NOT NULL DEFAULT 10
         )",
     )
     .execute(pool)
@@ -6709,19 +6763,23 @@ async fn load_limits(pool: &SqlitePool) -> InstanceLimits {
     )
     .execute(pool)
     .await;
-    let _ = sqlx::query("INSERT OR IGNORE INTO instance_settings VALUES (1, 5000, 0, 1, 4, 2, 20, 20, 1, 'websocket')")
+    let _ = sqlx::query("ALTER TABLE instance_settings ADD COLUMN voice_message_limit INTEGER NOT NULL DEFAULT 10")
         .execute(pool)
         .await;
-    sqlx::query_as::<_, (i64, i64, i64, i64, i64, i64, i64, i64, String)>(
+    let _ = sqlx::query("INSERT OR IGNORE INTO instance_settings VALUES (1, 5000, 0, 1, 4, 2, 20, 20, 1, 'websocket', 10)")
+        .execute(pool)
+        .await;
+    sqlx::query_as::<_, (i64, i64, i64, i64, i64, i64, i64, i64, String, i64)>(
         "SELECT message_limit, history_limit, weekly_clean, text_channels_limit, \
-                voice_channels_limit, voice_room_limit, group_limit, auto_update, media_transport \
+                voice_channels_limit, voice_room_limit, group_limit, auto_update, media_transport, \
+                voice_message_limit \
          FROM instance_settings WHERE id=1",
     )
     .fetch_optional(pool)
     .await
     .ok()
     .flatten()
-    .map(|(message_limit, history_limit, weekly_clean, text_channels_limit, voice_channels_limit, voice_room_limit, group_limit, auto_update, media_transport)| {
+    .map(|(message_limit, history_limit, weekly_clean, text_channels_limit, voice_channels_limit, voice_room_limit, group_limit, auto_update, media_transport, voice_message_limit)| {
         InstanceLimits {
             message_limit,
             history_limit,
@@ -6732,6 +6790,7 @@ async fn load_limits(pool: &SqlitePool) -> InstanceLimits {
             voice_room_limit,
             group_limit,
             media_transport,
+            voice_message_limit,
         }
     })
     .unwrap_or_default()
@@ -6763,18 +6822,20 @@ async fn admin_settings_set(
         && (1..=100).contains(&req.text_channels_limit)
         && (1..=100).contains(&req.voice_channels_limit)
         && (2..=200).contains(&req.voice_room_limit)
-        && (2..=500).contains(&req.group_limit);
+        && (2..=500).contains(&req.group_limit)
+        && (0..=100).contains(&req.voice_message_limit);
     if !valid {
         return Err(bad_request("Некорректные значения лимитов"));
     }
     sqlx::query(
-        "INSERT INTO instance_settings VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        "INSERT INTO instance_settings VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET message_limit=excluded.message_limit,
             history_limit=excluded.history_limit, weekly_clean=excluded.weekly_clean,
             text_channels_limit=excluded.text_channels_limit,
             voice_channels_limit=excluded.voice_channels_limit,
             voice_room_limit=excluded.voice_room_limit, group_limit=excluded.group_limit,
-            auto_update=excluded.auto_update, media_transport=excluded.media_transport",
+            auto_update=excluded.auto_update, media_transport=excluded.media_transport,
+            voice_message_limit=excluded.voice_message_limit",
     )
     .bind(req.message_limit)
     .bind(req.history_limit)
@@ -6785,6 +6846,7 @@ async fn admin_settings_set(
     .bind(req.group_limit)
     .bind(req.auto_update as i64)
     .bind(&req.media_transport)
+    .bind(req.voice_message_limit)
     .execute(&state.pool)
     .await
     .map_err(db_err)?;

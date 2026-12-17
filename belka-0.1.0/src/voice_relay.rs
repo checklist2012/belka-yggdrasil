@@ -209,7 +209,7 @@ impl RelayAddressGenerator for SafeRelay {
                 .ok_or(Error::ErrInvalidRequestedFamilyValue)?
         };
         let (conn, addr) = generator.allocate_conn(v4, port).await?;
-        self.allocations.lock().unwrap().insert(addr);
+        self.allocations.lock().unwrap_or_else(|e| e.into_inner()).insert(addr);
         Ok((
             Arc::new(LocalRelay {
                 conn,
@@ -229,13 +229,13 @@ struct LocalRelay {
 
 impl Drop for LocalRelay {
     fn drop(&mut self) {
-        self.allocations.lock().unwrap().remove(&self.addr);
+        self.allocations.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.addr);
     }
 }
 
 impl LocalRelay {
     fn check(&self, peer: SocketAddr) -> webrtc_util::Result<()> {
-        if peer.ip() == self.addr.ip() && self.allocations.lock().unwrap().contains(&peer) {
+        if peer.ip() == self.addr.ip() && self.allocations.lock().unwrap_or_else(|e| e.into_inner()).contains(&peer) {
             return Ok(());
         }
         Err(std::io::Error::new(

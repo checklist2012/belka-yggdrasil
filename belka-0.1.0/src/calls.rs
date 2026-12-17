@@ -417,11 +417,8 @@ async fn add(
     .await
     .map_err(db_err)?
     .ok_or_else(|| bad_request("Приглашать в звонок можно друзей"))?;
-    let mut calls = state.calls.0.lock().await;
-    let call = calls
-        .get_mut(&id)
-        .filter(|c| c.active && c.participants.get(&user) == Some(&socket))
-        .ok_or_else(|| forbidden("Сначала подключитесь к звонку"))?;
+    // Не держим глобальный лок звонков на время SQLite-транзакции:
+    // иначе все остальные команды звонка встают в очередь записью.
     let mut tx = state
         .pool
         .begin_with("BEGIN IMMEDIATE")
@@ -469,6 +466,11 @@ async fn add(
         .await
         .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
+    let mut calls = state.calls.0.lock().await;
+    let call = calls
+        .get_mut(&id)
+        .filter(|c| c.active && c.participants.get(&user) == Some(&socket))
+        .ok_or_else(|| forbidden("Сначала подключитесь к звонку"))?;
     call.audience.insert(friend);
     if !group {
         let mut call = calls.remove(&id).unwrap();

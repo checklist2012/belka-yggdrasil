@@ -117,7 +117,7 @@ input:focus-visible {
     border: 1px solid var(--accent);
     border-radius: 12px;
 }
-.brand-mark svg { width: 30px; height: 30px; display: block; }
+.brand-mark svg { width: 44px; height: 44px; display: block; margin: auto; }
 button.server-icon svg { width: 24px; height: 24px; display: block; }
 #btn-home { color: var(--accent); }
 #btn-home.selected { color: var(--accent-ink); }
@@ -165,7 +165,7 @@ button.secondary {
 }
 
 .primary:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--accent) 86%, var(--surface));
+    background: var(--accent);
 }
 
 button.secondary {
@@ -2511,7 +2511,7 @@ input[type="checkbox"]:checked {
     border-color: var(--accent);
 }
 input[type="checkbox"]:checked::after {
-    content: ""; position: absolute; left: 5px; top: 2px;
+    content: ""; position: absolute; left: 5px; top: 1px;
     width: 4px; height: 9px; border: solid var(--accent-ink);
     border-width: 0 2px 2px 0; transform: rotate(45deg);
 }

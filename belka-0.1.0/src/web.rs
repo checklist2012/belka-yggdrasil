@@ -89,7 +89,7 @@ pub fn same_origin(headers: &HeaderMap) -> bool {
         // Нативные клиенты не ставят Origin — их пускаем. Браузер всегда
         // присылает Sec-Fetch-Site, поэтому запрос без Origin, но с этим
         // заголовком — подозрительный и отклоняется.
-        return !headers.contains_key(header::SEC_FETCH_SITE);
+        return !headers.contains_key("sec-fetch-site");
     };
     let origin = origin
         .to_str()

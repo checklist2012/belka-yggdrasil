@@ -121,16 +121,28 @@ fn https_notice(host: &str, https_port: u16, path: &str) -> String {
     let path = html_escape(path);
     format!(
         r##"<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#110e0d"><title>Belka — HTTPS</title><style>
-:root{{--bg:#110e0d;--surface:#1a1513;--raised:#241d1a;--outline:#392f2a;--ink:#f6efeb;--muted:#c2b1a7;--accent:#fff;--accent-hover:#fff;--accent-ink:#000}}
-*{{box-sizing:border-box}}body{{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:radial-gradient(ellipse at top,#241d1a,var(--bg) 68%);color:var(--ink);font:15px/1.6 system-ui,sans-serif}}
-main{{width:min(100%,520px);padding:30px;background:var(--surface);border:1px solid var(--outline);border-radius:24px;box-shadow:0 20px 70px #0008}}
-.brand{{color:var(--accent)}}.brand svg{{width:92px;height:92px;display:block;margin:0 auto 10px;filter:drop-shadow(0 8px 24px #0006)}}h1{{font-size:24px;margin:0 0 8px}}p{{color:var(--muted);margin:8px 0 18px}}
-.langs{{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}}button,a{{font:inherit;border-radius:12px}}.langs button{{background:var(--raised);color:var(--ink);border:1px solid var(--outline);padding:8px 12px;cursor:pointer;transition:background .15s,border-color .15s}}
-.langs button:hover{{border-color:var(--accent)}}.langs button[aria-pressed=true]{{border-color:var(--accent);color:var(--accent);background:#ffffff12}}.primary{{display:block;text-align:center;background:var(--accent);color:var(--accent-ink);text-decoration:none;font-weight:750;padding:12px 16px;box-shadow:0 6px 20px #0006;transition:background .15s,transform .15s}}
-.primary:hover{{background:var(--accent-hover);transform:translateY(-1px)}}.source{{font-size:13px;margin-top:20px}}.source a{{color:var(--accent)}}
+<meta name="theme-color" content="#161413"><title>Belka — HTTPS</title><style>
+:root{{--bg:#161413;--surface:#1e1b19;--raised:#26221f;--outline:#3b3531;--ink:#f5f3f0;--muted:#c9c3bb;--accent:#e8ded2;--accent-hover:#f3ece3;--accent-ink:#0b0d0e;--radius:18px;--font-ui:"Helvetica Neue",Helvetica,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}}
+*{{box-sizing:border-box}}body{{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:radial-gradient(ellipse at top,#26221f,var(--bg) 68%);color:var(--ink);font:15px/1.6 var(--font-ui)}}
+main{{width:min(100%,520px);padding:30px;background:var(--surface);border:1px solid var(--outline);border-radius:var(--radius);box-shadow:0 20px 70px #0008}}
+.brand{{color:var(--accent)}}.brand svg{{width:92px;height:92px;display:block;margin:0 auto 10px;filter:drop-shadow(0 8px 24px #0006)}}h1{{font-size:24px;font-weight:500;letter-spacing:-.4px;margin:0 0 8px}}p{{color:var(--muted);margin:8px 0 18px}}
+.langs{{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}}button,a{{font:inherit;border-radius:10px}}.langs button{{background:var(--raised);color:var(--ink);border:1px solid var(--outline);padding:8px 12px;cursor:pointer;transition:background .15s,border-color .15s}}
+.langs button:hover{{border-color:var(--accent)}}.langs button[aria-pressed=true]{{border-color:var(--accent);color:var(--accent);background:#ffffff12}}.primary{{display:block;text-align:center;background:color-mix(in srgb,var(--accent) 78%,var(--surface));color:var(--accent-ink);text-decoration:none;font-weight:500;letter-spacing:.01em;padding:12px 16px;box-shadow:0 6px 20px #0006;transition:background .15s,transform .15s}}
+.primary:hover{{background:color-mix(in srgb,var(--accent) 90%,var(--surface));transform:translateY(-1px)}}.source{{font-size:13px;margin-top:20px}}.source a{{color:var(--accent)}}
 .extra{{font-size:13px;margin-top:12px;padding-top:12px;border-top:1px solid var(--outline)}}.extra a{{color:var(--accent)}}
-</style></head><body><main><div class="brand"><svg viewBox="0 0 100 100" aria-label="Belka" role="img"><path d="M16 4 L23 15 L29 9 L33 24 C40 19 60 19 67 24 L71 9 L77 15 L84 4 L81 25 C88 34 90 47 88 59 L95 65 L85 70 C87 77 84 83 78 86 C73 93 62 97 50 97 C38 97 27 93 22 86 C16 83 13 77 15 70 L5 65 L12 59 C10 47 12 34 19 25 Z" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linejoin="round"/><path d="M24 16 L31 36 L22 27 Z M76 16 L69 36 L78 27 Z" fill="currentColor"/><path d="M28.4 54 a4.6 4.6 0 1 0 9.2 0 a4.6 4.6 0 1 0 -9.2 0 M62.4 54 a4.6 4.6 0 1 0 9.2 0 a4.6 4.6 0 1 0 -9.2 0" fill="currentColor"/><path d="M47 22 L47 27 M50 21 L50 26 M53 22 L53 27" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M42 62 Q50 58 58 62 L54 73 Q50 77 46 73 Z" fill="currentColor"/><path d="M32 80 Q50 87 68 80 M43 81 L57 81 L55 90 L45 90 Z M50 81 L50 90" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg></div>
+</style></head><body><main><div class="brand"><svg viewBox="0 0 100 100" aria-label="Belka" role="img"><path d="M28 27 Q24 12 35 16 Q40 19 41 28 Z M72 27 Q76 12 65 16 Q60 19 59 28 Z" fill="currentColor"/>
+<path d="M50 16 C29 16 17 31 17 50 C17 71 32 88 50 88 C68 88 83 71 83 50 C83 31 71 16 50 16 Z" fill="currentColor" opacity=".13"/>
+<path d="M50 17 C30 17 18 32 18 50 C18 70 33 87 50 87 C67 87 82 70 82 50 C82 32 70 17 50 17 Z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/>
+<path d="M31 35 Q37 31 43 35 M57 35 Q63 31 69 35" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+<ellipse cx="37" cy="48" rx="6.4" ry="7.6" fill="currentColor"/>
+<ellipse cx="63" cy="48" rx="6.4" ry="7.6" fill="currentColor"/>
+<circle cx="35" cy="45" r="2.3" fill="#161413"/>
+<circle cx="61" cy="45" r="2.3" fill="#161413"/>
+<path d="M46.5 60 Q50 57 53.5 60 Q50 65 46.5 60 Z" fill="currentColor"/>
+<path d="M43 68 Q46.5 72 50 68 Q53.5 72 57 68" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+<circle cx="28" cy="61" r="4" fill="currentColor" opacity=".16"/>
+<circle cx="72" cy="61" r="4" fill="currentColor" opacity=".16"/>
+<path d="M23 58 L17 56 M23 64 L16 65 M77 58 L83 56 M77 64 L84 65" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity=".7"/></svg></div>
 <h1 data-i18n="title">Перейдите на безопасное подключение</h1>
 <p data-i18n="description">Эта страница открыта по HTTP. В браузерах WebRTC разрешён только в защищённом контексте — HTTPS нужен для звонков, камеры и микрофона. HTTPS также необходим для защищённого WebSocket (WSS), через который приходят новые сообщения, статусы и события в реальном времени. Откройте Belka по HTTPS.</p>
 <p data-i18n="compatibility">Актуальные Chrome и Firefox поддерживают WebRTC и WebSocket. В LibreWolf и других браузерах с усиленной защитой эти функции или разрешения могут быть отключены настройками, расширениями или политиками приватности. Проверьте about:config: media.peerconnection.enabled и network.websocket.enabled должны быть включены. LibreWolf не является безусловно несовместимым — поведение зависит от конфигурации.</p>

@@ -26,26 +26,26 @@ jobs:
             --pattern 'belka-clearnet-x86_64.tar.gz' --dir /tmp/belka-rel --clobber
           tar -xzf /tmp/belka-rel/belka-clearnet-x86_64.tar.gz -C /tmp/belka-unpack
 
-      - name: Start server
-        run: |
-          mkdir -p /tmp/belka-shot-data
-          BELKA_ADDR=127.0.0.1:8080 \
-          BELKA_DATA_DIR=/tmp/belka-shot-data \
-          BELKA_SECURE_COOKIE=0 \
-          /tmp/belka-unpack/belka-clearnet-ubuntu24-x86_64/belka >/tmp/belka-shot.log 2>&1 &
-          for i in $(seq 1 20); do
-            curl -fsS http://127.0.0.1:8080/ >/dev/null && break
-            sleep 1
-          done
-          curl -fsS http://127.0.0.1:8080/ >/dev/null
-
       - name: Install Playwright
         run: |
           npm install playwright@latest
           npx playwright install chromium --with-deps
 
-      - name: Capture screenshots
-        run: node .github/scripts/capture.mjs
+      - name: Start server and capture
+        env:
+          BELKA_BASE: http://127.0.0.1:8080
+        run: |
+          mkdir -p /tmp/belka-shot-data
+          nohup env BELKA_ADDR=127.0.0.1:8080 BELKA_DATA_DIR=/tmp/belka-shot-data BELKA_SECURE_COOKIE=0 \
+            /tmp/belka-unpack/belka-clearnet-ubuntu24-x86_64/belka >/tmp/belka-shot.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8080/ >/dev/null 2>&1 && break
+            sleep 1
+          done
+          cat /tmp/belka-shot.log || true
+          curl -fsS http://127.0.0.1:8080/ >/dev/null
+          node .github/scripts/capture.mjs
+          pkill -f belka-clearnet-ubuntu24-x86_64/belka || true
 
       - name: Commit screenshots
         uses: stefanzweifel/git-auto-commit-action@v5

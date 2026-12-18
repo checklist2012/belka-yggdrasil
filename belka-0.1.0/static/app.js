@@ -21,8 +21,21 @@ let servers = [];
 // не пересобирает DOM, если данные не менялись (меньше GC и лишних замыканий).
 let serversSig = '';
 let conversationsSig = '';
+const conversationActivity = new Map();
 let friendsSig = '';
 let requestsSig = '';
+let voiceAutoPlay = true;
+let replyingTo = null;
+try { voiceAutoPlay = localStorage.getItem('belka:voice-autoplay') !== '0'; } catch (_) {}
+function playNextVoiceAfter(currentId) {
+    if (!voiceAutoPlay) return;
+    const next = [...document.querySelectorAll('#messages .message[data-id]')]
+        .filter((row) => Number(row.dataset.id) > Number(currentId))
+        .find((row) => row.querySelector('.voice-card:not(.voice-played) .voice-play:not(:disabled)'));
+    next?.querySelector('.voice-play')?.click();
+}
+let groupMembers = [];
+let groupMembersFor = null;
 let bulkRendering = false;
 let cryptoSession = null;
 let messageLoadId = 0;
@@ -136,11 +149,20 @@ async function api(path, method = 'GET', body = null) {
     const headers = {};
     if (body) headers['Content-Type'] = 'application/json';
 
-    return fetch(path, {
-        method,
-        headers,
-        body: body ? JSON.stringify(body) : null,
-    });
+    // Без таймаута fetch, начатый в момент обрыва сети, висит вечно —
+    // из-за этого «Загрузка…» в чате никогда не сбрасывается.
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+        return await fetch(path, {
+            method,
+            headers,
+            signal: controller.signal,
+            body: body ? JSON.stringify(body) : null,
+        });
+    } finally {
+        clearTimeout(timeout);
+    }
 }
 
 async function errorText(res) {
@@ -216,7 +238,13 @@ function connectWs() {
             setTimeout(async () => {
                 if (totpChanging || ws || !cryptoSession) return;
                 try {
-                    if ((await api('/me')).status === 401) {
+                    // Проверка сессии не должна вечно блокировать reconnect:
+                    // при полуоткрытом соединении /me висит, и звонок «не встаёт».
+                    const me = await Promise.race([
+                        api('/me'),
+                        new Promise((resolve) => setTimeout(() => resolve(null), 3000)),
+                    ]);
+                    if (me?.status === 401) {
                         await logout();
                         $('#login-error').textContent = 'Сеанс завершён. Войдите снова.';
                         return;
@@ -267,7 +295,15 @@ function stopPolling() {
 function handleEvent(ev) {
     switch (ev.type) {
         case 'presence':
-            BelkaDirectory.presence(ev.data.user_id, ev.data.online);
+            BelkaDirectory.presence(ev.data.user_id, ev.data.online, ev.data.status);
+            break;
+        case 'message_reactions':
+            if (ev.data.conversation_id === activeConversationId) {
+                const row = [...$('#messages').children].find((el) => Number(el.dataset.id) === ev.data.message_id);
+                if (row) api(`/conversations/${activeConversationId}/messages/${ev.data.message_id}/reactions`)
+                    .then((res) => res.ok ? res.json() : [])
+                    .then((reactions) => renderMessageReactions(row, reactions));
+            }
             break;
         case 'badge_reviewed':
             loadProfile();
@@ -322,17 +358,48 @@ function handleEvent(ev) {
             }
             BelkaVoice.presence(ev.data);
             break;
+        case 'voice_reaction':
+            if (ev.data.conversation_id === voiceConversationId && ev.data.from_user !== myId) {
+                BelkaVoice.receiveReaction();
+            }
+            break;
+
         case 'voice_speaking':
             // Лёгкое событие говорящего вместо полного ростера на каждый чих.
             BelkaVoice.speaking(ev.data.conversation_id, ev.data.user_id, ev.data.speaking === true);
             break;
         case 'message':
-            if (ev.data.user_id !== myId) BelkaSounds.notify();
+            conversationActivity.set(ev.data.conversation_id, ev.data.created_at || Date.now() / 1000);
+            if (ev.data.from_user !== myId) {
+                BelkaSounds.notify();
+                showMessageNotification(ev.data);
+            }
             // Новое сообщение — показываем, если его беседа открыта.
             if (ev.data.conversation_id === activeConversationId) {
                 appendLiveMessage(ev.data);
+            } else {
+                void loadConversations();
             }
             break;
+
+        case 'nickname_changed': {
+            // Ник обновляется у всех сразу: сервер рассылает событие.
+            const uid = Number(ev.data.user_id);
+            if (uid === Number(myId) && myProfile) myProfile.display_name = ev.data.nickname;
+            for (const message of liveMessages.values()) {
+                if (Number(message.user_id) === uid) message.display_name = ev.data.nickname;
+            }
+            conversationsSig = '';
+            friendsSig = '';
+            requestsSig = '';
+            serversSig = '';
+            groupMembersFor = null;
+            groupMembers = [];
+            void loadConversations();
+            void loadFriends();
+            void loadProfile?.();
+            break;
+        }
 
         case 'message_deleted':
             // Голосовое дослушано (или отменено автором): сервер удалил само
@@ -346,6 +413,9 @@ function handleEvent(ev) {
             BelkaSounds.notify();
             // Нам пришла заявка в друзья — обновляем список заявок.
             if (ev.data.to_user === myId) loadRequests();
+            break;
+        case 'room_invite':
+            loadRoomInvites();
             break;
 
         case 'friend_accepted':
@@ -535,6 +605,10 @@ function handleEvent(ev) {
                 resetCallUi('Звонок завершён');
             }
             renderCallUi();
+            break;
+
+        case 'call_busy':
+            showTemporaryCallStatus(ev.data.message);
             break;
 
         case 'call_error':
@@ -1047,9 +1121,7 @@ function leaveVoiceChat(notifyServer = true) {
     if (wasViewingRoom) {
         const title = activeConversationId === null ? 'Выберите беседу' : previousTextTitle;
         $('#chat-title').textContent = title;
-        $('#chat-subtitle').textContent = activeConversationId === null
-            ? 'Выберите сервер, комнату или личную переписку'
-            : 'Сквозное шифрование';
+        renderChatSubtitle();
     }
     // Вышли из голосового канала — подсветка в списке каналов больше не актуальна.
     BelkaConsole.renderChannels();
@@ -1462,7 +1534,6 @@ async function authenticate(register) {
     error.textContent = 'Подготовка ключей…';
     try {
         const credentials = await BelkaCrypto.credentials(username, password, register);
-        if (register && $('#bootstrap-code')) credentials.bootstrap_code = $('#bootstrap-code').value.trim();
         const code = $('#login-totp').value.trim();
         if (!register && code) credentials.totp_code = code;
         const res = await api(register ? '/register' : '/login', 'POST', credentials);
@@ -1471,7 +1542,6 @@ async function authenticate(register) {
             $('#login-totp').focus();
         }
         if (!res.ok) throw new Error(await errorText(res));
-        if ($('#bootstrap-code')) $('#bootstrap-code').value = '';
         const account = await res.json();
         try {
             cryptoSession = await BelkaCrypto.unlock(account, password);
@@ -1604,7 +1674,7 @@ async function submitTotp(event) {
 
 async function enterChat(account) {
     myId = account.id;
-    $('#current-user').textContent = `${account.avatar_emoji} ${account.username}`;
+    $('#current-user').textContent = `${account.avatar_emoji} ${account.display_name || account.username}`;
     $('#login-screen').classList.add('hidden');
     $('#chat-screen').classList.remove('hidden');
 
@@ -1615,7 +1685,7 @@ async function enterChat(account) {
     startSocialSync();
     loadProfile();
 
-    await Promise.all([loadServers(), loadConversations(), loadFriends(), loadRequests()]).catch(() => {});
+    await Promise.all([loadServers(), loadConversations(), loadFriends(), loadRequests(), loadRoomInvites()]).catch(() => {});
     const invited = new URL(location.href).searchParams.get('invite');
     if (invited && cryptoSession?.id === account.id) await joinServer(invited);
 }
@@ -1631,7 +1701,7 @@ function startSocialSync() {
         }
         // Свёрнутая вкладка списки не смотрит: не гоняем трафик и рендеры впустую.
         if (document.hidden) return;
-        Promise.all([loadServers(), loadRequests(), loadFriends(), loadConversations(), BelkaDirectory.refresh()]).catch(() => {});
+        Promise.all([loadServers(), loadRequests(), loadRoomInvites(), loadFriends(), loadConversations(), BelkaDirectory.refresh()]).catch(() => {});
     }, 15_000);
 }
 
@@ -1755,7 +1825,7 @@ async function inviteFriend() {
         select.className = 'ui-input';
         select.setAttribute('aria-label', 'Друг');
         for (const friend of friends) {
-            const option = new Option(`${friend.avatar_emoji} ${friend.username}`, friend.username);
+            const option = new Option(`${friend.avatar_emoji} ${friend.display_name || friend.username}`, friend.username);
             select.add(option);
         }
         const confirmed = await BelkaUI.modal({
@@ -1867,11 +1937,14 @@ async function loadConversations() {
     const res = await api('/conversations');
     if (!res.ok) return;
 
-    const conversations = await res.json();
+    const conversations = (await res.json()).slice().sort((a, b) =>
+        Math.max(conversationActivity.get(b.id) || 0, b.updated_at || 0)
+        - Math.max(conversationActivity.get(a.id) || 0, a.updated_at || 0));
     const sig = `${activeConversationId}|${JSON.stringify(conversations)}`;
     if (sig === conversationsSig) return;
     conversationsSig = sig;
     const list = $('#conversation-list');
+    const scroll = list.scrollTop;
     list.innerHTML = '';
 
     for (const c of conversations) {
@@ -1885,6 +1958,7 @@ async function loadConversations() {
         item.innerHTML = `
             <span class="avatar">${escapeHtml(icon)}</span>
             <span class="label">${escapeHtml(label)}</span>
+            ${Number(c.unread) > 0 ? `<span class="unread-badge">${Number(c.unread) > 99 ? '99+' : Number(c.unread)}</span>` : ''}
         `;
         item.dataset.conversationId = c.id;
         item.onclick = () => openConversation(c.id, label, c.kind);
@@ -1898,6 +1972,20 @@ async function loadConversations() {
     if (conversations.length === 0) {
         list.innerHTML = '<div class="placeholder" style="padding:12px">Пока нет бесед</div>';
     }
+    list.scrollTop = scroll;
+}
+
+function showMessageNotification(data) {
+    if (!('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
+    const name = data.display_name || data.username || 'Belka';
+    const note = new Notification(`${name}: новое сообщение`, {
+        tag: `belka-msg-${data.conversation_id}`,
+    });
+    note.onclick = () => {
+        window.focus();
+        note.close();
+        void openConversation(data.conversation_id, data.name || name, data.kind || 'dm');
+    };
 }
 
 // ============================================================
@@ -1929,9 +2017,9 @@ async function loadFriends() {
             <span class="avatar">${escapeHtml(f.avatar_emoji)}</span>
             <span class="actions"><button class="btn-decline" title="Удалить">×</button></span>
         `;
-        const label = BelkaDirectory.link(f.id, f.username, null);
+        const label = BelkaDirectory.link(f.id, f.display_name || f.username, null);
         label.classList.add('label');
-        item.querySelector('.avatar').after(label, BelkaDirectory.status(f.online));
+        item.querySelector('.avatar').after(label, BelkaDirectory.status(f.presence_status === 'dnd' && f.online ? 'dnd' : f.online));
         item.onclick = () => startDm(f.username);
         item.querySelector('.btn-decline').onclick = (e) => {
             e.stopPropagation();
@@ -1963,7 +2051,7 @@ async function loadRequests() {
         item.className = 'list-item';
         item.innerHTML = `
             <span class="avatar">${escapeHtml(r.avatar_emoji)}</span>
-            <span class="label">${escapeHtml(r.username)}</span>
+            <span class="label">${escapeHtml(r.display_name || r.username)}</span>
             <span class="actions">
                 <button class="btn-accept" title="Принять">✓</button>
                 <button class="btn-decline" title="Отклонить">✗</button>
@@ -1975,6 +2063,47 @@ async function loadRequests() {
         label.classList.add('label');
         item.querySelector('.label').replaceWith(label);
         list.appendChild(item);
+    }
+}
+
+async function loadRoomInvites() {
+    const res = await api('/room-invites');
+    if (!res.ok) return;
+    const list = $('#room-invite-list');
+    list.replaceChildren();
+    const invites = await res.json();
+    for (const invite of invites) {
+        const row = document.createElement('div');
+        row.className = 'list-item';
+        const label = document.createElement('span');
+        label.className = 'label';
+        const inviteText = {
+            en: '{inviter} invited you to "{room}"',
+            zh: '{inviter} 邀请你加入“{room}”',
+            hi: '{inviter} ने आपको “{room}” में आमंत्रित किया',
+            ru: '{inviter} приглашает в «{room}»',
+        }[BelkaI18n.lang] || '{inviter} invited you to "{room}"';
+        label.textContent = inviteText
+            .replace('{inviter}', invite.inviter_name)
+            .replace('{room}', invite.conversation_name);
+        row.appendChild(label);
+        const actions = document.createElement('span');
+        actions.className = 'actions';
+        for (const [action, title] of [['accept', BelkaI18n.t('Принять')], ['decline', BelkaI18n.t('Отклонить')]]) {
+            const button = document.createElement('button');
+            button.className = action === 'accept' ? 'btn-accept' : 'btn-decline';
+            button.title = title;
+            button.textContent = action === 'accept' ? '✓' : '✗';
+            button.onclick = async () => {
+                const reply = await api(`/room-invites/${invite.id}/${action}`, 'POST');
+                if (!reply.ok) return;
+                await loadRoomInvites();
+                if (action === 'accept') await loadConversations();
+            };
+            actions.appendChild(button);
+        }
+        row.appendChild(actions);
+        list.appendChild(row);
     }
 }
 
@@ -2002,11 +2131,11 @@ async function searchUsers(query) {
         item.className = 'list-item';
         item.innerHTML = `
             <span class="avatar">${escapeHtml(u.avatar_emoji)}</span>
-            <span class="label">${escapeHtml(u.username)}</span>
+            <span class="label">${escapeHtml(u.display_name || u.username)}</span>
             <span class="actions"><button class="btn-accept" title="Добавить в друзья">+</button></span>
         `;
         item.querySelector('.btn-accept').onclick = () => sendFriendRequest(u.username);
-        const label = BelkaDirectory.link(u.id, u.username, null);
+        const label = BelkaDirectory.link(u.id, u.display_name || u.username, null);
         label.classList.add('label');
         item.querySelector('.label').replaceWith(label);
         list.appendChild(item);
@@ -2043,23 +2172,70 @@ async function removeFriend(id) {
 }
 
 // ============================================================
-// Беседы и сообщения
+// Группы и сообщения
 // ============================================================
+
+function renderChatSubtitle() {
+    const el = document.getElementById('chat-subtitle');
+    if (!el) return;
+    if (activeConversationId === null) {
+        el.textContent = 'Выберите сервер, группу или личную переписку';
+        return;
+    }
+    // Список участников группы хранится отдельно: его больше не перетирает
+    // загрузка истории, выход из звонка или повторное открытие чата.
+    if (activeConversationKind === 'group' && groupMembersFor === activeConversationId && groupMembers.length) {
+        el.textContent = BelkaI18n.t('Участники') + ': ' + groupMembers.map((member) =>
+            `${member.avatar_emoji || ''} ${member.display_name || member.username}`.trim()).join(' · ');
+        return;
+    }
+    el.textContent = 'Сквозное шифрование';
+}
+
+function scrollToMessage(id) {
+    const box = document.getElementById('messages');
+    const target = box?.querySelector(`.message[data-id="${Number(id)}"]`);
+    if (!target) {
+        toast(BelkaI18n.t('Сообщение не загружено — загрузите более старые'));
+        return;
+    }
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    target.classList.add('message-flash');
+    setTimeout(() => target.classList.remove('message-flash'), 1500);
+}
 
 async function openConversation(id, label, kind = 'dm') {
     voiceChannelView = null;
     const changed = activeConversationId !== id;
+    if (changed) {
+        replyingTo = null;
+        $('#reply-banner').classList.add('hidden');
+    }
     activeConversationId = id;
     activeConversationKind = kind;
+    if (id !== null) api(`/conversations/${id}/read`, 'POST', {}).then(() => {
+        conversationsSig = '';
+        void loadConversations();
+    }).catch(() => {});
     if (kind !== 'server' && activeServerId !== null) {
         activeServerId = null;
         renderServers();
     }
     previousTextTitle = label;
     $('#chat-title').textContent = label;
-    $('#chat-subtitle').textContent = id === null
-        ? 'Выберите сервер, комнату или личную переписку'
-        : 'Сквозное шифрование';
+    groupMembersFor = null;
+    groupMembers = [];
+    renderChatSubtitle();
+    if (id !== null && kind === 'group') {
+        const selectedId = id;
+        api(`/conversations/${id}/members`).then((res) => res.ok ? res.json() : [])
+            .then((members) => {
+                if (activeConversationId !== selectedId || !members.length) return;
+                groupMembers = members;
+                groupMembersFor = selectedId;
+                renderChatSubtitle();
+            }).catch(() => {});
+    }
     if (id !== null) $('.sidebar').classList.remove('mobile-open');
     if (changed) {
         conversationGeneration += 1;
@@ -2131,9 +2307,7 @@ function setMessagesLoading(on) {
     if (on) {
         subtitle.textContent = '';
     } else {
-        subtitle.textContent = activeConversationId === null
-            ? 'Выберите сервер, комнату или личную переписку'
-            : 'Сквозное шифрование';
+        renderChatSubtitle();
     }
 }
 
@@ -2212,6 +2386,7 @@ $('#older-messages').onclick = async () => {
         }
         bulkRendering = false;
         box.prepend(...nodes);
+        applyMessageAuthorGrouping(box);
         box.scrollTop = Math.max(0, box.scrollHeight - offset);
         // Срезаем самые старые узлы сверх 400, чтобы длинная история
         // не распухала в RAM; карта olderMessages их отпускает тоже —
@@ -2226,6 +2401,7 @@ $('#older-messages').onclick = async () => {
             box.scrollTop = Math.max(0, box.scrollTop - removedHeight);
             excess--;
         }
+        applyMessageAuthorGrouping(box);
         hasOlderMessages = rows.length === 100;
         loadedEarlier = true;
         button.classList.toggle('hidden', !hasOlderMessages);
@@ -2236,10 +2412,22 @@ $('#older-messages').onclick = async () => {
 
 async function readMessage(session, message) {
     try {
-        return { ...message, text: await BelkaCrypto.decrypt(session, message) };
+        const text = await BelkaCrypto.decrypt(session, message);
+        const envelope = parseReplyEnvelope(text);
+        return envelope ? { ...message, text: envelope.text, reply: envelope.reply } : { ...message, text };
     } catch (e) {
         return { ...message, text: `Не удалось расшифровать сообщение. ${e.message}` };
     }
+}
+
+function parseReplyEnvelope(text) {
+    try {
+        const value = JSON.parse(text);
+        if (value?.belka_reply_v1 && typeof value.text === 'string') {
+            return { text: value.text, reply: value.belka_reply_v1 };
+        }
+    } catch (_) {}
+    return null;
 }
 
 async function appendLiveMessage(message) {
@@ -2259,6 +2447,7 @@ async function appendLiveMessage(message) {
     const next = [...box.children].find((item) => Number(item.dataset.id) > message.id);
     box.insertBefore(messageElement(decoded), next || null);
     if (!rtcConfig.weeklyHistory && box.childElementCount > 100) box.firstElementChild.remove();
+    applyMessageAuthorGrouping(box);
     if (atBottom) box.scrollTop = box.scrollHeight;
 }
 
@@ -2268,23 +2457,161 @@ function messageElement(m) {
     const div = document.createElement('div');
     div.className = 'message' + (own ? ' own' : '') + (bulkRendering ? ' no-anim' : '');
     div.dataset.id = m.id;
+    div.dataset.userId = m.user_id;
+    div.dataset.minute = Math.floor(m.created_at / 60);
+    if (m.reply && Number(m.reply.id) > 0) div.dataset.replyTo = String(m.reply.id);
     div.innerHTML = `
-        <div class="meta">
-            <span class="author"></span>
-            · ${formatTime(m.created_at)}
+        <div class="message-row">
+            <span class="message-avatar">${escapeHtml(m.avatar_emoji || '')}</span>
+            <div class="msg-body"><div class="bubble">${escapeHtml(m.text)}</div></div>
         </div>
-        <div class="bubble">${escapeHtml(m.text)}</div>
     `;
-    const author = BelkaDirectory.link(m.user_id, `${m.avatar_emoji} ${m.username}`, activeServerId, m.role_color);
-    div.querySelector('.author').append(author);
+    const bubbleEl = div.querySelector('.bubble');
+    if (bubbleEl && m.created_at > 0) {
+        const stamp = document.createElement('span');
+        stamp.className = 'message-time';
+        stamp.textContent = formatTime(m.created_at);
+        bubbleEl.append(stamp);
+    }
+    if (m.reply && typeof m.reply === 'object') {
+        const quote = document.createElement('div');
+        quote.className = 'message-reply';
+        quote.textContent = `↪ ${m.reply.author || ''}: ${m.reply.text || ''}`;
+        if (Number(m.reply.id) > 0) {
+            quote.dataset.replyTo = String(m.reply.id);
+            quote.setAttribute('role', 'button');
+            quote.tabIndex = 0;
+            quote.title = BelkaI18n.t('Перейти к исходному сообщению');
+            quote.onclick = () => scrollToMessage(m.reply.id);
+            quote.onkeydown = (event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    scrollToMessage(m.reply.id);
+                }
+            };
+        }
+        (div.querySelector('.msg-body') || div).before(quote);
+    }
+    // Аватарка теперь отдельным микробабblem — дублировать эмодзи в имени не надо.
+    const author = BelkaDirectory.link(m.user_id, `${m.display_name || m.username}`, activeServerId, m.role_color);
+    (div.querySelector('.msg-body') || div).prepend(author);
     appendInviteCards(div, m.text);
     appendFileCards(div, m.text);
     appendVoiceCards(div, m.text, own);
+    if (m.reactions?.length) renderMessageReactions(div, m.reactions);
     div.oncontextmenu = (event) => {
         event.preventDefault();
-        void deleteMessageWithConfirm(div, m);
+        void messageContextMenu(div, m);
     };
     return div;
+}
+
+async function messageContextMenu(messageEl, m) {
+    const actions = [
+        { label: BelkaI18n.t('Ответить'), value: 'reply' },
+        { label: BelkaI18n.t('Копировать сообщение'), value: 'copy' },
+        { label: BelkaI18n.t('Добавить реакцию'), value: 'react' },
+    ];
+    const own = m.user_id === myId;
+    const canModerate = Boolean(myProfile?.is_admin
+        || servers.find(({ id }) => id === activeServerId)?.permissions?.manage_server);
+    if (own || canModerate) actions.push({ label: 'Удалить', value: 'delete', kind: 'danger' });
+    if (own && parseVoiceMarker(m.text)) {
+        actions.push({ label: BelkaI18n.t('Отозвать голосовое'), value: 'cancelVoice', kind: 'danger' });
+    }
+    const action = await BelkaUI.modal({ title: BelkaI18n.t('Сообщение'), body: escapeHtml(m.text), actions });
+    if (action === 'reply') {
+        replyingTo = { id: m.id, author: m.username, text: m.text.slice(0, 240) };
+        const replyLabel = {
+            en: 'Replying to {author}: {text}',
+            zh: '回复 {author}：{text}',
+            hi: '{author} को जवाब: {text}',
+            ru: 'Ответ {author}: {text}',
+        }[BelkaI18n.lang] || 'Replying to {author}: {text}';
+        $('#reply-label').textContent = replyLabel
+            .replace('{author}', replyingTo.author).replace('{text}', replyingTo.text);
+        $('#reply-banner').classList.remove('hidden');
+        $('#message-input').focus();
+    } else if (action === 'copy') {
+        try { await copyMessageText(m.text); toast(BelkaI18n.t('Скопировано')); }
+        catch (_) { toast('Не удалось скопировать', 'error'); }
+    } else if (action === 'delete') {
+        await deleteMessageWithConfirm(messageEl, m);
+    } else if (action === 'cancelVoice') {
+        const voice = parseVoiceMarker(m.text);
+        if (!voice) return;
+        if (!await BelkaUI.confirm(BelkaI18n.t('Удалить голосовое у всех участников?'), { danger: true, okLabel: BelkaI18n.t('Удалить') })) return;
+        const res = await api(`/voice-messages/${voice.id}`, 'DELETE');
+        if (!res.ok) { toast(await errorText(res), 'error'); return; }
+        messageEl.remove();
+    } else if (action === 'react') {
+        const emojis = ['👍', '👎', '❤️', '😂', '😮', '😢', '🙏', '🔥', '👏', '🤔'];
+        // Меню остаётся доступным после выбора: можно навесить несколько
+        // разных реакций подряд, пока не нажмёшь «Отмена».
+        let available = [...emojis];
+        const emoji = await BelkaUI.modal({
+            title: BelkaI18n.t('Выберите реакцию'),
+            body: (() => {
+                const preview = document.createElement('div');
+                preview.className = 'reaction-preview';
+                preview.textContent = m.text;
+                return preview;
+            })(),
+            dialogClass: 'ui-reaction-dialog',
+            actions: available.map((value) => ({ label: value, value, kind: 'reaction' })),
+        });
+        if (!available.includes(emoji)) return;
+        const res = await api(`/conversations/${activeConversationId}/messages/${m.id}/reactions`, 'POST', { emoji });
+        if (!res.ok) { toast(await errorText(res), 'error'); return; }
+        renderMessageReactions(messageEl, await res.json());
+
+    }
+}
+
+async function copyMessageText(text) {
+    if (navigator.clipboard?.writeText && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return;
+    }
+    const field = document.createElement('textarea');
+    field.value = text;
+    field.setAttribute('readonly', '');
+    field.style.position = 'fixed';
+    field.style.opacity = '0';
+    document.body.appendChild(field);
+    field.select();
+    const copied = document.execCommand('copy');
+    field.remove();
+    if (!copied) throw new Error('Clipboard access unavailable');
+}
+
+function renderMessageReactions(messageEl, reactions) {
+    let bar = messageEl.querySelector('.message-reactions');
+    if (!bar) {
+        bar = document.createElement('div');
+        bar.className = 'message-reactions';
+        (messageEl.querySelector('.msg-body') || messageEl).append(bar);
+    }
+    bar.replaceChildren();
+    for (const reaction of reactions || []) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'reaction-chip' + (reaction.mine ? ' mine' : '');
+        chip.textContent = `${reaction.emoji} ${reaction.count}`;
+        chip.onclick = async () => {
+            if (chip.disabled) return;
+            chip.disabled = true;
+            const id = Number(messageEl.dataset.id);
+            try {
+                const res = await api(`/conversations/${activeConversationId}/messages/${id}/reactions`, 'POST', { emoji: reaction.emoji });
+                if (res.ok) renderMessageReactions(messageEl, await res.json());
+            } finally {
+                chip.disabled = false;
+            }
+        };
+        bar.append(chip);
+    }
+    if (!bar.childElementCount) bar.remove();
 }
 
 // ПКМ по сообщению: модальное подтверждение, удаление — и с сервера
@@ -2329,7 +2656,7 @@ function parseVoiceMarker(text) {
 function appendVoiceCards(message, text, own = false) {
     const info = parseVoiceMarker(text);
     if (!info) return;
-    message.querySelector('.bubble')?.remove();
+    (message.querySelector('.msg-body') || message).querySelector('.bubble')?.remove();
     const card = document.createElement('div');
     card.className = 'voice-card';
     const play = document.createElement('button');
@@ -2362,10 +2689,15 @@ function appendVoiceCards(message, text, own = false) {
         if (!url) {
             play.disabled = true;
             status.textContent = 'Загрузка…';
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 8000);
             try {
-                const res = await fetch(`/voice-messages/${info.id}`);
+                const res = await fetch(`/voice-messages/${info.id}`, { signal: controller.signal });
                 if (!res.ok) throw new Error('gone');
-                url = URL.createObjectURL(await res.blob());
+                const blob = await res.blob();
+                clearTimeout(timeout);
+                if (!blob.size) throw new Error('empty');
+                url = URL.createObjectURL(blob);
                 audio = new Audio(url);
                 audio.onended = () => {
                     if (own) {
@@ -2383,18 +2715,25 @@ function appendVoiceCards(message, text, own = false) {
                     card.classList.add('voice-played');
                     // Дослушал до конца: подтверждаем серверу — он удалит файл,
                     // голосовое и само сообщение (придёт message_deleted).
+                    const currentId = Number(message.dataset.id) || 0;
                     fetch(`/voice-messages/${info.id}/listened`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ message_id: Number(message.dataset.id) || null }),
+                        body: JSON.stringify({ message_id: currentId || null }),
                     }).catch(() => {});
+                    playNextVoiceAfter(currentId);
                 };
                 audio.onpause = () => { if (audio && !audio.ended) play.textContent = '▶'; };
                 audio.onplay = () => { play.textContent = '⏸'; };
-            } catch {
-                status.textContent = 'Удалено после прослушивания';
-                play.disabled = true;
-                play.textContent = '✓';
+            } catch (error) {
+                clearTimeout(timeout);
+                // Раньше при любом сбое оставалось «Загрузка…» и кнопка
+                // навсегда блокировалась. Теперь ошибка видна и повторима.
+                status.textContent = error?.name === 'AbortError'
+                    ? 'Не удалось загрузить голосовое'
+                    : 'Голосовое недоступно';
+                play.disabled = false;
+                play.textContent = '▶';
                 return;
             }
             play.disabled = false;
@@ -2402,7 +2741,7 @@ function appendVoiceCards(message, text, own = false) {
         if (own && audio) audio.currentTime = 0;
         audio?.play().catch(() => {});
     };
-    message.append(card);
+    (message.querySelector('.msg-body') || message).append(card);
 }
 
 function appendInviteCards(message, text) {
@@ -2433,7 +2772,7 @@ function appendInviteCards(message, text) {
                 join.disabled = false;
             };
             card.append(details, join);
-            message.append(card);
+            (message.querySelector('.msg-body') || message).append(card);
             if (text.trim() === matchOnlyInvite(text, code)) message.querySelector('.bubble').remove();
         }).catch(() => {});
     }
@@ -2471,7 +2810,7 @@ function appendFileCards(message, text) {
     download.textContent = 'Скачать';
     actions.append(download);
     card.append(name, warn, actions);
-    message.append(card);
+    (message.querySelector('.msg-body') || message).append(card);
 }
 
 function matchOnlyInvite(text, code) {
@@ -2500,7 +2839,23 @@ function renderMessages(messages) {
     } finally {
         bulkRendering = false;
     }
+    applyMessageAuthorGrouping(box);
     box.scrollTop = atBottom ? box.scrollHeight : scrollTop;
+}
+
+function applyMessageAuthorGrouping(box) {
+    let previous = null;
+    for (const row of box.querySelectorAll('.message')) {
+        const grouped = Boolean(previous)
+            && Number(previous.dataset.id) > 0
+            && Number(row.dataset.id) > 0
+            && Number(previous.dataset.userId) > 0
+            && Number(row.dataset.userId) > 0
+            && previous.dataset.userId === row.dataset.userId
+            && !row.dataset.replyTo;
+        row.classList.toggle('grouped', grouped);
+        previous = row;
+    }
 }
 
 function updateComposer() {
@@ -2559,9 +2914,14 @@ async function sendMessage() {
     updateComposer();
     $('#message-status').textContent = '';
     try {
-        const message = await postEncryptedMessage(session, conversationId, text);
+        const content = replyingTo
+            ? JSON.stringify({ belka_reply_v1: replyingTo, text })
+            : text;
+        const message = await postEncryptedMessage(session, conversationId, content);
         if (isCurrent()) {
             if (input.value === draft) input.value = '';
+            replyingTo = null;
+            $('#reply-banner').classList.add('hidden');
             appendLiveMessage(message);
         }
     } catch (e) {
@@ -2571,6 +2931,11 @@ async function sendMessage() {
         updateComposer();
     }
 }
+
+$('#reply-cancel').onclick = () => {
+    replyingTo = null;
+    $('#reply-banner').classList.add('hidden');
+};
 
 async function postEncryptedMessage(session, conversationId, text, voiceId = null) {
     const members = await conversationKeys(conversationId);
@@ -2604,12 +2969,12 @@ async function sendEncryptedText(text, voiceId = null) {
 }
 
 async function createRoom() {
-    const name = await BelkaUI.prompt({ title: 'Новая комната', label: 'Название', maxlength: 64 });
+    const name = await BelkaUI.prompt({ title: 'Новая группа', label: 'Название', maxlength: 64 });
     if (!name || !name.trim()) return;
 
     const res = await api('/rooms', 'POST', { name: name.trim() });
     if (!res.ok) {
-        BelkaUI.alert(await errorText(res), { title: 'Комната не создана' });
+        BelkaUI.alert(await errorText(res), { title: 'Группа не создана' });
         return;
     }
 
@@ -2621,7 +2986,7 @@ async function createRoom() {
 async function inviteRoomMember() {
     if (activeConversationId === null || activeConversationKind !== 'group') return;
     const username = await BelkaUI.prompt({
-        title: 'Пригласить в комнату',
+        title: 'Пригласить в группу',
         label: 'Имя пользователя',
         maxlength: 32,
     });
@@ -2637,7 +3002,7 @@ async function inviteRoomMember() {
         return;
     }
 
-    toast(`${username.trim()} добавлен(а) в комнату`);
+    toast(`${username.trim()} добавлен(а) в группу`);
 }
 
 async function startDm(username) {
@@ -3070,16 +3435,67 @@ function identityHtml(name, emoji, badge, { escape = true } = {}) {
 function renderIdentity() {
     if (!myProfile) return;
     const node = $('#current-user');
-    node.innerHTML = identityHtml(myProfile.username, myProfile.avatar_emoji, myProfile.badge);
+    node.innerHTML = identityHtml(myProfile.display_name || myProfile.username, myProfile.avatar_emoji, myProfile.badge);
     node.title = myProfile.bio || 'Открыть профиль';
 }
+
+// Тема применяется один раз при загрузке и живёт отдельно от настроек.
+// Тема и геометрия интерфейса — те же настройки, что и в Android.
+const THEMES = [
+    ['#110e0d', '#1a1513', '#241d1a', '#392f2a', '#f6efeb', '#c2b1a7', '#ffffff'],
+    ['#0d1a13', '#14261c', '#1d3528', '#2f5340', '#d8f0e0', '#93b9a3', '#7fc99f'],
+    ['#0b1420', '#121e2e', '#1a2b40', '#2b4562', '#eaf4ff', '#a8c1d8', '#a8d8ff'],
+];
+// Акцент запечён в тему: отдельного выбора цвета больше нет.
+function applyAccent(value) {
+    const n = parseInt(value.slice(1), 16);
+    const brighten = (c) => Math.round(c + (255 - c) * 0.07);
+    const rgb = [brighten((n >> 16) & 255), brighten((n >> 8) & 255), brighten(n & 255)];
+    const hover = '#' + rgb.map((c) => c.toString(16).padStart(2, '0')).join('');
+    const [red, green, blue] = value.slice(1).match(/../g).map((part) => {
+        const channel = parseInt(part, 16) / 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    });
+    const style = document.documentElement.style;
+    style.setProperty('--accent', value);
+    style.setProperty('--accent-hover', hover);
+    style.setProperty('--accent-soft', `color-mix(in srgb, ${value} 16%, var(--surface))`);
+    style.setProperty('--accent-ink', 0.2126 * red + 0.7152 * green + 0.0722 * blue >= 0.179 ? '#0b0d0e' : '#f7f4f0');
+}
+function applyUiTheme(index) {
+    const t = THEMES[Number(index)] || THEMES[0];
+    const root = document.documentElement.style;
+    root.setProperty('--bg', t[0]); root.setProperty('--surface', t[1]);
+    root.setProperty('--raised', t[2]); root.setProperty('--border', t[3]);
+    root.setProperty('--text', t[4]); root.setProperty('--text-muted', t[5]);
+    root.setProperty('--bg-dark', t[0]); root.setProperty('--bg-darker', t[1]);
+    root.setProperty('--bg-hover', t[2]);
+    applyAccent(t[6]);
+    try { localStorage.setItem('belka:accent-v2', t[6]); localStorage.removeItem('belka:accent'); } catch (_) {}
+    document.querySelectorAll('.theme-swatch').forEach((b) =>
+        b.classList.toggle('selected', Number(b.dataset.theme) === Number(index)));
+    try { localStorage.setItem('belka:theme', String(index)); } catch (_) {}
+}
+function applySquare(enabled) {
+    document.body.classList.toggle('square-ui', Boolean(enabled));
+    const box = $('#settings-square');
+    if (box) box.checked = Boolean(enabled);
+    try { localStorage.setItem('belka:square', enabled ? '1' : '0'); } catch (_) {}
+}
+document.querySelectorAll('.theme-swatch').forEach((b) => {
+    b.onclick = () => applyUiTheme(b.dataset.theme);
+});
+const squareBox = $('#settings-square');
+if (squareBox) squareBox.onchange = () => applySquare(squareBox.checked);
+applyUiTheme((() => { try { return localStorage.getItem('belka:theme') || '0'; } catch (_) { return '0'; } })());
+applySquare((() => { try { return localStorage.getItem('belka:square') === '1'; } catch (_) { return false; } })());
 
 function renderSettings() {
     if (!myProfile) return;
     const identity = $('#settings-identity');
     if (identity) {
-        identity.innerHTML = `${escapeHtml(myProfile.avatar_emoji)} <strong>${escapeHtml(myProfile.username)}</strong>`
-            + ` <small class="settings-id">#${myProfile.id}</small>`;
+        identity.innerHTML = `${escapeHtml(myProfile.avatar_emoji)} <strong>${escapeHtml(myProfile.display_name || myProfile.username)}</strong>`
+            + ` <small class="settings-id">#${myProfile.account_no ?? myProfile.id}</small>`;
     }
     const bio = $('#settings-bio');
     if (bio) {
@@ -3089,6 +3505,39 @@ function renderSettings() {
     }
     const policy = $('#settings-privacy');
     if (policy) policy.value = myProfile.dm_policy || 'all';
+    const presence = $('#settings-presence');
+    if (presence) presence.value = myProfile.presence_status || 'online';
+
+    const notifyPerm = $('#settings-notify-permission');
+    if (notifyPerm) notifyPerm.onclick = async () => {
+        if (!('Notification' in window)) return;
+        await Notification.requestPermission();
+        toast(Notification.permission === 'granted' ? 'Уведомления включены' : 'Уведомления запрещены');
+    };
+    const voiceAuto = $('#settings-voice-autoplay');
+    if (voiceAuto) {
+        voiceAuto.checked = voiceAutoPlay;
+        voiceAuto.onchange = () => {
+            voiceAutoPlay = voiceAuto.checked;
+            try { localStorage.setItem('belka:voice-autoplay', voiceAutoPlay ? '1' : '0'); } catch (_) {}
+        };
+    }
+    const nicknameInput = $('#settings-nickname');
+    if (nicknameInput) nicknameInput.value = myProfile.display_name || myProfile.username;
+    const nicknameSave = $('#settings-nickname-save');
+    if (nicknameSave) nicknameSave.onclick = async () => {
+        const nickname = nicknameInput.value.trim();
+        if (nickname.length < 2) { toast('Ник слишком короткий', 'error'); return; }
+        nicknameSave.disabled = true;
+        try {
+            const res = await api('/me/nickname', 'POST', { nickname });
+            if (!res.ok) throw new Error(await errorText(res));
+            myProfile.display_name = nickname;
+            toast('Никнейм обновлён');
+            loadProfile?.();
+        } catch (error) { toast(error.message, 'error'); }
+        finally { nicknameSave.disabled = false; }
+    };
     const badgeState = $('#settings-badge-state');
     if (badgeState) {
         badgeState.textContent = myProfile.badge?.split('+').includes('sponsor')
@@ -3196,6 +3645,20 @@ async function saveProfile() {
     setTimeout(() => { status.textContent = ''; }, 1800);
 }
 
+$('#settings-presence')?.addEventListener('change', async (event) => {
+    const select = event.currentTarget;
+    const status = select.value;
+    const previous = myProfile?.presence_status || 'online';
+    const res = await api('/me/presence', 'POST', { status });
+    if (!res.ok) {
+        select.value = previous;
+        toast(await errorText(res), 'error');
+        return;
+    }
+    if (myProfile) myProfile.presence_status = status;
+    loadFriends();
+});
+
 async function openBadgeRequest() {
     const url = await BelkaUI.prompt({
         title: 'Заявка на значок артиста',
@@ -3241,7 +3704,7 @@ async function loadBadgeRequests(host) {
         row.className = 'badge-request';
         row.innerHTML = `
             <div class="badge-request-head">
-                <span>${escapeHtml(item.avatar_emoji)} ${escapeHtml(item.username)}</span>
+                <span>${escapeHtml(item.avatar_emoji)} ${escapeHtml(item.display_name || item.username)}</span>
                 <span class="badge-request-status">${({pending:'На проверке',approved:'Одобрена',declined:'Отклонена'})[item.status] || ''}</span>
             </div>
             ${item.kind === 'sponsor'
@@ -3298,7 +3761,7 @@ async function openWorkshop() {
         <p class="ui-hint">Родные приложения Belka: всё то же, что на сайте, — только нативным клиентом, без лишних установок и браузера.</p>
         <ul class="workshop-features">
             <li>Обе сети в одном приложении: Clearnet каждый день и Yggdrasil, когда обычный интернет недоступен (цензура, белые списки). Переключается в настройках; аккаунты на серверах разные.</li>
-            <li>Звонки с камерой и демонстрацией экрана со звуком, голосовые сообщения и файлы обмена.</li>
+            <li>Звонки с камерой и демонстрацией экрана со звуком, голосовые сообщения и файлообмен.</li>
             <li>Обновления ставятся прямо из приложения (Настройки → Обновления): сервер сам отдаёт свежую версию.</li>
         </ul>
         <div class="workshop-platforms"></div>
@@ -3496,6 +3959,22 @@ async function openPublicServers() {
             if (joined) selectServer(joined);
         };
         row.appendChild(button);
+        if (myProfile?.is_admin || server.owner_id === myId) {
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'ui-button danger';
+            remove.textContent = 'Удалить';
+            remove.onclick = async () => {
+                if (!await BelkaUI.confirm(`Удалить сервер «${server.name}» и все его данные?`, { danger: true, okLabel: 'Удалить' })) return;
+                const deleted = await api(`/servers/${server.id}`, 'DELETE');
+                if (!deleted.ok) { toast(await errorText(deleted), 'error'); return; }
+                row.remove();
+                await loadServers();
+                toast('Сервер удалён');
+            };
+            row.appendChild(remove);
+            row.oncontextmenu = (event) => { event.preventDefault(); remove.click(); };
+        }
         body.appendChild(row);
     }
 }
@@ -3514,7 +3993,6 @@ async function loadStats() {
         const res = await fetch('/stats');
         if (!res.ok) return;
         const stats = await res.json();
-        $('#bootstrap-code')?.classList.toggle('hidden', stats.users !== 0);
         node.textContent = `Уже в Belka: ${stats.users} · серверов: ${stats.servers} · сообщений: ${stats.messages}`;
     } catch (_) {
         node.textContent = '';

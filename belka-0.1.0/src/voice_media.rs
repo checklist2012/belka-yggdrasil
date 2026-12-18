@@ -31,6 +31,7 @@ pub type Clients = Arc<Mutex<HashMap<(i64, u64), Lanes>>>;
 const HEADER: usize = 9; // i64 recipient (sender on return), then media kind
 const MAX_PACKET: usize = 56 * 1024;
 const MAX_BYTES_PER_SECOND: usize = 2 * 1024 * 1024;
+const MAX_AUDIO_BYTES_PER_SECOND: usize = 256 * 1024;
 
 pub async fn upgrade(
     ws: WebSocketUpgrade,
@@ -82,6 +83,7 @@ async fn handle(mut socket: WebSocket, state: AppState, room: i64, user: i64, to
         let mut last_current_check = Instant::now();
         let mut window = Instant::now();
         let mut bytes = 0usize;
+                        let mut audio_bytes = 0usize;
         loop {
             // Случайный выбор веток: аудио уже в отдельной дорожке и не
             // ждёт за видео, а biased тут голодал бы видео/входящие при
@@ -142,9 +144,19 @@ async fn handle(mut socket: WebSocket, state: AppState, room: i64, user: i64, to
                             if window.elapsed() >= Duration::from_secs(1) {
                                 window = Instant::now();
                                 bytes = 0;
+                                audio_bytes = 0;
                             }
-                            bytes += packet.len();
-                            if bytes <= MAX_BYTES_PER_SECOND {
+                            // Микрофон и звук демонстрации никогда не режем общим
+                            // лимитом: перегруженная камера не должна глушить голос.
+                            let kind = packet.get(8).copied().unwrap_or(255);
+                            let audio = kind == 0 || kind == 3;
+                            if audio {
+                                audio_bytes += packet.len();
+                                if audio_bytes > MAX_AUDIO_BYTES_PER_SECOND { continue; }
+                            } else {
+                                bytes += packet.len();
+                            }
+                            if audio || bytes <= MAX_BYTES_PER_SECOND {
                                 forward(&state, room, user, seat.ticket, packet).await;
                             }
                         }
@@ -196,7 +208,7 @@ async fn forward(state: &AppState, room: i64, user: i64, ticket: [u8; 16], packe
         else {
             return;
         };
-        if packet[8] == 0 && sender.admin_muted {
+        if (packet[8] == 0 || packet[8] == 3) && sender.admin_muted {
             return;
         }
         let Some(recipient) = seats.get(&target).filter(|seat| !seat.reconnecting) else {

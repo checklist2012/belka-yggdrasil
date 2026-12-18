@@ -4,14 +4,18 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Belka</title>
-    <link rel="stylesheet" href="style.css?v=18">
+    <link rel="stylesheet" href="style.css?v=25">
     <link rel="stylesheet" href="mobile-media.css?v=1">
+    <script>
+    try {
+        var a = localStorage.getItem('belka:accent-v2');
+        if (/^#[0-9a-f]{6}$/i.test(a || '')) document.documentElement.style.setProperty('--accent', a);
+        if (localStorage.getItem('belka:square') === '1') document.body.classList.add('square-ui');
+    } catch (_) {}
+    </script>
 </head>
 <body class="fx-none tr-none" data-speed="38" data-density="42">
     <svg width="0" height="0" class="icon-definitions" aria-hidden="true">
-        <symbol id="icon-settings" viewBox="0 0 24 24">
-            <path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm-2-5h4l.6 2.4 1.8 1 2.4-.7 2 3.5-1.8 1.7v2.2l1.8 1.7-2 3.5-2.4-.7-1.8 1L14 21h-4l-.6-2.4-1.8-1-2.4.7-2-3.5L5 13.1v-2.2L3.2 9.2l2-3.5 2.4.7 1.8-1Z"/>
-        </symbol>
         <symbol id="icon-belka" viewBox="0 0 100 100">
             <path d="M16 4 L23 15 L29 9 L33 24 C40 19 60 19 67 24 L71 9 L77 15 L84 4 L81 25 C88 34 90 47 88 59 L95 65 L85 70 C87 77 84 83 78 86 C73 93 62 97 50 97 C38 97 27 93 22 86 C16 83 13 77 15 70 L5 65 L12 59 C10 47 12 34 19 25 Z" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linejoin="round"/>
             <path d="M24 16 L31 36 L22 27 Z M76 16 L69 36 L78 27 Z" fill="currentColor"/>
@@ -20,6 +24,33 @@
             <path d="M42 62 Q50 58 58 62 L54 73 Q50 77 46 73 Z" fill="currentColor"/>
             <path d="M32 80 Q50 87 68 80 M43 81 L57 81 L55 90 L45 90 Z M50 81 L50 90" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/>
         </symbol>
+        <symbol id="i-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4C7.6 4 4 7.5 4 11.7C4 14 5.1 16.1 6.8 17.5L6 20.5L10 19C10.6 19.1 11.3 19.2 12 19.2C16.4 19.2 20 15.7 20 11.7C20 7.5 16.4 4 12 4Z"/></symbol>
+        <symbol id="i-friends" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5C7.34 5 6 6.34 6 8C6 9.66 7.34 11 9 11C10.66 11 12 9.66 12 8C12 6.34 10.66 5 9 5Z M16 6C14.62 6 13.5 7.12 13.5 8.5C13.5 9.88 14.62 11 16 11C17.38 11 18.5 9.88 18.5 8.5C18.5 7.12 17.38 6 16 6Z M4 20V18.5A5 5 0 0 1 14 18.5V20 M16 13.5A5 5 0 0 1 21 18.5V20"/></symbol>
+        <symbol id="i-add_friend" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4.5C7.34 4.5 6 5.84 6 7.5C6 9.16 7.34 10.5 9 10.5C10.66 10.5 12 9.16 12 7.5C12 5.84 10.66 4.5 9 4.5Z M3 20V18.5A6 6 0 0 1 15 18.5V20 M19 6V14 M15 10H23"/></symbol>
+        <symbol id="i-servers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5H20A1 1 0 0 1 21 6V9A1 1 0 0 1 20 10H4A1 1 0 0 1 3 9V6A1 1 0 0 1 4 5Z M4 14H20A1 1 0 0 1 21 15V18A1 1 0 0 1 20 19H4A1 1 0 0 1 3 18V15A1 1 0 0 1 4 14Z M7 7.5H7.01 M7 16.5H7.01"/></symbol>
+        <symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm-2-5h4l.6 2.4 1.8 1 2.4-.7 2 3.5-1.8 1.7v2.2l1.8 1.7-2 3.5-2.4-.7-1.8 1L14 21h-4l-.6-2.4-1.8-1-2.4.7-2-3.5L5 13.1v-2.2L3.2 9.2l2-3.5 2.4.7 1.8-1Z"/></symbol>
+        <symbol id="i-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5L8 12L15 19"/></symbol>
+        <symbol id="i-next" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5L16 12L9 19"/></symbol>
+        <symbol id="i-add" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5V19M5 12H19"/></symbol>
+        <symbol id="i-phone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 3.5H9L10.2 8.2L8.4 10.1C9.4 12.6 11.4 14.6 13.9 15.6L15.8 13.8L20.5 15V18.5C20.5 19.6 19.6 20.5 18.5 20.5C10.5 20.5 3.5 13.5 3.5 5.5C3.5 4.4 4.4 3.5 5.5 3.5Z"/></symbol>
+        <symbol id="i-hangup" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 11.5C7 8.5 17 8.5 20.5 11.5V16.5H15.5V13.5C13.7 12.8 10.3 12.8 8.5 13.5V16.5H3.5V11.5Z"/></symbol>
+        <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3L3 10.5L9.5 13.5L12.5 21L21 3Z M9.5 13.5L21 3"/></symbol>
+        <symbol id="i-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3C10.3 3 9 4.3 9 6V12C9 13.7 10.3 15 12 15C13.7 15 15 13.7 15 12V6C15 4.3 13.7 3 12 3Z M5 11V12C5 15.9 8.1 19 12 19C15.9 19 19 15.9 19 12V11 M12 19V21 M8 21H16"/></symbol>
+        <symbol id="i-sound" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9H8L13 4V20L8 15H4V9Z M16.5 8.5C18 10 18 14 16.5 15.5 M19 6C21.7 8.7 21.7 15.3 19 18"/></symbol>
+        <symbol id="i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8C6 13 4 15 4 15H20C20 15 18 13 18 8Z M10 18A2 2 0 0 0 14 18"/></symbol>
+        <symbol id="i-headphones" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15V13A8 8 0 0 1 20 13V15 M4 14H7V19H6A2 2 0 0 1 4 17V14Z M20 14H17V19H18A2 2 0 0 0 20 17V14Z"/></symbol>
+        <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 10H17.5A1.5 1.5 0 0 1 19 11.5V18.5A1.5 1.5 0 0 1 17.5 20H6.5A1.5 1.5 0 0 1 5 18.5V11.5A1.5 1.5 0 0 1 6.5 10Z M8 10V7A4 4 0 0 1 16 7V10 M12 15.5V16.5"/></symbol>
+        <symbol id="i-video" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7H16V17H3V7Z M16 10L21 6.5V17.5L16 14V10Z"/></symbol>
+        <symbol id="i-paperclip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05L12.25 20.24A6 6 0 0 1 3.76 11.75L12.95 2.56A4 4 0 0 1 18.61 8.22L9.41 17.41A2 2 0 0 1 6.58 14.58L15.07 6.1"/></symbol>
+        <symbol id="i-screen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4H20V16H4V4Z M9 20H15 M12 16V20 M9 10L12 7L15 10 M12 7V13"/></symbol>
+        <symbol id="i-hash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3L7 21 M15 3L13 21 M4 9H20 M3 15H19"/></symbol>
+        <symbol id="i-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5L19 12L8 19Z"/></symbol>
+        <symbol id="i-pause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5V19 M15 5V19"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12L10 17L19 7"/></symbol>
+        <symbol id="i-heart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20C12 20 4 15.5 4 10.2C4 7.7 6 6 8.2 6C9.6 6 10.9 6.7 12 8.2C13.1 6.7 14.4 6 15.8 6C18 6 20 7.7 20 10.2C20 15.5 12 20 12 20Z"/></symbol>
+        <symbol id="i-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4H10V10H4V4Z M14 4H20V10H14V4Z M4 14H10V20H4V14Z M14 14H20V20H14V14Z"/></symbol>
+        <symbol id="i-external" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4H20V10 M20 4L11 13 M18 14V19A1 1 0 0 1 17 20H5A1 1 0 0 1 4 19V7A1 1 0 0 1 5 6H10"/></symbol>
+        <symbol id="i-slash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4L20 20"/></symbol>
     </svg>
 
     <!-- Фоновая канва: ветер и след под курсором -->
@@ -29,17 +60,15 @@
     <div id="login-screen" class="login-screen">
         <div class="login-box">
             <div class="login-brand">
-                <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 100 100"><use href="#icon-belka"/></svg></span>
+                <span class="brand-mark"><svg viewBox="20 30 60 40" aria-hidden="true"><g transform="translate(0 3)"><circle cx="35" cy="42" r="4" fill="currentColor"/><circle cx="65" cy="42" r="4" fill="currentColor"/><path d="M45.5 49.5 L54.5 49.5 L50 55 Z" fill="currentColor"/><path d="M50 53 L50 57 L45 62 M50 57 L55 62" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></g></svg></span>
                 <div>
                     <h1>Belka</h1>
-                    <p class="subtitle">Твой маленький уголок сети</p>
                 </div>
             </div>
 
             <input id="login-username" type="text" placeholder="Имя пользователя" autocomplete="username">
 
             <input id="login-password" type="password" placeholder="Пароль" autocomplete="current-password">
-            <input id="bootstrap-code" type="password" placeholder="Код первого администратора (если требуется)" aria-label="Код первого администратора" autocomplete="off">
             <input id="login-totp" class="hidden" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Код 2FA" aria-label="Код 2FA">
 
             <div class="login-buttons">
@@ -60,7 +89,7 @@
         <!-- Сайдбар -->
         <aside class="sidebar">
           <nav class="server-rail" aria-label="Серверы Belka">
-            <button id="btn-home" class="server-icon selected" type="button" title="Беседы и друзья" aria-label="Беседы и друзья"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#icon-belka"/></svg></button>
+            <button id="btn-home" class="server-icon selected" type="button" title="Группы и друзья" aria-label="Группы и друзья"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#icon-belka"/></svg></button>
             <div id="server-list" class="server-list"></div>
             <button id="btn-new-server" class="server-icon server-action" type="button" title="Создать сервер" aria-label="Создать сервер">+</button>
             <button id="btn-donation" class="server-icon server-action" type="button" title="Поддержать Belka" aria-label="Поддержать Belka">
@@ -77,14 +106,14 @@
             </div>
             <section id="home-panel">
             <div class="sidebar-actions">
-                <button id="btn-new-room" class="secondary">+ Комната</button>
+                <button id="btn-new-room" class="secondary">+ Группа</button>
                 <button id="btn-new-dm" class="secondary">+ Личка</button>
             </div>
             <button id="btn-public-servers" class="secondary public-servers-button" type="button">
                 Все серверы Belka
             </button>
 
-            <h2 class="section-title">Беседы</h2>
+            <h2 class="section-title">Группы</h2>
             <div id="conversation-list" class="list"></div>
 
             <h2 class="section-title">Друзья</h2>
@@ -92,6 +121,8 @@
 
             <h2 class="section-title">Заявки в друзья</h2>
             <div id="request-list" class="list"></div>
+            <h2 class="section-title">Приглашения в группы</h2>
+            <div id="room-invite-list" class="list"></div>
 
             <h2 class="section-title">Найти друзей</h2>
             <div class="search-box">
@@ -127,17 +158,17 @@
                   <span id="ws-status" class="ws-status offline" title="Проверка соединения…"></span>
               </span>
               <button id="voice-mute" class="link account-icon" type="button" aria-pressed="false" aria-label="Микрофон" title="Микрофон">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3m-4 0h8"/><path class="icon-off" d="M3 3l18 18"/></svg>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-mic"/></svg>
               </button>
               <button id="voice-deafen" class="link account-icon" type="button" aria-pressed="false" aria-label="Звук звонка" title="Звук звонка">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15v-3a9 9 0 0 1 18 0v3"/><rect x="3" y="13" width="5" height="7" rx="2"/><rect x="16" y="13" width="5" height="7" rx="2"/><path class="icon-off" d="M3 3l18 18"/></svg>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-headphones"/></svg>
               </button>
               <button id="notification-sound" class="link account-icon" type="button" aria-pressed="false" aria-label="Звук уведомлений" title="Звук уведомлений">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5zM10 21h4"/><path class="icon-off" d="M3 3l18 18"/></svg>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bell"/></svg>
               </button>
               <button id="btn-totp" class="link" type="button" title="Двухфакторная аутентификация">2FA</button>
               <button id="btn-settings" class="link account-icon" type="button" aria-label="Настройки" title="Настройки">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-settings"/></svg>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-settings"/></svg>
               </button>
               <button id="btn-patch-notes" class="link" type="button" title="Что нового">Что нового</button>
               <button id="btn-badge-admin" class="link hidden" type="button">Заявки на значки</button>
@@ -159,11 +190,7 @@
                     <span id="call-status" class="call-status" aria-live="polite"></span>
                     <button id="call-button" class="call-button hidden" type="button" disabled
                             aria-label="Позвонить" title="Позвонить">
-                        <svg class="call-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                            <path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24
-                                     11.36 11.36 0 0 0 3.57.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1
-                                     1-1h3.5a1 1 0 0 1 1 1 11.36 11.36 0 0 0 .57 3.57 1 1 0 0 1-.25 1.02z"/>
-                        </svg>
+                        <svg class="call-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg>
                         <span class="call-label">Позвонить</span>
                     </button>
                     <button id="https-upgrade" class="https-upgrade hidden" type="button"
@@ -181,58 +208,64 @@
 
             <section id="video-panel" class="video-panel hidden" aria-label="Участники звонка">
                 <div id="voice-focus" class="voice-focus hidden"></div>
+                <div id="voice-reaction-fx" class="voice-reaction-fx" aria-hidden="true"></div>
+                <div id="voice-reactions" class="voice-reactions hidden" role="group" aria-label="Реакции звонка">
+                    <button type="button" class="voice-reaction-button" data-emoji="❤️" data-kind="heart" aria-label="Сердце" style="--reaction-color:#ff4d6d"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-heart"/></svg></button>
+                    <button type="button" class="voice-reaction-button" data-emoji="😂" data-kind="laugh" aria-label="Угар" style="--reaction-color:#ffd166"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 14q5 5 10 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="9" cy="10" r="1.1" fill="currentColor"/><circle cx="15" cy="10" r="1.1" fill="currentColor"/></svg></button>
+                </div>
                 <div id="voice-tiles" class="voice-tiles"></div>
                 <button id="voice-play-audio" class="voice-button voice-enable-audio hidden" type="button">Включить звук звонка</button>
                 <p id="screen-share-status" role="status"></p>
                 <button id="voice-join-group" class="primary voice-join-group hidden" type="button">Подключиться</button>
                 <div class="voice-toolbar" role="group" aria-label="Управление звонком">
                     <button id="voice-panel-mute" class="voice-button" type="button" aria-pressed="false" aria-label="Микрофон" title="Микрофон">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3m-4 0h8"/></svg>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-mic"/></svg>
                     </button>
                     <button id="voice-panel-deafen" class="voice-button" type="button" aria-pressed="false" aria-label="Звук звонка" title="Звук звонка">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15v-3a9 9 0 0 1 18 0v3"/><rect x="3" y="13" width="5" height="7" rx="2"/><rect x="16" y="13" width="5" height="7" rx="2"/></svg>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-headphones"/></svg>
                     </button>
                     <button id="voice-ptt" class="voice-button hidden" type="button" aria-pressed="false" aria-label="Удерживать для разговора" title="Удерживать для разговора">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3m-4 0h8"/></svg>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-mic"/></svg>
                     </button>
                     <button id="voice-camera" class="voice-button hidden" type="button" aria-pressed="false" aria-label="Камера" title="Камера">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-video"/></svg>
                     </button>
                     <button id="voice-screen" class="voice-button hidden" type="button" aria-pressed="false" aria-label="Демонстрация экрана" title="Демонстрация экрана">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M12 17v4m-5 0h10m-5-7V7m-3 3 3-3 3 3"/></svg>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-screen"/></svg>
                     </button>
                     <!-- belka-watch:start -->
                     <button id="watch-open" class="voice-button hidden" type="button" aria-label="Совместный просмотр" title="Совместный просмотр">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-play"/></svg>
                     </button>
                     <!-- belka-watch:end -->
                     <button id="voice-settings" class="voice-button" type="button" aria-label="Настройки устройств" title="Настройки устройств">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-settings"/></svg>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-settings"/></svg>
                     </button>
                     <button id="voice-leave" class="voice-button voice-hangup" type="button" aria-label="Завершить звонок" title="Завершить звонок">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16v-3a2 2 0 0 1 1-2 16 16 0 0 1 16 0 2 2 0 0 1 1 2v3h-5v-3a10 10 0 0 0-8 0v3z"/></svg>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-hangup"/></svg>
                     </button>
                     <button id="voice-invite" class="voice-button hidden" type="button" aria-label="Добавить друга в звонок" title="Добавить друга в звонок">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M20 6v8m-4-4h8"/></svg>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-add_friend"/></svg>
                     </button>
                 </div>
             </section>
             <!-- belka-watch:start -->
             <section id="watch-panel" class="watch-panel hidden" aria-label="Совместный просмотр">
                 <header>
+                    <span class="eyebrow">ВМЕСТЕ</span>
                     <strong>Совместный просмотр</strong>
-                    <button id="watch-join" class="invite-button" type="button">Смотреть</button>
-                    <button id="watch-hide" class="invite-button hidden" type="button">Скрыть плеер</button>
+                    <button id="watch-join" class="ui-button primary" type="button">Смотреть</button>
+                    <button id="watch-hide" class="ui-button hidden" type="button">Скрыть плеер</button>
                 </header>
-                <div id="watch-player"></div>
+                <div id="watch-player" class="watch-player"></div>
                 <p id="watch-drift" class="watch-drift hidden" role="status">Подождите, похоже у вас рассинхрон — чиню…</p>
                 <div id="watch-host-controls" class="hidden">
-                    <button id="watch-play" class="invite-button" type="button">Воспроизвести</button>
+                    <button id="watch-play" class="ui-button" type="button">Воспроизвести</button>
                     <form id="watch-seek">
-                        <input id="watch-time" type="number" min="0" max="604800" step="1" required placeholder="Секунды" aria-label="Позиция в секундах">
-                        <button class="invite-button" type="submit">Перейти</button>
+                        <input id="watch-time" class="ui-input" type="number" min="0" max="604800" step="1" required placeholder="Секунды" aria-label="Позиция в секундах">
+                        <button class="ui-button" type="submit">Перейти</button>
                     </form>
-                    <button id="watch-stop" class="invite-button" type="button">Завершить просмотр</button>
+                    <button id="watch-stop" class="ui-button" type="button">Завершить просмотр</button>
                 </div>
             </section>
             <!-- belka-watch:end -->
@@ -255,13 +288,17 @@
                 <button id="voice-rec-cancel" class="invite-button" type="button">Отмена</button>
                 <button id="voice-rec-send" class="primary" type="button">Отправить</button>
             </div>
+            <div id="reply-banner" class="reply-banner hidden">
+                <span id="reply-label"></span>
+                <button id="reply-cancel" class="invite-button" type="button" aria-label="Отменить ответ">×</button>
+            </div>
             <div class="composer">
                 <div id="message-muted" class="message-muted hidden" role="status">Ты в муте за флуд/спам</div>
                 <input id="message-input" type="text" placeholder="Написать сообщение…" disabled>
                 <span id="message-count" class="message-count" aria-hidden="true">0 / {{MESSAGE_LIMIT}}</span>
-                <button id="btn-attach" class="invite-button" type="button" disabled title="Прикрепить файл" aria-label="Прикрепить файл"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.5 11.5 22a4.95 4.95 0 1 1-7-7l9-9a3.3 3.3 0 0 1 4.7 4.7l-9.6 9.6a1.65 1.65 0 0 1-2.4-2.4l8.9-8.9"/></svg></button>
+                <button id="btn-attach" class="invite-button" type="button" disabled title="Прикрепить файл" aria-label="Прикрепить файл"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-paperclip"/></svg></button>
                 <input id="file-input" type="file" hidden>
-                <button id="btn-voice" class="invite-button hidden" type="button" disabled title="Голосовое сообщение (только личка, до 30 секунд)" aria-label="Голосовое сообщение"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3m-4 0h8"/></svg></button>
+                <button id="btn-voice" class="invite-button hidden" type="button" disabled title="Голосовое сообщение (только личка, до 30 секунд)" aria-label="Голосовое сообщение"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-mic"/></svg></button>
                 <button id="btn-send" class="primary" disabled>Отправить</button>
             </div>
         </main>
@@ -375,6 +412,12 @@
         </section>
         <section class="settings-section">
             <h3>Приватность</h3>
+            <label class="settings-label" for="settings-presence">Статус присутствия</label>
+            <select id="settings-presence">
+                <option value="online">В сети</option>
+                <option value="dnd">Не беспокоить</option>
+                <option value="invisible">Не в сети для остальных</option>
+            </select>
             <label class="settings-label" for="settings-privacy">Кто может писать в личку</label>
             <select id="settings-privacy">
                 <option value="all">Все</option>
@@ -382,14 +425,34 @@
             </select>
         </section>
         <section class="settings-section">
+            <h3>Уведомления</h3>
+            <button id="settings-notify-permission" class="secondary" type="button">Разрешить уведомления</button>
+        </section>
+        <section class="settings-section">
+            <h3>Голосовые сообщения</h3>
+            <label class="settings-label"><input id="settings-voice-autoplay" type="checkbox"> Автоматически проигрывать следующее голосовое</label>
+        </section>
+        <section class="settings-section">
+            <h3>Тема интерфейса</h3>
+            <div class="theme-swatches">
+                <button type="button" class="theme-swatch" data-theme="0" title="OLED" aria-label="OLED"></button>
+                <button type="button" class="theme-swatch" data-theme="1" title="Steam 2004" aria-label="Steam 2004"></button>
+                <button type="button" class="theme-swatch" data-theme="2" title="Ледяная" aria-label="Ледяная"></button>
+            </div>
+            <p class="ui-hint">Фон и акцент меняются вместе — отдельного выбора цвета нет.</p>
+            <label class="settings-label"><input id="settings-square" type="checkbox"> Квадратные кнопки</label>
+        </section>
+        <section class="settings-section">
+            <h3>Никнейм</h3>
+            <p class="ui-hint">Логин остаётся прежним — меняется только отображаемое имя. Раз в час.</p>
+            <label class="settings-label" for="settings-nickname">Отображаемое имя</label>
+            <input id="settings-nickname" class="ui-input" type="text" minlength="2" maxlength="32" autocomplete="off">
+            <button id="settings-nickname-save" class="secondary" type="button">Сохранить ник</button>
+        </section>
+        <section class="settings-section">
             <h3>Значок</h3>
             <p id="settings-badge-state" class="ui-hint"></p>
             <button id="settings-badge-request" class="secondary" type="button">Подать заявку на значок</button>
-        </section>
-        <section class="settings-section">
-            <h3>Оформление</h3>
-            <label for="settings-accent">Цвет акцента</label>
-            <input id="settings-accent" type="color" value="#ffffff">
         </section>
         <section class="settings-section">
             <h3>Язык</h3>
@@ -437,10 +500,9 @@
     </aside>
     <div id="settings-backdrop" class="settings-backdrop"></div>
     <button id="return-to-call" class="return-to-call hidden" type="button" aria-label="Вернуться в звонок" title="Вернуться в звонок">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h3l1 5-2 2a13 13 0 0 0 5 5l2-2 5 1v3a3 3 0 0 1-3 3C10 20 4 14 4 6a3 3 0 0 1 3-3z"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-phone"/></svg>
     </button>
 
-    <script src="accent.js?v=1"></script>
     <script src="ui.js?v=6"></script>
     <script src="crypto.js?v=3"></script>
     <script src="sounds.js?v=2"></script>
@@ -455,6 +517,6 @@
     <script src="i18n.js?v=1"></script>
     <script src="console.js?v=10"></script>
     <script src="watch.js?v=3"></script>
-    <script src="app.js?v=18"></script>
+    <script src="app.js?v=25"></script>
 </body>
 </html>

@@ -6,11 +6,15 @@
     --bg-hover: #241d1a;
     --text: #f6efeb;
     --text-muted: #c2b1a7;
-    --accent: #fff;
-    --accent-ink: #000;
-    --accent-hover: #fff;
+    --accent: #ffffff;
+    --accent-ink: #0b0d0e;
+    --accent-hover: #ffffff;
+    --radius: 12px;
+    --font-ui: "gg sans", "Noto Sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --font-discord: "gg sans", "Noto Sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
     --border: #392f2a;
-    --danger: #ff667e;
+    --danger: #ffa6b0;
+    --danger-surface: #48232e;
     --surface: #1a1513;
     --green: #4ade80;
 }
@@ -22,7 +26,7 @@ html,
 body {
     min-width: 320px;
     min-height: 100%;
-    font: 15px/1.5 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font: 15px/1.5 var(--font-ui);
     background: var(--bg);
     color: var(--text);
 }
@@ -79,9 +83,7 @@ input:focus-visible {
     border: 1px solid var(--border);
     border-radius: 18px;
     background: var(--surface);
-    box-shadow: 0 28px 90px rgba(0, 0, 0, 0.48);
     /* Маленькая карточка логина: блюр только под ней, дёшев по GPU. */
-    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
 }
 
 .login-brand {
@@ -105,18 +107,18 @@ input:focus-visible {
 }
 
 .brand-mark {
-    display: inline-grid;
-    width: 42px;
-    height: 42px;
+    display: inline-flex;
+    width: 68px;
+    height: 68px;
     flex: 0 0 auto;
-    place-items: center;
-    color: var(--accent);
-    background: var(--bg-hover);
-    border: 1px solid var(--accent);
-    border-radius: 12px;
+    align-items: center;
+    justify-content: center;
+    color: #ffffff;
+    background: transparent;
+    border: 0;
 }
-.brand-mark svg { width: 30px; height: 30px; display: block; }
-button.server-icon svg { width: 24px; height: 24px; display: block; }
+.brand-mark svg { width: 68px; height: 68px; display: block; }
+button.server-icon svg { width: 28px; height: 28px; display: block; }
 #btn-home { color: var(--accent); }
 #btn-home.selected { color: var(--accent-ink); }
 
@@ -157,13 +159,13 @@ button.secondary {
 }
 
 .primary {
-    background: var(--accent);
+    background: color-mix(in srgb, var(--accent) 74%, var(--surface));
     color: var(--accent-ink);
-    border: 1px solid var(--accent);
+    border: 1px solid color-mix(in srgb, var(--accent) 62%, var(--border));
 }
 
 .primary:hover:not(:disabled) {
-    background: var(--accent-hover);
+    background: var(--accent);
 }
 
 button.secondary {
@@ -208,7 +210,7 @@ button.secondary:hover:not(:disabled) {
 .sidebar-content {
     overflow-y: auto;
     padding: 14px 12px;
-    scrollbar-color: #1e1e22 transparent;
+    scrollbar-color: var(--border) transparent;
     scrollbar-width: thin;
 }
 
@@ -253,7 +255,7 @@ button.server-icon:hover {
 }
 
 button.server-icon.selected {
-    background: var(--accent);
+    background: color-mix(in srgb, var(--accent) 74%, var(--surface));
     color: var(--accent-ink);
 }
 
@@ -410,15 +412,21 @@ button.link:hover {
 .list-item .actions { margin-left: auto; }
 
 .list-item .actions button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    font-family: "Helvetica Neue", Arial, sans-serif;
+    text-align: center;
     width: 27px;
     height: 27px;
-    padding: 0;
+    padding: 0 0 2px 0;
     border: 1px solid rgba(255, 255, 255, 0.07);
     font-size: 15px;
 }
 
 .btn-accept {
-    background: var(--accent);
+    background: color-mix(in srgb, var(--accent) 74%, var(--surface));
     color: var(--accent-ink);
 }
 
@@ -545,9 +553,8 @@ button.link:hover {
     display: grid;
     place-items: center;
     padding: 20px;
-    background: rgba(7, 8, 12, 0.82);
-    /* Без backdrop-filter: полноэкранный блюр — главный пожиратель GPU/RAM
-       на слабых устройствах; тёмная подложка читаемость не теряет. */
+    background: var(--bg);
+    /* Без тёмная подложка читаемость не теряет. */
 }
 
 .call-dialog {
@@ -556,7 +563,6 @@ button.link:hover {
     border: 1px solid var(--border);
     border-radius: 18px;
     background: var(--surface);
-    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
     text-align: center;
     animation: call-pop 180ms ease-out both;
 }
@@ -575,14 +581,13 @@ button.link:hover {
     border: 1px solid rgba(255, 255, 255, 0.15);
     border-radius: 18px;
     background: var(--bg-hover);
-    box-shadow: 0 0 0 9px rgba(255, 255, 255, 0.05), 0 14px 34px rgba(255, 255, 255, 0.12);
     color: white;
     font-size: 30px;
     animation: ring-pulse 1.8s ease-in-out infinite;
 }
 
 @keyframes ring-pulse {
-    50% { box-shadow: 0 0 0 15px color-mix(in srgb, var(--accent) 12%, transparent); }
+    50% { }
 }
 
 .call-dialog .eyebrow {
@@ -704,7 +709,7 @@ button.link:hover {
     align-items: flex-start;
     gap: 10px;
     padding: 24px clamp(16px, 4vw, 56px);
-    scrollbar-color: #383a49 transparent;
+    scrollbar-color: var(--border) transparent;
     scrollbar-width: thin;
 }
 
@@ -736,19 +741,12 @@ button.link:hover {
     to { opacity: 1; transform: translateY(0); }
 }
 
-.message .meta {
-    margin: 0 0 5px 3px;
-    color: #86868c;
-    font-size: 10px;
-}
-
-.message .meta .author {
-    color: #d3d2e0;
-    font-size: 11px;
-}
-
 .message .bubble {
-    padding: 10px 13px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    row-gap: 7px;
+    padding: 11px 14px;
     border: 1px solid rgba(255, 255, 255, 0.055);
     border-radius: 14px;
     background: var(--surface);
@@ -766,11 +764,6 @@ button.link:hover {
 
 .message.own { align-self: flex-end; }
 
-.message.own .meta {
-    margin-right: 3px;
-    text-align: right;
-}
-
 .placeholder {
     color: #7d8091;
     font-size: 12px;
@@ -783,6 +776,63 @@ button.link:hover {
     padding: 15px clamp(16px, 4vw, 56px) 20px;
     border-top: 1px solid var(--border);
     background: var(--surface);
+}
+
+.reply-banner {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 16px 6px;
+    padding: 8px 12px;
+    border-left: 3px solid var(--accent);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--muted);
+}
+.reply-banner span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.message-reply {
+    margin: 0 0 5px;
+    padding: 4px 8px;
+    border-left: 2px solid var(--accent);
+    color: var(--muted);
+    font-size: .88em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.message-reply[data-reply-to] { cursor: pointer; }
+.message-reply[data-reply-to]:hover { color: var(--text); background: var(--bg-hover); }
+.message-flash { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 12px; }
+.message-reactions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+}
+body.square-ui .message-reactions { margin-top: 12px; }
+body.square-ui .reaction-chip { border-radius: 0; }
+.reaction-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 30px;
+    padding: 4px 10px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--surface) 88%, var(--accent));
+    color: var(--text);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.2;
+    cursor: pointer;
+    transition: background .14s ease, border-color .14s ease, transform .14s ease;
+}
+.reaction-chip:hover { transform: translateY(-1px); border-color: var(--accent); }
+.reaction-chip.mine {
+    border-color: color-mix(in srgb, var(--accent) 70%, var(--border));
+    background: color-mix(in srgb, var(--accent) 22%, var(--surface));
 }
 
 .composer input {
@@ -832,7 +882,7 @@ button.link:hover {
 #key-dialog::backdrop,
 #totp-dialog::backdrop,
 #media-dialog::backdrop {
-    background: #110e0dd9;
+    background: color-mix(in srgb, var(--bg) 82%, transparent);
 }
 
 #key-list {
@@ -952,7 +1002,7 @@ button.link:hover {
     gap: 5px;
     max-width: calc(100% - 14px);
     padding: 2px 6px;
-    background: #1a1513d9;
+    background: var(--bg-darker);
     border-radius: 12px;
     font-size: 11px;
     color: #fff;
@@ -984,14 +1034,13 @@ button.link:hover {
     border: 1px solid var(--border);
     border-radius: 12px;
     color: var(--accent-ink);
-    background: var(--accent);
-    box-shadow: 0 4px 18px #000b;
+    background: color-mix(in srgb, var(--accent) 74%, var(--surface));
 }
 .return-to-call svg { width: 22px; height: 22px; fill: currentColor; }
 .ui-dialog:has(.donation-page, .donation-config) {
     width: min(520px, 100%);
     border-radius: 18px;
-    background: #1b1817;
+    background: var(--surface);
     padding: clamp(14px, 4vw, 22px);
 }
 .donation-page, .donation-config { display: grid; gap: 12px; }
@@ -1051,7 +1100,7 @@ button.link:hover {
     position: relative;
     display: grid;
     place-items: center;
-    background: #070608;
+    background: color-mix(in srgb, var(--bg) 92%, #000);
 }
 .voice-focus video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .voice-tile video.awaiting-frame, .voice-focus video.awaiting-frame { opacity: 0; pointer-events: none; }
@@ -1172,7 +1221,6 @@ button.link:hover {
     height: 9px;
     border-radius: 50%;
     background: var(--accent);
-    box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 55%, transparent);
     animation: belka-dot 1.15s ease-in-out infinite;
 }
 
@@ -1206,7 +1254,6 @@ button.link:hover {
     background: var(--surface);
     border: 1px solid var(--accent);
     border-radius: 7px;
-    box-shadow: 0 12px 30px #000b;
 }
 
 .profile-link {
@@ -1220,7 +1267,7 @@ button.link:hover {
     text-align: left;
 }
 .profile-link:hover { text-decoration: underline; }
-.voice-tile .profile-link { padding: 2px 6px; background: #110e0dd9; }
+.voice-tile .profile-link { padding: 2px 6px; background: color-mix(in srgb, var(--bg) 82%, transparent); }
 .presence-dot {
     display: inline-block;
     width: 8px;
@@ -1230,6 +1277,8 @@ button.link:hover {
     background: var(--text-muted);
 }
 .presence-dot.online { background: var(--green); }
+.presence-dot.dnd { background: #e34b4b; position: relative; }
+.presence-dot.dnd::after { content: ''; position: absolute; width: 3px; height: 3px; border-radius: 50%; background: white; inset: 2.5px; }
 .server-roster {
     flex: 0 0 225px;
     min-width: 0;
@@ -1263,7 +1312,6 @@ button.link:hover {
     border: 1px solid var(--border);
     border-radius: 18px;
     background: var(--bg-darker);
-    box-shadow: 0 24px 70px rgba(0, 0, 0, .55);
     overflow-wrap: anywhere;
     animation: ui-in .16s ease-out;
 }
@@ -1300,6 +1348,7 @@ button.link:hover {
     text-transform: uppercase;
     user-select: none;
 }
+.profile-badge-tester { color: var(--green); border-color: var(--green); }
 .profile-field { display: grid; gap: 2px; }
 .profile-field-title { margin: 0; padding: 6px 0 4px; }
 .profile-field-value { font-size: 13px; line-height: 1.5; }
@@ -1320,7 +1369,6 @@ button.link:hover {
         z-index: 25;
         inset: 0 0 0 auto;
         width: min(250px, 85vw);
-        box-shadow: -10px 0 32px #0009;
     }
 }
 
@@ -1338,7 +1386,6 @@ button.link:hover {
         width: min(310px, 86vw);
         padding-top: env(safe-area-inset-top);
         visibility: hidden;
-        box-shadow: 18px 0 55px rgba(0, 0, 0, 0.45);
         transform: translateX(-105%);
         transition: transform 200ms ease;
     }
@@ -1532,7 +1579,6 @@ body.ui-blocked { overflow: hidden; }
     border: 1px solid var(--border);
     border-radius: 18px;
     padding: 20px;
-    box-shadow: 0 24px 70px rgba(0, 0, 0, .55), var(--glow);
     animation: ui-in .16s ease-out;
 }
 @keyframes ui-in {
@@ -1540,9 +1586,9 @@ body.ui-blocked { overflow: hidden; }
     to { opacity: 1; transform: none; }
 }
 
-.ui-title { font-size: 16px; margin-bottom: 12px; }
+.ui-title { font-size: 16px; margin-bottom: 14px; }
 .ui-text { line-height: 1.5; color: var(--text); }
-.ui-hint { font-size: 12px; color: var(--text-muted); margin-top: 6px; }
+.ui-hint { font-size: 12px; color: var(--text-muted); margin-top: 8px; }
 
 .ui-field { display: flex; flex-direction: column; gap: 6px; }
 .ui-label { font-size: 12px; color: var(--text-muted); }
@@ -1561,10 +1607,58 @@ body.ui-blocked { overflow: hidden; }
 
 .ui-actions {
     display: flex;
-    gap: 8px;
+    flex-wrap: wrap;
+    gap: 14px;
     justify-content: flex-end;
-    margin-top: 16px;
+    margin-top: 22px;
 }
+.ui-actions .ui-button {
+    min-width: 0;
+    max-width: 100%;
+    white-space: nowrap;
+}
+.ui-reaction-dialog .ui-actions {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.ui-actions .ui-button.reaction {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1;
+    min-height: 56px;
+    padding: 8px;
+    border-radius: 16px;
+    background: var(--surface); border-color: var(--border);
+    font-size: 27px;
+    line-height: 1;
+    transition: transform .14s ease, border-color .14s ease, background .14s ease, box-shadow .14s ease;
+}
+.ui-actions .ui-button.reaction:hover {
+    transform: translateY(-2px) scale(1.04);
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 20%, var(--surface));
+}
+.ui-reaction-dialog {
+    width: min(340px, 100%);
+    overflow: hidden;
+    border: 1px solid var(--border);
+    background: var(--bg-darker);
+}
+.ui-reaction-dialog .ui-title { margin-bottom: 14px; }
+.ui-reaction-dialog .ui-body { min-width: 0; }
+.reaction-preview {
+    overflow: hidden;
+    max-height: 64px;
+    padding: 9px 11px;
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    background: var(--surface);
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+.ui-reaction-dialog .ui-actions { margin-top: 18px; gap: 12px; }
 .ui-button {
     padding: 9px 15px;
     border: 1px solid var(--border);
@@ -1579,7 +1673,7 @@ body.ui-blocked { overflow: hidden; }
     color: var(--accent-ink);
 }
 .ui-button.primary:hover:not(:disabled) { background: var(--accent-hover); }
-.ui-button.danger { background: var(--danger); border-color: transparent; color: #fff; }
+.ui-button.danger { background: var(--danger-surface); border-color: var(--danger); color: var(--danger); }
 .ui-button:disabled { opacity: .55; cursor: not-allowed; }
 .ui-invite { display: flex; flex-direction: column; gap: 6px; }
 
@@ -1600,7 +1694,6 @@ body.ui-blocked { overflow: hidden; }
     border-radius: 12px;
     color: var(--text);
     font-size: 13px;
-    box-shadow: var(--glow);
     transition: opacity .4s, transform .4s;
 }
 .toast.out { opacity: 0; transform: translateY(6px); }
@@ -1634,7 +1727,6 @@ body.ui-blocked { overflow: hidden; }
     overflow: auto;
     background: var(--bg-dark);
     border-left: 1px solid var(--border);
-    box-shadow: -20px 0 60px rgba(0, 0, 0, .5);
     transform: translateX(102%);
     transition: transform .22s ease;
 }
@@ -1649,7 +1741,7 @@ body.ui-blocked { overflow: hidden; }
 .settings-head h2 { font-size: 16px; }
 
 .settings-section {
-    padding: 14px 0;
+    padding: 16px 0;
     border-top: 1px solid var(--border);
     display: flex;
     flex-direction: column;
@@ -1688,7 +1780,7 @@ body.ui-blocked { overflow: hidden; }
 .settings-section .ui-input { margin: 2px 0 10px; }
 #admin-limits-section .settings-label { display: block; margin-top: 8px; }
 .adm-danger { color: var(--danger); border-color: var(--danger); margin-top: 8px; }
-.adm-danger:hover { background: var(--danger); color: #fff; }
+.adm-danger:hover { background: var(--danger-surface); color: var(--danger); }
 .donation-dev { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; }
 .donation-dev-row { display: flex; gap: 8px; align-items: baseline; font-size: 12px; margin: 4px 0; }
 .donation-dev-row span { color: var(--text-muted); min-width: 40px; }
@@ -1699,32 +1791,10 @@ body.ui-blocked { overflow: hidden; }
     z-index: 1200; max-width: min(92vw, 520px);
     background: var(--raised, var(--bg-dark)); color: var(--text);
     border: 1px solid var(--accent); border-radius: 14px;
-    padding: 12px 16px; font-size: 14px; line-height: 1.45; text-align: center;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, .45); cursor: pointer;
+    padding: 12px 16px; font-size: 14px; line-height: 1.45; text-align: center; cursor: pointer;
     animation: admin-update-in .25s ease-out;
 }
 @keyframes admin-update-in { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translate(-50%, 0); } }
-.settings-section label[for="settings-accent"] {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    cursor: pointer;
-}
-#settings-accent {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 38px;
-    height: 38px;
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: var(--surface);
-    cursor: pointer;
-}
-#settings-accent::-webkit-color-swatch-wrapper { padding: 3px; }
-#settings-accent::-webkit-color-swatch { border: none; border-radius: 9px; }
-#settings-accent::-moz-color-swatch { border: none; border-radius: 9px; }
-
 .badge-request {
     padding: 10px;
     border: 1px solid var(--border);
@@ -1766,8 +1836,8 @@ body.ui-blocked { overflow: hidden; }
     z-index: 0;
     display: block;
     pointer-events: none;
-    opacity: var(--fx-op, .72);
-    mix-blend-mode: screen;
+    
+    
 }
 
 /* Всё остальное живёт над канвой */
@@ -2229,7 +2299,15 @@ button:disabled {
 
 .file-card-actions a:hover { border-color: var(--accent); }
 
-.invite-button svg { width: 18px; height: 18px; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+/* Иконка в кнопке — по оптическому центру, без baseline-зазора. */
+.invite-button:has(> svg) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    aspect-ratio: 1;
+}
+.invite-button svg { display: block; width: 18px; height: 18px; flex: 0 0 auto; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 .patch-note {
     padding: 10px 0;
@@ -2269,7 +2347,6 @@ button:disabled {
     border-radius: var(--radius, 18px);
     background: var(--surface);
     color: var(--text);
-    box-shadow: 0 18px 50px rgba(0, 0, 0, .55);
 }
 
 #patch-dialog::backdrop {
@@ -2290,3 +2367,161 @@ button:disabled {
 .voice-dur { font-size: 12px; color: var(--muted); }
 .voice-status-text { font-size: 12px; color: var(--muted); }
 .voice-played { opacity: .65; }
+
+/* Belka 2.42: иконки в композере не должны раздуваться до ширины текстовых
+   кнопок и наезжать на соседние элементы (в том числе на «Позвонить»). */
+.composer { gap: 12px; }
+#btn-attach, #btn-voice {
+    min-width: 40px;
+    width: 40px;
+    flex: 0 0 40px;
+    padding: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.chat-tools { column-gap: 12px; }
+#room-invite { margin-left: 6px; }
+/* Сообщения одного автора в минуту — одна стопка без повтора ника/даты. */
+.message.grouped { margin-top: -6px; }
+.message .bubble .message-time { text-align: right; color: var(--text-muted); }
+.ui-modal-open .return-to-call { display: none; }
+.unread-badge { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+/* Локальное увеличение камеры: только для себя */
+.voice-tile.zoomed { position: fixed; inset: 3vh 3vw; width: 94vw; height: 94vh; aspect-ratio: auto; z-index: 120; background: #000; }
+.voice-tiles:has(.voice-tile.zoomed) .voice-tile:not(.zoomed) { display: none; }
+.voice-camera-expand.zoomed { cursor: zoom-out; }
+/* Перископ-реакции в звонке */
+.voice-reactions { position: absolute; z-index: 4; right: 12px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 8px; }
+.voice-reaction-button { width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); color: var(--reaction-color, var(--text)); font-size: 22px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.voice-reaction-button:hover { border-color: var(--accent); }
+.voice-reaction-fx { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 4; }
+@keyframes voice-reaction-fly { from { transform: translate(0, 0) scale(.7); opacity: 0; } 15% { opacity: 1; } to { transform: translate(var(--dx, 0), -60vh) scale(1.4) rotate(var(--spin, 0deg)); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { 
+
+}
+
+/* Фоновые темы: ровно три ряда по четыре, выбранная — ярко выделена. */
+.theme-swatches { display: grid; grid-template-columns: repeat(3, 34px); gap: 10px; margin-top: 10px; justify-content: start; }
+.theme-swatch { width: 34px; height: 34px; border: 2px solid transparent; border-radius: 10px; cursor: pointer;
+    background: var(--swatch); }
+.theme-swatch[data-theme="0"] { --swatch: #d6d6d6; }
+.theme-swatch[data-theme="1"] { --swatch: #6fae88; }
+.theme-swatch[data-theme="2"] { --swatch: #8fb9db; }
+.theme-swatch.selected {
+    border-color: #d6d6d6;
+}
+
+body.square-ui button, body.square-ui input, body.square-ui select, body.square-ui textarea, body.square-ui .ui-dialog, body.square-ui .card, body.square-ui .list-item, body.square-ui .message .bubble, body.square-ui .composer { border-radius: 0 !important; }
+/* Микробаббл аватарки и время внутри сообщения */
+.message-row { display: flex; align-items: center; gap: 10px; }
+.message.own .message-row { flex-direction: row-reverse; }
+.message-avatar { display: inline-flex; align-items: center; justify-content: center; align-self: center; flex: 0 0 auto; width: 32px; height: 32px; border-radius: 11px; background: var(--surface); border: 1px solid var(--border); font-size: 13px; }
+.message.grouped .message-avatar { visibility: hidden; }
+.msg-body { display: flex; flex-direction: column; max-width: 100%; }
+.msg-body > .profile-link { font-size: 11px; font-weight: 400; color: var(--text-muted); padding: 0; background: none; border: 0; line-height: 1.4; }
+.message .bubble .message-time { display: block; flex: 0 0 100%; width: 100%; margin: 8px 0 0 0; font-size: 10px; color: var(--text-muted); opacity: .75; text-align: right; white-space: nowrap; }
+body.square-ui .message-avatar { border-radius: 0 !important; }
+body.square-ui .message-row { gap: 12px; }
+/* Квадратная тема: все модалки и их внутренние элементы тоже квадратные. */
+body.square-ui :is(dialog, .ui-dialog, .call-dialog, .login-box, .voice-tile, .voice-card,
+    .theme-swatch, .unread-badge, .reaction-preview, .voice-reaction-button) { border-radius: 0 !important; }
+body.square-ui :is(dialog, .ui-dialog) .ui-input,
+body.square-ui :is(dialog, .ui-dialog) .ui-button,
+body.square-ui :is(dialog, .ui-dialog) button,
+body.square-ui :is(dialog, .ui-dialog) input,
+body.square-ui :is(dialog, .ui-dialog) select { border-radius: 0 !important; }
+body.square-ui .profile-badge { border-radius: 0 !important; }
+/* Иконки и крестики: оптическое центрирование */
+.icon-button, #server-roster-close, .voice-button { display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
+.icon-button { font-size: 22px; }
+.voice-button svg { width: 18px; height: 18px; flex: none; display: block; }
+.account-icon svg { display: block; width: 18px; height: 18px; }
+#voice-mute[aria-pressed="true"], #voice-deafen[aria-pressed="true"] { color: var(--danger); }
+/* Квадратная тема: круговая SVG-графика (мастерская/пожертвования) тоже квадратная. */
+/* Динамические hover под тему: никакого фиксированного коричневого */
+button:hover, .ui-button:hover, .list-item:hover, .invite-button:hover,
+.account-controls button:hover, .secondary:hover { background: color-mix(in srgb, var(--accent) 14%, var(--bg-hover)); border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); }
+.voice-reaction-button svg { width: 22px; height: 22px; display: block; fill: currentColor; stroke: currentColor; }
+/* Зазоры в модалках: кнопки и поля не сливаются с текстом */
+.ui-dialog .ui-body, dialog .ui-body { margin-bottom: 14px; }
+dialog button, .ui-dialog button { margin: 6px; }
+
+/* Гарантия оптического центра для SVG внутри любых кнопок: квадратные
+   и скруглённые geometrical box одинаковы, меняется только border-radius. */
+button:has(> svg), .ui-button:has(> svg), .icon-button:has(> svg),
+.voice-button:has(> svg), .voice-reaction-button:has(> svg), .invite-button:has(> svg) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+}
+button svg, .ui-button svg, .icon-button svg, .voice-button svg,
+.voice-reaction-button svg, .invite-button svg {
+    display: block;
+    margin: auto;
+    flex: 0 0 auto;
+}
+
+/* ── 2.49 redesign finishing ── */
+.discord-type, [data-font="discord-type"] { font-family: var(--font-discord); }
+#btn-sidebar { display: none; }             /* десктоп: сайдбар уже виден */
+
+/* Square geometry: everything the earlier overrides missed. */
+body.square-ui :is(
+    .brand-mark, .sidebar-header, .account-controls,
+    .list-item .avatar, .voice-avatar, .call-avatar, .voice-tile .profile-link,
+    .profile-popover, .profile-avatar, .donation-icon,
+    .reply-banner, .voice-tile-name, .voice-toolbar,
+    #screen-share-status, .history-reset, .toast,
+    .admin-update-banner, .badge-request, .public-server,
+    .console-row, .invite-card, .file-card, .file-card-actions a
+) { border-radius: 0 !important; }
+body.square-ui .message-flash { border-radius: 0 !important; }
+
+/* Calm typography — no synthetic bold on controls/rows. */
+button.primary, button.secondary, button.server-icon,
+.call-actions button, .invite-button, .voice-button,
+.reaction-chip, .current-user, .file-card-actions a { font-weight: 500; letter-spacing: .01em; }
+.section-title, .eyebrow, .profile-badge, .unread-badge, .https-upgrade { font-weight: 500; letter-spacing: .06em; }
+.sidebar-brand, .chat-header h1, .file-card-name { font-weight: 500; letter-spacing: -.01em; }
+
+/* Watch together — Belka UI card. */
+.watch-panel {
+    margin: 10px 14px; padding: 14px 16px;
+    border: 1px solid var(--border); border-radius: var(--radius);
+    background: var(--surface);
+}
+.watch-panel header { gap: 10px; margin-bottom: 10px; }
+.watch-panel header strong { font-size: 16px; letter-spacing: -.2px; }
+.watch-panel header .ui-button:last-child { margin-left: auto; }
+#watch-player { overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
+.watch-panel iframe, #belka-watch-frame { display: block; width: 100%; aspect-ratio: 16/9; height: auto; min-height: 0; border: 0; }
+#watch-host-controls { gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+#watch-seek .ui-input { width: 110px; }
+.watch-drift { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--danger); border-radius: 10px;
+    background: var(--danger-surface); color: var(--danger); }
+body.square-ui :is(.watch-panel, #watch-player, .watch-drift) { border-radius: 0 !important; }
+
+/* Собственные галочки: минимум нативного UI, тот же язык, что у кнопок. */
+input[type="checkbox"] {
+    appearance: none; -webkit-appearance: none;
+    width: 18px; height: 18px; margin: 0 8px 0 0; vertical-align: -4px;
+    border: 1px solid var(--border); border-radius: 5px;
+    background: var(--surface); position: relative; cursor: pointer;
+    transition: background .15s ease, border-color .15s ease;
+}
+input[type="checkbox"]:checked {
+    background: color-mix(in srgb, var(--accent) 78%, var(--surface));
+    border-color: var(--accent);
+}
+input[type="checkbox"]:checked::after {
+    content: ""; position: absolute; left: 5px; top: 1px;
+    width: 4px; height: 9px; border: solid var(--accent-ink);
+    border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+body.square-ui input[type="checkbox"] { border-radius: 0; }
+
+/* Кнопка «Все серверы Belka» — спокойный вес, без жирного текста. */
+.public-servers-button { font-family: var(--font-ui); font-size: 13px; font-weight: 500 !important; letter-spacing: .015em; }

@@ -10,6 +10,8 @@ const BelkaRtc = (() => {
     const peers = new Map(); // user_id -> RTCPeerConnection
     const candidates = new Map(); // user_id -> IceCandidateInit[] (до SDP)
     const remotes = new Map(); // user_id -> HTMLAudioElement
+    const caps = new Map(); // user_id -> {send, recv} из сигналинга
+    const watchdogs = new Map(); // user_id -> timer перепуска offer
 
     const mediaConstraints = { audio: true, video: false };
 
@@ -24,21 +26,57 @@ const BelkaRtc = (() => {
 
     function signal(target, data) {
         if (!send || !room || !target) return;
-        send({ type: 'voice_signal', conversation_id: room, target_user: target, signal: { rtc: data } });
+        const body = {
+            ...data,
+            // Клиент обязан сообщить, передаёт ли он звук через RTC. Android
+            // пока только принимает RTC, поэтому его флаг send=false и WS-релей
+            // у него не заглушается (иначе микrophone просто пропадает).
+            caps: { send: Boolean(localStream?.getAudioTracks().length), recv: true },
+        };
+        send({ type: 'voice_signal', conversation_id: room, target_user: target, signal: { rtc: body } });
     }
 
-    // Копия из websocket-релея заглушается, чтобы не было двойного звука;
-    // при падении WebRTC приложение вернёт её обратно.
+    // Копия из websocket-релея заглушается только когда_webRTC реально
+    // приносит звук. Одно состояние 'connected' этому не доказательство.
     function relay(id, muted) {
         document.dispatchEvent(new CustomEvent('belka-rtc-audio', {
             detail: { user_id: id, muted },
         }));
     }
 
+    function clearWatchdog(id) {
+        const timer = watchdogs.get(id);
+        if (timer) clearTimeout(timer);
+        watchdogs.delete(id);
+    }
+
+    // Сигнал мог быть выброшен сервером во время reconnecting пира. Без
+    // повторного offer соединение навсегда остаётся в have-local-offer.
+    function watchOffer(id, connection) {
+        clearWatchdog(id);
+        watchdogs.set(id, setTimeout(() => {
+            if (peers.get(id) !== connection || connection.connectionState === 'connected') return;
+            try {
+                connection.restartIce();
+                connection.createOffer({ iceRestart: true }).then((sdp) => {
+                    if (peers.get(id) !== connection) return;
+                    return connection.setLocalDescription(sdp).then(() => {
+                        signal(id, { sdp });
+                        watchOffer(id, connection);
+                    });
+                }).catch(() => {});
+            } catch (_) {}
+        }, 5000));
+    }
+
     function offer(id, connection) {
         if (!(myId > id) || connection.localDescription) return;
         connection.createOffer(mediaConstraints).then((sdp) => {
-            return connection.setLocalDescription(sdp).then(() => signal(id, { sdp }));
+            if (peers.get(id) !== connection) return;
+            return connection.setLocalDescription(sdp).then(() => {
+                signal(id, { sdp });
+                watchOffer(id, connection);
+            });
         }).catch((error) => console.error('BelkaRtc offer:', error));
     }
 
@@ -51,6 +89,7 @@ const BelkaRtc = (() => {
                 if (event.candidate) signal(id, { ice: event.candidate.toJSON() });
             };
             connection.ontrack = (event) => {
+                if (event.track?.kind !== 'audio') return;
                 let audio = remotes.get(id);
                 if (!audio) {
                     audio = new Audio();
@@ -62,14 +101,21 @@ const BelkaRtc = (() => {
                 }
                 if (audio.srcObject !== event.streams[0]) audio.srcObject = event.streams[0];
                 audio.play().catch(() => {});
-                relay(id, true);
+                const canSend = caps.get(id)?.send === true;
+                relay(id, canSend && !event.track.muted);
             };
             connection.onconnectionstatechange = () => {
                 const state = connection.connectionState;
-                if (state === 'connected') relay(id, true);
+                if (state === 'connected') {
+                    clearWatchdog(id);
+                    // Не глушим релей здесь: WebRTC может быть «connected»
+                    // без единого RTP-пакета (пир не шлёт звук /协定 потерян).
+                    return;
+                }
                 if (state === 'failed' || state === 'closed' || state === 'disconnected') {
                     relay(id, false);
                     if (state !== 'disconnected') {
+                        clearWatchdog(id);
                         connection.close();
                         peers.delete(id);
                         remotes.get(id)?.remove();
@@ -91,10 +137,12 @@ const BelkaRtc = (() => {
         const from = data.from_user;
         const body = data.signal?.rtc;
         if (!from || !body) return;
+        if (body.caps) caps.set(from, body.caps);
         const connection = ensurePeer(from, false);
         try {
             if (body.sdp) {
                 await connection.setRemoteDescription(body.sdp);
+                clearWatchdog(from);
                 const pending = candidates.get(from) || [];
                 for (const candidate of pending) {
                     try { await connection.addIceCandidate(candidate); } catch (_) {}
@@ -137,9 +185,11 @@ const BelkaRtc = (() => {
         onSignal,
         remove(id) {
             const connection = peers.get(Number(id));
+            clearWatchdog(Number(id));
             if (connection) connection.close();
             peers.delete(Number(id));
             candidates.delete(Number(id));
+            caps.delete(Number(id));
             const audio = remotes.get(Number(id));
             if (audio) { audio.pause(); audio.srcObject = null; audio.remove(); }
             remotes.delete(Number(id));

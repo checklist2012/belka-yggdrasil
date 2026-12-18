@@ -92,7 +92,14 @@ const BelkaMedia = (() => {
     }
 
     function connect() {
-        if (!ticket || !wsConnected) return;
+        if (!ticket) return;
+        if (!wsConnected) {
+            // Раньше connect просто возвращался и медиа не поднималось,
+            // пока сокет не закроется сам — отсюда «долго переподключается».
+            clearTimeout(reconnect);
+            reconnect = setTimeout(connect, 400);
+            return;
+        }
         const connection = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/voice-media/${room}`);
         socket = connection;
         connection.binaryType = 'arraybuffer';

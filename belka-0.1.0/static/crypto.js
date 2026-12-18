@@ -6,7 +6,14 @@ const BelkaCrypto = (() => {
     const curve = { name: 'ECDH', namedCurve: 'P-256' };
     const aes = { name: 'AES-GCM', length: 256 };
     const random = (length) => crypto.getRandomValues(new Uint8Array(length));
-    const encode = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer)));
+    const encode = (buffer) => {
+        const bytes = new Uint8Array(buffer);
+        let binary = '';
+        for (let i = 0; i < bytes.length; i += 8192) {
+            binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+        }
+        return btoa(binary);
+    };
     const decode = (base64) => Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
     const context = (...values) => encoder.encode(JSON.stringify(['Belka v1', ...values]));
 

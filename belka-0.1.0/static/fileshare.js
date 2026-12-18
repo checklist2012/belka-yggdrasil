@@ -66,7 +66,7 @@ window.BelkaFiles = (() => {
     }
 
     async function uploadGofile(file, onProgress) {
-        const servers = await (await fetch('https://api.gofile.io/servers')).json();
+        const servers = await (await fetch('https://api.gofile.io/servers', { signal: AbortSignal.timeout(4000) })).json();
         const server = servers?.data?.servers?.[0]?.name;
         if (!server) throw new Error('GoFile не дал сервер загрузки');
         const text = await xhrUpload(`https://${server}.gofile.io/contents/uploadfile`, formWith(file, [], 'file'), onProgress);
@@ -169,7 +169,7 @@ window.BelkaFiles = (() => {
             }
         }
         if (!name) {
-            name = decodeURIComponent(parsed.pathname.split('/').filter(Boolean).pop() || 'Файл');
+            try { name = decodeURIComponent(parsed.pathname.split('/').filter(Boolean).pop() || 'Файл'); } catch (_) { name = parsed.pathname.split('/').filter(Boolean).pop() || 'Файл'; }
         }
         return { url, name, sizeText, previewable: previewable(url) };
     }

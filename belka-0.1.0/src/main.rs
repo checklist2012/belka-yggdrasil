@@ -107,10 +107,14 @@ async fn main() {
         // Частые мелкие записи (сообщения и presence) не должны ждать друг
         // друга: busy_timeout снимает случайные "database is locked" при
         // параллельных запросах, а кэш держит горячие страницы в памяти.
+        // WAL: писатель не ждёт читателей — без него частые BEGIN IMMEDIATE
+        // блокируют весь пул, и сервер выглядит как «зависший».
+        .pragma("journal_mode", "WAL")
+        .pragma("synchronous", "NORMAL")
         .pragma("busy_timeout", "5000")
-        .pragma("cache_size", "-4000");
+        .pragma("cache_size", "-2000");
     let pool = SqlitePoolOptions::new()
-        .max_connections(4)
+        .max_connections(8)
         .connect_with(options)
         .await
         .unwrap();
@@ -157,6 +161,7 @@ async fn main() {
             .unwrap();
     }
     sweep_expired_voice(&pool, &data_dir).await;
+    sweep_orphan_voice_files(&pool, &data_dir).await;
     // Шаблон списка инстансов рядом с сервером: пользователь сам дописывает сюда
     // адреса своих инстансов (этот файл сервер мёржит в /instances.json).
     let instances_template = data_dir.join("instances.json");
@@ -213,6 +218,16 @@ async fn main() {
     .await
     .unwrap();
 
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS registration_ips (
+            ip TEXT PRIMARY KEY, count INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+        )",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
     sqlx::query("CREATE TABLE IF NOT EXISTS revoked_sessions (digest BLOB PRIMARY KEY, expires_at INTEGER NOT NULL)")
         .execute(&pool)
         .await
@@ -252,6 +267,13 @@ async fn main() {
             "badge_request_at",
             "ALTER TABLE users ADD COLUMN badge_request_at INTEGER NOT NULL DEFAULT 0",
         ),
+        (
+            "presence_status",
+            "ALTER TABLE users ADD COLUMN presence_status TEXT NOT NULL DEFAULT 'online'",
+        ),
+        ("display_name", "ALTER TABLE users ADD COLUMN display_name TEXT NOT NULL DEFAULT ''"),
+        ("display_name_changed_at", "ALTER TABLE users ADD COLUMN display_name_changed_at INTEGER NOT NULL DEFAULT 0"),
+        ("created_ip", "ALTER TABLE users ADD COLUMN created_ip TEXT NOT NULL DEFAULT ''"),
     ] {
         if !user_columns.iter().any(|name| name == column) {
             sqlx::query(alter).execute(&pool).await.unwrap();
@@ -400,6 +422,23 @@ async fn main() {
     .execute(&pool)
     .await
     .unwrap();
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS conversation_invites (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            conversation_id INTEGER NOT NULL,
+            inviter_id INTEGER NOT NULL,
+            invitee_id INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at INTEGER NOT NULL
+        )",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("CREATE INDEX IF NOT EXISTS conversation_invites_target ON conversation_invites (invitee_id, status, id)")
+        .execute(&pool)
+        .await
+        .unwrap();
 
     // В старых выпусках публичное вступление пропускало каналы. Состав
     // сервера — источник прав; E2E использует восстановленный состав канала.
@@ -444,6 +483,26 @@ async fn main() {
     .execute(&pool)
     .await
     .unwrap();
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS message_reactions (
+            message_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            emoji TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            PRIMARY KEY (message_id, user_id, emoji)
+        )",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("DELETE FROM message_reactions WHERE message_id NOT IN (SELECT id FROM messages)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("CREATE INDEX IF NOT EXISTS message_reactions_message ON message_reactions (message_id)")
+        .execute(&pool)
+        .await
+        .unwrap();
 
     // Заявки в друзья. status: 'pending' / 'accepted' / 'declined'.
     sqlx::query(
@@ -453,6 +512,18 @@ async fn main() {
             to_user    INTEGER NOT NULL,
             status     TEXT NOT NULL,
             created_at INTEGER NOT NULL
+        )",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS user_blocks (
+            blocker_id INTEGER NOT NULL,
+            blocked_id INTEGER NOT NULL,
+            created_at INTEGER NOT NULL,
+            PRIMARY KEY (blocker_id, blocked_id)
         )",
     )
     .execute(&pool)
@@ -501,6 +572,18 @@ async fn main() {
     // Индексы под горячие запросы: списки бесед/серверов и составы ходят по
     // user_id, а PK у таблиц-связок стоит на паре с conversation/server —
     // без этих индексов SQLite каждый раз сканировал таблицу целиком.
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS conversation_unreads (
+            user_id INTEGER NOT NULL,
+            conversation_id INTEGER NOT NULL,
+            count INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (user_id, conversation_id)
+        )",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
     for index in [
         "CREATE INDEX IF NOT EXISTS conversation_members_user ON conversation_members (user_id, conversation_id)",
         "CREATE INDEX IF NOT EXISTS server_members_user ON server_members (user_id, server_id)",
@@ -607,6 +690,56 @@ async fn main() {
     // Патчноуты 2.15–2.19: кратко о релизах Android/сайта, добавляются один раз.
     for (version, title, body) in [
         (
+            "2.51",
+            "Логотип и спокойные реакции",
+            "Логотип заменён на минималистичный знак из одобренного наброска: одни глаза, нос и рот, отцентрированные и работающие через currentColor на всех темах. Реакции в звонке упрощены: кнопки остались, но перископная анимация разлетающихся сердечек убрана. Восстановлены семантические акценты звонка (красная трубка сброса).",
+        ),
+        (
+            "2.50",
+            "Новая белка и страница HTTPS",
+            "Логотип перерисован в мягком apple-стиле: круглая мордочка, большие глаза с бликами, маленький рот — тот же SVG на сайте, в уведомлениях и иконке Android. Страница HTTP→HTTPS на 8081 приведена к палитре и типографике Belka. Галочки в настройках и админке больше не нативные.",
+        ),
+        (
+            "2.49",
+            "Монохром и чистая геометрия",
+            "Палитры и акценты стали ближе к белому монохрому с лёгким оттенком при сохранении тёмного вайба; исправлен акцент на сайте при смене темы. Кнопки Android перестали быть сероватыми, аватарка сообщения увеличена, шрифт приведён к системному Helvetica-подобному, жирный текст в кнопках убран. Все SVG-иконки переведены в единый симметричный стиль без изменения логотипа; в квадратной теме исправлены аватарки и панель пользователя. Watch together приведён к Belka UI. Удалены мёртвый код и распутаны самые спагетти-места.",
+        ),
+        (
+            "2.48",
+            "Единая тема и зазоры",
+            "Вместо двух независимых выборов — одна тема: в каждой из 12 палитр фон и мягкий акцент уже подобраны друг к другу, отдельный круг цветов удалён. Кнопки стали менее кричащими. Увеличены зазоры между аватаркой и сообщением и внутри бабла вокруг реакций. SVG-иконки отцентрированы в кнопках и плитках и в скруглённой, и в квадратной геометрии.",
+        ),
+        (
+            "2.47",
+            "Вход, темы и стабильность",
+            "Исправлена «ошибка базы данных» при входе: поле display_name теперь имеет псевдоним в SQL, вход и WS/сигналинг звонков работают. 12 фоновых тем в три ряда с ярко выделенной выбранной; аватарка-эмодзи по центру бабла. Списки чатов и друзей открываются мгновенно из кэша и обновляются параллельно; убраны лишние запросы на пустой поиск и при presence. В звонках снова подсвечивается речь. Стабильность роутера: TLS-фронт не абортируется при panic, TCP keepalive 30 c режет мёртвые пиры, реперы висячих звонков и TTL-чистка лимитов, WAL-checkpoint и уборка старых IP раз в сутки; лимит файловых дескрипторов поднят до 4096.",
+        ),
+        (
+            "2.46",
+            "Цвета, аватарки и APK",
+            "Все поверхности и модалки подчиняются квадратной/скруглённой темы; цвета бэкграунда и кнопок динамические, добавлены CS-янтарный акцент и steam-зелёная тема. Аватарки-эмодзи — отдельные микробаблы рядом с сообщением, время внутри бабла. Чат внутри звонка удалён. APK из релиза belka-android теперь обязателен для .run; устранён спам «новая версия APK» при наличии актуального файла.",
+        ),
+        (
+            "2.45",
+            "Звук, списки и группа",
+            "Bluetooth hot-plug и принятие звонка теперь сразу переводят звук на гарнитуру (Android и сайт). Устранено «ц-ц-ц» в голосе Android: keepalive шлёт цифровую тишину.\nВосстановлены подписи и аватарки в списках чатов и друзей, счётчик непрочитанных корректно обнуляется. Добавление в группу — список друзей с аватарками; вебка увеличивается только локально.\n«Беседа» переименована в «группу», смена ника доступна раз в час, настройки сайта приведены к Belka UI.",
+        ),
+        (
+            "2.44",
+            "Звонки, никнеймы и обновления",
+            "Сообщения одного автора столбятся без привязки к минуте: ника сверху нет, время и дата — внизу бабла. Добавление друга в личный звонок превращает его в групповой и звонит приглашённому. Исправлено микрофон: WebRTC больше не глушит рабочий WS-релей без реального звука; повтор offer/ICE при потере сигнала; grace-окно 12 секунд; STUN по умолчанию.\nСмена ника отделена от логина — E2E и друзья не ломаются. Голосовое после прослушивания исчезает у всех. Кнопка обновления сама выбирает совместимый с сервером APK с роутера или GitHub. Убраны мёртвый гостевой код и неиспользуемые строки; README описаны как текущее состояние, а не патчноуты.",
+        ),
+        (
+            "2.43",
+            "Удаление и обновления",
+            "Публичный номер аккаунта теперь без дыр: после удаления пользователя номера следующих «съезжают», хотя внутренний id остаётся прежним (иначе ломаются E2E-ключи и сессии).\nПолное удаление: сервер чистит реакции, приглашения, блокировки, голосовые файлы и живые токены; кнопка «Проверить обновления» в Android снова скачивает APK с сервера; устранена ошибка, когда диалог обновления больше не открывался.\nДобавлено самоудаление аккаунта с паролем/TOTP в Android и на сайте, отзыв голосовых сообщений и удаление патчноутов.",
+        ),
+        (
+            "2.42",
+            "Стопки, реакции и тестеры",
+            "Android: сообщения одного автора в одну минуту собираются в стопку — ник, время и дата больше не повторяются в каждом сообщении. Клик по цитате ответа переносит к исходному сообщению. В меню реакций добавлены 👎, 👏 и 🤔; можно поставить до 10 разных реакций, свои выделены. Исправлена смена языка при частых переключениях и зазор между кнопками «+» и «позвонить». Файлообмен на Yggdrasil идёт напрямую от IP телефона, минуя встроенный yggstack.\nСайт: список участников группы больше не пропадает при повторном открытии чата; цитаты ответов кликабельны; реакции поддерживают несколько эмодзи и эмодзи 👎.\nДобавлен значок «Тестер» и кнопка выдачи в админском меню Android и сайта. HTTP-страница на 8081 оформлена в акцентах и с логотипом Belka. Обновлена документация и исправлен установщик.",
+        ),
+        (
             "2.15",
             "Обновления в приложении",
             "Появилась проверка обновлений: Настройки → Обновления.\nПриложение само скачивает и ставит новую версию.\nНа сайте — кнопка «Мастерская» со ссылкой на Android-клиент.",
@@ -625,6 +758,21 @@ async fn main() {
             "2.18",
             "Интерфейс звонка и сигналинг",
             "Исправлен hover интерфейса звонка при демонстрации экрана.\nСигналинг стал легче: меньше трафика и нагрузки.\nУскорена передача кадров видео.",
+        ),
+        (
+            "2.41",
+            "Приглашения, история и интерфейс",
+            "В Android входящие заявки в друзья и приглашения в групповые беседы отображаются отдельными виджетами в соответствующих разделах. Участники групп видны в списке чатов; ответы «принять/отклонить» убирают приглашение из виджета. Удалён дублирующий пункт удаления сервера и показ технического ранга роли. История чата загружается автоматически при прокрутке вверх; сообщения одного автора собираются в стопку, время и датапоказываются внизу. Информер HTTP объясняет, зачем для WebRTC и защищённого WebSocket (WSS) нужен HTTPS.",
+        ),
+        (
+            "2.40.1",
+            "Исправления APK и реакций",
+            "Установщик всегда кладёт Android APK в каталог обновлений сервера, копирует его на смонтированную флешку и синхронизирует APK при позднем подключении USB. Меню реакций теперь оформлено в стиле Belka, кнопки не выходят за пределы окна; «Копировать» и «Ответить» доступны в контекстном меню.",
+        ),
+        (
+            "2.40",
+            "Приглашения, реакции и статусы",
+            "Добавлены приглашения в групповые беседы с подтверждением, участники групп, реакции и статусы присутствия. В Android исправлен выбор Bluetooth-аудио во время звонка, добавлены быстрые действия для приглашений и звонков.",
         ),
         (
             "2.39",
@@ -763,7 +911,7 @@ async fn main() {
 
     // Канал рассылки сообщений. Число 100 — размер буфера:
     // сколько сообщений удерживать, если клиент отстал.
-    let (tx, _rx) = broadcast::channel::<String>(512);
+    let (tx, _rx) = broadcast::channel::<String>(4096);
 
     let limits = load_limits(&pool).await;
     let state = AppState {
@@ -782,13 +930,40 @@ async fn main() {
         watch: watch::Sessions::default(),
     };
     history::start(&state).await.expect("weekly message history");
+    // Домашний роутер живёт неделями: без реapers звонки/IP-записи/WAL
+    // бесконечно растут, а через несколько часов сервер перестаёт отвечать.
+    tokio::spawn({
+        let state = state.clone();
+        async move {
+            let mut tick = tokio::time::interval(Duration::from_secs(20));
+            loop {
+                tick.tick().await;
+                calls::reap_stale(&state, Duration::from_secs(60)).await;
+            }
+        }
+    });
+    tokio::spawn({
+        let pool = state.pool.clone();
+        async move {
+            let mut tick = tokio::time::interval(Duration::from_secs(86400));
+            loop {
+                tick.tick().await;
+                let _ = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)").execute(&pool).await;
+                let _ = sqlx::query("DELETE FROM registration_ips WHERE updated_at < ? AND count <= 1")
+                    .bind(now_ts() - 30 * 86400).execute(&pool).await;
+                let _ = sqlx::query("DELETE FROM revoked_sessions WHERE expires_at <= ?")
+                    .bind(now_ts()).execute(&pool).await;
+            }
+        }
+    });
 
     // Собираем маршруты.
     let app = Router::new()
         .route("/register", post(register))
         .route("/login", post(login))
         .route("/join", post(join))
-        .route("/me", get(me))
+        .route("/me", get(me).delete(delete_me))
+        .route("/me/presence", post(set_presence_status))
         .route("/me/totp", post(configure_totp))
         .route("/logout", post(logout))
         .route("/users", get(list_users))
@@ -830,8 +1005,13 @@ async fn main() {
         .route("/conversations/{id}", delete(delete_conversation))
         .route("/rooms", post(create_room))
         .route("/rooms/{id}/members", post(add_room_member))
+        .route("/room-invites", get(list_room_invites))
+        .route("/room-invites/{id}/accept", post(accept_room_invite))
+        .route("/room-invites/{id}/decline", post(decline_room_invite))
         .route("/dm", post(start_dm))
         .route("/conversations", get(list_conversations))
+        .route("/conversations/{id}/members", get(list_conversation_members))
+        .route("/conversations/{id}/read", post(mark_conversation_read))
         .route(
             "/conversations/{id}/messages",
             get(list_messages).post(send_message),
@@ -839,6 +1019,10 @@ async fn main() {
         .route(
             "/conversations/{id}/messages/{message_id}",
             delete(delete_chat_message),
+        )
+        .route(
+            "/conversations/{id}/messages/{message_id}/reactions",
+            get(list_message_reactions).post(toggle_message_reaction),
         )
         .route("/friends", get(list_friends))
         .route(
@@ -851,7 +1035,9 @@ async fn main() {
             post(decline_friend_request),
         )
         .route("/friends/{id}", delete(remove_friend))
+        .route("/users/{id}/block", post(block_user).delete(unblock_user))
         .route("/profile", post(update_profile))
+        .route("/me/nickname", post(change_nickname))
         .route("/users/{id}/profile", get(user_profile))
         .route("/badge/request", post(request_badge))
         .route("/badge/requests", get(list_badge_requests))
@@ -865,13 +1051,14 @@ async fn main() {
         .route("/message-mute", get(message_mute))
         .route("/voice-media/{id}", get(voice_media::upgrade))
         .route("/patch-notes", get(list_patch_notes).post(create_patch_note))
-        .route("/patch-notes/{id}", post(update_patch_note))
+        .route("/patch-notes/{id}", post(update_patch_note).delete(delete_patch_note))
         .route("/rtc-config", get(rtc_config));
     let app = app
         .route("/admin/settings", get(admin_settings_get).post(admin_settings_set))
         .route("/admin/cleanup-now", post(admin_cleanup_now))
         .route("/admin/update-check", get(admin_update_check))
         .route("/admin/users/{id}/badge", post(remove_user_badge))
+        .route("/admin/users/{id}/badge/grant", post(grant_user_badge))
         .route("/admin/users/{id}", delete(delete_user_account))
         .route("/admin/users/{id}/grant-admin", post(grant_admin));
     // Совместный просмотр — только Clearnet-сборка (Ygg/OpenWrt без фичи watch).
@@ -958,13 +1145,13 @@ struct RegisterRequest {
     private_key_wrapped: String,
     key_salt: String,
     key_iv: String,
-    bootstrap_code: Option<String>,
 }
 
 #[derive(Serialize)]
 struct AuthResponse {
     id: i64,
     username: String,
+    display_name: String,
     token: String,
     avatar_emoji: String,
     crypto_public_key: String,
@@ -977,7 +1164,10 @@ struct AuthResponse {
 #[derive(Serialize)]
 struct UserResponse {
     id: i64,
+    /// Публичный номер без дыр; id остаётся внутренним адресом аккаунта.
+    account_no: i64,
     username: String,
+    display_name: String,
     avatar_emoji: String,
     crypto_public_key: String,
     bio: String,
@@ -986,6 +1176,7 @@ struct UserResponse {
     dm_policy: String,
     is_admin: bool,
     totp_enabled: bool,
+    presence_status: String,
 }
 
 /// Примитивная защита от script-spam по авторизации и реконнектов:
@@ -994,22 +1185,39 @@ struct UserResponse {
 /// X-Forwarded-For только от loopback-прокси, напрямую — реальный IP пира.
 /// Это не замена нормальной защиты, а дешёвый фильтр первого уровня:
 /// окно скользящее, чистка при каждом обращении (память не течёт).
-static RATE_HITS: std::sync::OnceLock<Mutex<std::collections::HashMap<String, std::collections::VecDeque<tokio::time::Instant>>>> =
-    std::sync::OnceLock::new();
+static RATE_HITS: std::sync::OnceLock<
+    Mutex<std::collections::HashMap<String, (std::collections::VecDeque<tokio::time::Instant>, tokio::time::Instant)>>,
+> = std::sync::OnceLock::new();
 
 async fn rate_says_ok(bucket: &str, ip: std::net::IpAddr, limit: usize, window: Duration) -> bool {
     let hits = RATE_HITS.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
     let key = format!("{bucket}:{ip}");
+    let now = tokio::time::Instant::now();
     let mut map = hits.lock().await;
-    let queue = map.entry(key).or_default();
-    let cutoff = tokio::time::Instant::now() - window;
-    while queue.front().is_some_and(|at| *at < cutoff) {
-        queue.pop_front();
+    // Ключи от подменённого X-Forwarded-For больше не живут вечно: чистим
+    // давние и ограничиваем размер, иначе флуд съедает всю память.
+    // Старые ключи истекли даже если обращений меньше 10 000: иначе
+    // подменённый X-Forwarded-For живёт в карте до перезагрузки роутера.
+    {
+        use std::sync::atomic::Ordering;
+        static CLEAN_LAST: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+        let secs = now_ts();
+        let last = CLEAN_LAST.load(Ordering::Relaxed);
+        if secs - last >= 60
+            && CLEAN_LAST.compare_exchange(last, secs, Ordering::Relaxed, Ordering::Relaxed).is_ok()
+        {
+            map.retain(|_, (_, last)| now.duration_since(*last) < Duration::from_secs(600));
+        }
     }
-    if queue.len() >= limit {
-        return false;
-    }
-    queue.push_back(tokio::time::Instant::now());
+    if map.len() > 10_000 { return false; }
+    let cutoff = now - window;
+    let entry = map.entry(key).or_insert_with(|| (std::collections::VecDeque::new(), now));
+    let queue = &mut entry.0;
+    while queue.front().is_some_and(|at| *at < cutoff) { queue.pop_front(); }
+    if queue.len() >= limit { return false; }
+    queue.push_back(now);
+    // Обновляем last только для принятого запроса: отклонённые не продлевают ключ.
+    entry.1 = now;
     true
 }
 
@@ -1038,6 +1246,18 @@ async fn register(
     Json(req): Json<RegisterRequest>,
 ) -> Result<(StatusCode, HeaderMap, Json<AuthResponse>), (StatusCode, String)> {
     rate_guard("auth", &headers, peer, 8).await?;
+    // Реальный Ygg/IP-адрес приходит от tlswrap в доверенном X-Forwarded-For.
+    let client_ip = if peer.ip().is_loopback() {
+        headers
+            .get("x-forwarded-for")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split(',').next())
+            .and_then(|value| value.trim().parse::<std::net::IpAddr>().ok())
+            .unwrap_or_else(|| peer.ip())
+    } else {
+        peer.ip()
+    };
+    let ip_key = client_ip.to_string();
     let username = req.username.trim();
     if !valid_nickname(username) {
         return Err((
@@ -1061,7 +1281,10 @@ async fn register(
             .map(|hash| hash.to_string())
     })
     .await
-    .expect("password worker")
+    .map_err(|error| {
+        eprintln!("Belka: password worker failed: {error}");
+        (StatusCode::INTERNAL_SERVER_ERROR, "Внутренняя ошибка сервера".to_string())
+    })?
     .map_err(|_| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -1081,24 +1304,21 @@ async fn register(
         .await
         .map_err(db_err)?;
     let bootstrap_admin = user_count == 0;
-    if bootstrap_admin {
-        use hmac::{Hmac, Mac};
-        let code = std::env::var("BELKA_BOOTSTRAP_CODE").unwrap_or_default();
-        let mac = Hmac::<Sha256>::new_from_slice(JWT_SECRET.get().expect("JWT secret")).expect("HMAC key");
-        let mut expected = mac.clone();
-        expected.update(code.as_bytes());
-        let mut submitted = mac;
-        submitted.update(req.bootstrap_code.as_deref().unwrap_or_default().as_bytes());
-        if !code.is_empty() && submitted.verify_slice(&expected.finalize().into_bytes()).is_err() {
-            return Err(forbidden("Для первого аккаунта нужен код администратора"));
+    // Не более двух аккаунтов с одного адреса (первый админ не считается).
+    if !bootstrap_admin {
+        let registered: Option<i64> = sqlx::query_scalar("SELECT count FROM registration_ips WHERE ip = ?")
+            .bind(&ip_key).fetch_optional(&mut *tx).await.map_err(db_err)?;
+        if registered.unwrap_or(0) >= 2 {
+            return Err((StatusCode::TOO_MANY_REQUESTS,
+                "У вас уже есть два аккаунта — удалите или попросите администратора удалить один из них".to_string()));
         }
     }
     let avatar = unique_avatar(&mut tx).await?;
     let result = sqlx::query(
         "INSERT INTO users (
             username, password_hash, crypto_public_key, private_key_wrapped,
-            key_salt, key_iv, avatar_emoji, created_at, is_admin
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            key_salt, key_iv, avatar_emoji, created_at, is_admin, created_ip
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(username)
     .bind(&hash)
@@ -1109,11 +1329,21 @@ async fn register(
     .bind(&avatar)
     .bind(now_ts())
     .bind(if bootstrap_admin { 1 } else { 0 })
+    .bind(&ip_key)
     .execute(&mut *tx)
     .await;
 
     match result {
         Ok(res) => {
+            if !bootstrap_admin {
+                let now = now_ts();
+                sqlx::query(
+                    "INSERT INTO registration_ips (ip, count, created_at, updated_at) VALUES (?, 1, ?, ?)
+                     ON CONFLICT(ip) DO UPDATE SET count = count + 1, updated_at = excluded.updated_at",
+                )
+                .bind(&ip_key).bind(now).bind(now)
+                .execute(&mut *tx).await.map_err(db_err)?;
+            }
             tx.commit().await.map_err(db_err)?;
             let id = res.last_insert_rowid();
             let token = make_token(id, username, 0);
@@ -1123,6 +1353,7 @@ async fn register(
                 Json(AuthResponse {
                     id,
                     username: username.to_owned(),
+                    display_name: username.to_owned(),
                     token,
                     avatar_emoji: avatar,
                     crypto_public_key: req.crypto_public_key,
@@ -1213,6 +1444,7 @@ struct LoginRequest {
 struct LoginAccount {
     id: i64,
     username: String,
+    display_name: String,
     password_hash: String,
     avatar_emoji: String,
     crypto_public_key: String,
@@ -1235,7 +1467,7 @@ async fn login(
         return Err((StatusCode::UNAUTHORIZED, "Неверное имя или пароль".into()));
     }
     let row: Option<LoginAccount> = sqlx::query_as(
-        "SELECT id, username, password_hash, avatar_emoji, crypto_public_key,
+        "SELECT id, username, COALESCE(NULLIF(display_name, ''), username) AS display_name, password_hash, avatar_emoji, crypto_public_key,
                 private_key_wrapped, key_salt, key_iv, totp_secret, totp_enabled, auth_version
          FROM users WHERE username = ?",
     )
@@ -1269,7 +1501,8 @@ async fn login(
     let token = make_token(account.id, &account.username, account.auth_version);
     Ok((session_cookie(&token), Json(AuthResponse {
         id: account.id,
-        username: account.username,
+        username: account.username.clone(),
+        display_name: account.display_name,
         token,
         avatar_emoji: account.avatar_emoji,
         crypto_public_key: account.crypto_public_key,
@@ -1307,7 +1540,10 @@ async fn verify_password(secret: String, hash: String) -> Result<(), (StatusCode
         })
     })
     .await
-    .expect("password worker");
+    .unwrap_or_else(|error| {
+        eprintln!("Belka: password worker failed: {error}");
+        false
+    });
     valid.then_some(()).ok_or_else(invalid_credentials)
 }
 
@@ -1462,6 +1698,7 @@ async fn me(
     let (id, _) = current_user(&headers, &state.pool).await?;
     let (
         username,
+        display_name,
         avatar_emoji,
         crypto_public_key,
         bio,
@@ -1470,18 +1707,22 @@ async fn me(
         dm_policy,
         is_admin,
         totp_enabled,
-    ): (String, String, String, String, Option<String>, String, String, i64, i64) = sqlx::query_as(
-        "SELECT username, avatar_emoji, crypto_public_key, bio, badge, badge_url,
-                dm_policy, is_admin, totp_enabled
+        presence_status,
+    ): (String, String, String, String, String, Option<String>, String, String, i64, i64, String) = sqlx::query_as(
+        "SELECT username, COALESCE(NULLIF(display_name, ''), username), avatar_emoji, crypto_public_key, bio, badge, badge_url,
+                dm_policy, is_admin, totp_enabled, presence_status
          FROM users WHERE id = ?",
     )
     .bind(id)
     .fetch_one(&state.pool)
     .await
     .map_err(db_err)?;
+    let account_no = account_number(&state.pool, id).await.map_err(db_err)?;
     Ok(Json(UserResponse {
         id,
+        account_no,
         username,
+        display_name,
         avatar_emoji,
         crypto_public_key,
         bio,
@@ -1490,7 +1731,35 @@ async fn me(
         dm_policy,
         is_admin: is_admin != 0,
         totp_enabled: totp_enabled != 0,
+        presence_status,
     }))
+}
+
+#[derive(Deserialize)]
+struct PresenceStatusInput { status: String }
+
+async fn set_presence_status(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<PresenceStatusInput>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let (user_id, _) = current_user(&headers, &state.pool).await?;
+    if !matches!(input.status.as_str(), "online" | "dnd" | "invisible") {
+        return Err(bad_request("Неизвестный статус присутствия"));
+    }
+    let updated = sqlx::query(
+        "UPDATE users SET presence_status = ? WHERE id = ? AND presence_status != ?",
+    )
+        .bind(&input.status)
+        .bind(user_id)
+        .bind(&input.status)
+        .execute(&state.pool)
+        .await
+        .map_err(db_err)?;
+    if updated.rows_affected() > 0 {
+        publish_presence(&state, user_id).await;
+    }
+    Ok(Json(serde_json::json!({ "status": input.status })))
 }
 
 // ------------------------------------------------------------
@@ -1504,124 +1773,18 @@ async fn logout(
     let Some(token) = session_token(&headers) else {
         return Ok((StatusCode::OK, cleared_cookie()));
     };
-    let (user_id, _, _) = match user_from_token(&token, &state.pool).await {
-        Ok(user) => user,
-        Err((StatusCode::UNAUTHORIZED, _)) => return Ok((StatusCode::OK, cleared_cookie())),
-        Err(error) => return Err(error),
-    };
-
-    // Определяем, гость ли это (гость = нет пароля, password_hash = NULL).
-    let row: Option<(Option<String>,)> =
-        sqlx::query_as("SELECT password_hash FROM users WHERE id = ?")
-            .bind(user_id)
-            .fetch_optional(&state.pool)
-            .await
-            .map_err(db_err)?;
-
-    let is_guest = matches!(row, Some((None,)));
-
-    if is_guest {
-        delete_guest(&state.pool, user_id).await?;
-    } else {
-        let claims = decode_token(&token)?;
+    if let Ok(claims) = decode_token(&token) {
         let digest = Sha256::digest(token.as_bytes());
-        let mut tx = state.pool.begin().await.map_err(db_err)?;
-        sqlx::query("DELETE FROM revoked_sessions WHERE expires_at < ?")
-            .bind(now_ts())
-            .execute(&mut *tx)
-            .await
-            .map_err(db_err)?;
-        sqlx::query("INSERT OR IGNORE INTO revoked_sessions (digest, expires_at) VALUES (?, ?)")
-            .bind(digest.as_slice())
-            .bind(claims.exp as i64 + SESSION_EXPIRY_LEEWAY)
-            .execute(&mut *tx)
-            .await
-            .map_err(db_err)?;
-        tx.commit().await.map_err(db_err)?;
-        broadcast(&state.tx, vec![user_id], serde_json::json!({ "type": "session_revoked" }));
+        let _ = sqlx::query("INSERT OR REPLACE INTO revoked_sessions (digest, expires_at) VALUES (?, ?)")
+            .bind(digest.as_slice()).bind(claims.exp as i64)
+            .execute(&state.pool).await.map_err(db_err)?;
+        broadcast(&state.tx, vec![user_id_from_claims(&claims)], serde_json::json!({
+            "type": "session_revoked", "data": {}
+        }));
     }
 
     // Куку гасим тем же ответом, иначе следующий /me снова узнает человека.
     Ok((StatusCode::OK, cleared_cookie()))
-}
-
-// Полностью удаляет гостевой аккаунт и все его данные.
-async fn delete_guest(pool: &SqlitePool, user_id: i64) -> Result<(), (StatusCode, String)> {
-    // 1. Находим личные (dm) беседы, в которых участвует гость.
-    let dm_ids: Vec<(i64,)> = sqlx::query_as(
-        "SELECT c.id FROM conversations c
-         JOIN conversation_members m ON m.conversation_id = c.id
-         WHERE c.kind = 'dm' AND m.user_id = ?",
-    )
-    .bind(user_id)
-    .fetch_all(pool)
-    .await
-    .map_err(db_err)?;
-
-    // 2. Удаляем эти личные беседы вместе с сообщениями и участниками.
-    for (id,) in &dm_ids {
-        sqlx::query("DELETE FROM messages WHERE conversation_id = ?")
-            .bind(id)
-            .execute(pool)
-            .await
-            .map_err(db_err)?;
-        sqlx::query("DELETE FROM conversation_members WHERE conversation_id = ?")
-            .bind(id)
-            .execute(pool)
-            .await
-            .map_err(db_err)?;
-        sqlx::query("DELETE FROM conversations WHERE id = ?")
-            .bind(id)
-            .execute(pool)
-            .await
-            .map_err(db_err)?;
-    }
-
-    // 3. Убираем гостя из оставшихся (групповых) бесед.
-    sqlx::query("DELETE FROM conversation_members WHERE user_id = ?")
-        .bind(user_id)
-        .execute(pool)
-        .await
-        .map_err(db_err)?;
-
-    // 4. Удаляем сообщения гостя из групповых бесед.
-    sqlx::query("DELETE FROM messages WHERE user_id = ?")
-        .bind(user_id)
-        .execute(pool)
-        .await
-        .map_err(db_err)?;
-
-    // 5. Удаляем дружбы и заявки гостя.
-    sqlx::query("DELETE FROM friend_requests WHERE from_user = ? OR to_user = ?")
-        .bind(user_id)
-        .bind(user_id)
-        .execute(pool)
-        .await
-        .map_err(db_err)?;
-
-    // 6. Удаляем беседы, оставшиеся без участников.
-    sqlx::query(
-        "DELETE FROM conversations
-         WHERE id NOT IN (SELECT DISTINCT conversation_id FROM conversation_members)",
-    )
-    .execute(pool)
-    .await
-    .map_err(db_err)?;
-
-    // 7. Удаляем сообщения, чья беседа больше не существует.
-    sqlx::query("DELETE FROM messages WHERE conversation_id NOT IN (SELECT id FROM conversations)")
-        .execute(pool)
-        .await
-        .map_err(db_err)?;
-
-    // 8. Удаляем самого гостя.
-    sqlx::query("DELETE FROM users WHERE id = ?")
-        .bind(user_id)
-        .execute(pool)
-        .await
-        .map_err(db_err)?;
-
-    Ok(())
 }
 
 // ============================================================
@@ -2245,6 +2408,7 @@ struct ChannelSummary {
 struct VoiceMember {
     user_id: i64,
     username: String,
+    display_name: String,
     avatar_emoji: String,
     badge: Option<String>,
     admin_muted: bool,
@@ -2263,7 +2427,8 @@ async fn voice_members(state: &AppState, id: i64) -> Result<Vec<VoiceMember>, (S
     if seats.is_empty() { return Ok(Vec::new()); }
     let ids = serde_json::json!(seats.keys().copied().collect::<Vec<_>>()).to_string();
     let mut members = sqlx::query_as::<_, VoiceMember>(
-        "SELECT id AS user_id, username, avatar_emoji, badge,
+        "SELECT id AS user_id, username,
+                COALESCE(NULLIF(display_name, ''), username) AS display_name, avatar_emoji, badge,
                 EXISTS(SELECT 1 FROM voice_mutes WHERE conversation_id = ? AND user_id = users.id) AS admin_muted
          FROM users WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id",
     ).bind(id).bind(ids).fetch_all(&state.pool).await.map_err(db_err)?;
@@ -2629,6 +2794,8 @@ async fn delete_conversation(
     purge_voice_for_conversations(&state, &[conversation_id]).await;
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await.map_err(db_err)?;
     for query in [
+        "DELETE FROM message_reactions WHERE message_id IN (SELECT id FROM messages WHERE conversation_id = ?)",
+        "DELETE FROM conversation_invites WHERE conversation_id = ?",
         "DELETE FROM messages WHERE conversation_id = ?",
         "DELETE FROM voice_mutes WHERE conversation_id = ?",
         "DELETE FROM conversation_members WHERE conversation_id = ?",
@@ -2699,7 +2866,11 @@ async fn grant_admin(
     if !is_admin(&state.pool, actor).await? {
         return Err(forbidden("Только администратор Belka"));
     }
-    if req.confirm.trim() != "ДА_СДЕЛАТЬ_АДМИНИСТРАТОРОМ" {
+    const CONFIRMATIONS: &[&str] = &[
+        "ДА_СДЕЛАТЬ_АДМИНИСТРАТОРОМ", "YES_MAKE_ADMINISTRATOR",
+        "是的_设为管理员", "हाँ_प्रशासक_बनाएँ",
+    ];
+    if !CONFIRMATIONS.contains(&req.confirm.trim()) {
         return Err(bad_request("Неверный текст подтверждения"));
     }
     let row: Option<(String, i64)> = sqlx::query_as("SELECT username, is_admin FROM users WHERE id = ?")
@@ -2714,10 +2885,10 @@ async fn grant_admin(
         return Ok(Json(serde_json::json!({ "username": username, "is_admin": true, "already": true })));
     }
     sqlx::query("UPDATE users SET is_admin = 1 WHERE id = ?")
-        .bind(target)
-        .execute(&state.pool)
-        .await
-        .map_err(db_err)?;
+    .bind(target)
+    .execute(&state.pool)
+    .await
+    .map_err(db_err)?;
     broadcast(
         &state.tx,
         vec![target],
@@ -2737,6 +2908,7 @@ async fn grant_admin(
 struct UserSummary {
     id: i64,
     username: String,
+    display_name: String,
     avatar_emoji: String,
     badge: Option<String>,
 }
@@ -2756,8 +2928,8 @@ async fn user_profile(
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     let (viewer, _) = current_user(&headers, &state.pool).await?;
     let viewer_is_admin = is_admin(&state.pool, viewer).await?;
-    let (username, avatar, bio, badge, badge_url, created_at, target_is_admin): (String, String, String, Option<String>, String, i64, i64) =
-        sqlx::query_as("SELECT username, avatar_emoji, bio, badge, badge_url, created_at, is_admin FROM users WHERE id = ?")
+    let (username, display_name, avatar, bio, badge, badge_url, created_at, target_is_admin): (String, String, String, String, Option<String>, String, i64, i64) =
+        sqlx::query_as("SELECT username, COALESCE(NULLIF(display_name, ''), username), avatar_emoji, bio, badge, badge_url, created_at, is_admin FROM users WHERE id = ?")
             .bind(target).fetch_optional(&state.pool).await.map_err(db_err)?
             .ok_or((StatusCode::NOT_FOUND, "Пользователь не найден".into()))?;
     let shared = sqlx::query_as::<_, SharedServer>(
@@ -2765,6 +2937,9 @@ async fn user_profile(
          JOIN server_members theirs ON theirs.server_id = s.id
          WHERE mine.user_id = ? AND theirs.user_id = ? ORDER BY s.name, s.id",
     ).bind(viewer).bind(target).fetch_all(&state.pool).await.map_err(db_err)?;
+    let blocked_by_me: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?)",
+    ).bind(viewer).bind(target).fetch_one(&state.pool).await.map_err(db_err)?;
     let role = if let Some(server) = context.server.filter(|id| shared.iter().any(|entry| entry.id == *id)) {
         sqlx::query_as::<_, ProfileRole>(
             "SELECT COALESCE(r.name, CASE m.role WHEN 'owner' THEN 'Владелец'
@@ -2774,11 +2949,14 @@ async fn user_profile(
              WHERE m.server_id=? AND m.user_id=?",
         ).bind(server).bind(target).fetch_optional(&state.pool).await.map_err(db_err)?
     } else { None };
+    let account_no = account_number(&state.pool, target).await.map_err(db_err)?;
     Ok(Json(serde_json::json!({
-        "id": target, "username": username, "avatar_emoji": avatar, "bio": bio,
+        "id": target, "account_no": account_no,
+        "username": username, "display_name": display_name, "avatar_emoji": avatar, "bio": bio,
         "badge": badge, "badge_url": badge_url, "created_at": created_at,
         "is_admin": target_is_admin != 0,
         "viewer_is_admin": viewer_is_admin,
+        "blocked_by_me": blocked_by_me,
         "role": role, "shared_servers": shared,
     })))
 }
@@ -2841,7 +3019,9 @@ async fn delete_server(
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await.map_err(db_err)?;
     let owner: Option<i64> = sqlx::query_scalar("SELECT owner_id FROM servers WHERE id = ?")
         .bind(server_id).fetch_optional(&mut *tx).await.map_err(db_err)?;
-    if owner != Some(user) { return Err(forbidden("Удалить сервер может только его владелец")); }
+    if owner != Some(user) && !is_admin(&state.pool, user).await? {
+        return Err(forbidden("Удалить сервер может только его владелец или администратор Belka"));
+    }
     let recipients = sqlx::query_scalar("SELECT user_id FROM server_members WHERE server_id = ?")
         .bind(server_id).fetch_all(&mut *tx).await.map_err(db_err)?;
     let channels: Vec<i64> = sqlx::query_scalar("SELECT id FROM conversations WHERE server_id = ?")
@@ -2850,6 +3030,8 @@ async fn delete_server(
     purge_voice_for_conversations(&state, &channels).await;
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await.map_err(db_err)?;
     for query in [
+        "DELETE FROM message_reactions WHERE message_id IN (SELECT id FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE server_id = ?))",
+        "DELETE FROM conversation_invites WHERE conversation_id IN (SELECT id FROM conversations WHERE server_id = ?)",
         "DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE server_id = ?)",
         "DELETE FROM voice_mutes WHERE conversation_id IN (SELECT id FROM conversations WHERE server_id = ?)",
         "DELETE FROM conversation_members WHERE conversation_id IN (SELECT id FROM conversations WHERE server_id = ?)",
@@ -3006,6 +3188,7 @@ async fn list_servers(
 struct ServerMember {
     user_id: i64,
     username: String,
+    display_name: String,
     avatar_emoji: String,
     role: String,
     // Роль как запись, а не как текстовый ярлык. Интерфейсу нужно ровно это:
@@ -3019,6 +3202,8 @@ struct ServerMember {
     badge: Option<String>,
     #[sqlx(default)]
     online: bool,
+    #[sqlx(default)]
+    presence_status: String,
 }
 
 async fn list_server_members(
@@ -3031,16 +3216,22 @@ async fn list_server_members(
         .await?
         .ok_or_else(|| forbidden("Нет доступа к серверу"))?;
     let mut members = sqlx::query_as::<_, ServerMember>(
-        "SELECT u.id AS user_id, u.username, u.avatar_emoji, m.role,
+        "SELECT u.id AS user_id, u.username,
+                COALESCE(NULLIF(u.display_name, ''), u.username) AS display_name, u.avatar_emoji, m.role,
                 m.role_id, r.name AS role_name, NULLIF(r.color, '') AS role_color,
-                CASE WHEN u.id = s.owner_id THEN 1000 ELSE COALESCE(r.rank, 0) END AS rank, u.badge
+                CASE WHEN u.id = s.owner_id THEN 1000 ELSE COALESCE(r.rank, 0) END AS rank, u.badge,
+                CASE WHEN u.presence_status = 'invisible' THEN 'offline'
+                     ELSE u.presence_status END AS presence_status
          FROM server_members m
          JOIN users u ON u.id = m.user_id
          JOIN servers s ON s.id = m.server_id
          LEFT JOIN server_roles r ON r.id = m.role_id AND r.server_id = m.server_id
          WHERE m.server_id = ?1
          UNION ALL
-         SELECT u.id, u.username, u.avatar_emoji, 'banned', NULL, NULL, NULL, 0, u.badge
+          SELECT u.id, u.username,
+                 COALESCE(NULLIF(u.display_name, ''), u.username) AS display_name, u.avatar_emoji, 'banned', NULL, NULL, NULL, 0, u.badge,
+                 CASE WHEN u.presence_status = 'invisible' THEN 'offline'
+                      ELSE u.presence_status END
          FROM server_bans b JOIN users u ON u.id = b.user_id
          WHERE b.server_id = ?1 AND ?2
          ORDER BY username",
@@ -3055,7 +3246,9 @@ async fn list_server_members(
     }
     let online = state.online.lock().await;
     for member in &mut members {
-        member.online = member.role != "banned" && online.contains_key(&member.user_id);
+        member.online = member.role != "banned"
+            && member.presence_status != "offline"
+            && online.contains_key(&member.user_id);
     }
     Ok(Json(members))
 }
@@ -3452,19 +3645,19 @@ async fn list_users(
         .map(|s| s.trim())
         .filter(|s| !s.is_empty());
 
-    let rows: Vec<(i64, String, String, Option<String>)> = match query {
+    let rows: Vec<(i64, String, String, String, Option<String>)> = match query {
         Some(query) => sqlx::query_as(
-            "SELECT id, username, avatar_emoji, badge FROM users
-                 WHERE instr(username, ?) > 0 AND id != ?
+            "SELECT id, username, COALESCE(NULLIF(display_name, ''), username), avatar_emoji, badge FROM users
+                 WHERE (instr(username, ?) > 0 OR instr(COALESCE(NULLIF(display_name, ''), username), ?) > 0) AND id != ?
                  ORDER BY username",
         )
-        .bind(query)
+        .bind(query).bind(query)
         .bind(me_id)
         .fetch_all(&state.pool)
         .await
         .map_err(db_err)?,
         None => sqlx::query_as(
-            "SELECT id, username, avatar_emoji, badge FROM users WHERE id != ? ORDER BY username",
+            "SELECT id, username, COALESCE(NULLIF(display_name, ''), username), avatar_emoji, badge FROM users WHERE id != ? ORDER BY username",
         )
         .bind(me_id)
         .fetch_all(&state.pool)
@@ -3474,9 +3667,10 @@ async fn list_users(
 
     let users = rows
         .into_iter()
-        .map(|(id, username, avatar_emoji, badge)| UserSummary {
+        .map(|(id, username, display_name, avatar_emoji, badge)| UserSummary {
             id,
             username,
+            display_name,
             avatar_emoji,
             badge,
         })
@@ -3493,9 +3687,11 @@ async fn list_users(
 struct FriendSummary {
     id: i64,
     username: String,
+    display_name: String,
     avatar_emoji: String,
     badge: Option<String>,
     online: bool,
+    presence_status: String,
 }
 
 #[derive(Serialize)]
@@ -3503,6 +3699,7 @@ struct FriendRequestSummary {
     id: i64,
     from_user: i64,
     username: String,
+    display_name: String,
     avatar_emoji: String,
 }
 
@@ -3519,12 +3716,16 @@ async fn list_friends(
     let (me_id, _) = current_user(&headers, &state.pool).await?;
 
     // Друзья — это accepted-заявки, где я участвую в любом направлении.
-    let rows: Vec<(i64, String, String, Option<String>)> = sqlx::query_as(
-        "SELECT u.id, u.username, u.avatar_emoji, u.badge FROM friend_requests r
+    let rows: Vec<(i64, String, String, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT u.id, u.username, COALESCE(NULLIF(u.display_name, ''), u.username), u.avatar_emoji, u.badge,
+                CASE WHEN u.presence_status = 'invisible' THEN 'offline' ELSE u.presence_status END
+         FROM friend_requests r
          JOIN users u ON u.id = r.to_user
          WHERE r.from_user = ? AND r.status = 'accepted'
          UNION
-         SELECT u.id, u.username, u.avatar_emoji, u.badge FROM friend_requests r
+          SELECT u.id, u.username, COALESCE(NULLIF(u.display_name, ''), u.username), u.avatar_emoji, u.badge,
+                 CASE WHEN u.presence_status = 'invisible' THEN 'offline' ELSE u.presence_status END
+          FROM friend_requests r
          JOIN users u ON u.id = r.from_user
          WHERE r.to_user = ? AND r.status = 'accepted'
          ORDER BY username",
@@ -3538,12 +3739,14 @@ async fn list_friends(
     let online = state.online.lock().await;
     let friends = rows
         .into_iter()
-        .map(|(id, username, avatar_emoji, badge)| FriendSummary {
+        .map(|(id, username, display_name, avatar_emoji, badge, presence_status)| FriendSummary {
             id,
             username,
+            display_name,
             avatar_emoji,
             badge,
-            online: online.contains_key(&id),
+            online: presence_status != "offline" && online.contains_key(&id),
+            presence_status,
         })
         .collect();
 
@@ -3557,8 +3760,8 @@ async fn list_friend_requests(
 ) -> Result<Json<Vec<FriendRequestSummary>>, (StatusCode, String)> {
     let (me_id, _) = current_user(&headers, &state.pool).await?;
 
-    let rows: Vec<(i64, i64, String, String)> = sqlx::query_as(
-        "SELECT r.id, r.from_user, u.username, u.avatar_emoji
+    let rows: Vec<(i64, i64, String, String, String)> = sqlx::query_as(
+        "SELECT r.id, r.from_user, u.username, COALESCE(NULLIF(u.display_name, ''), u.username), u.avatar_emoji
          FROM friend_requests r
          JOIN users u ON u.id = r.from_user
          WHERE r.to_user = ? AND r.status = 'pending'
@@ -3572,10 +3775,11 @@ async fn list_friend_requests(
     let requests = rows
         .into_iter()
         .map(
-            |(id, from_user, username, avatar_emoji)| FriendRequestSummary {
+            |(id, from_user, username, display_name, avatar_emoji)| FriendRequestSummary {
                 id,
                 from_user,
                 username,
+                display_name,
                 avatar_emoji,
             },
         )
@@ -3605,6 +3809,9 @@ async fn send_friend_request(
 
     if to_id == me_id {
         return Err((StatusCode::BAD_REQUEST, "Нельзя добавить себя".to_string()));
+    }
+    if users_blocked(&state.pool, me_id, to_id).await? {
+        return Err(forbidden("Нельзя отправить заявку этому пользователю"));
     }
 
     // Уже друзья?
@@ -3692,6 +3899,9 @@ async fn accept_friend_request(
     if to_user != me_id {
         return Err((StatusCode::FORBIDDEN, "Это не ваша заявка".to_string()));
     }
+    if users_blocked(&state.pool, from_user, to_user).await? {
+        return Err(forbidden("Нельзя принять заявку от заблокированного пользователя"));
+    }
 
     sqlx::query("UPDATE friend_requests SET status = 'accepted' WHERE id = ?")
         .bind(id)
@@ -3738,7 +3948,7 @@ async fn decline_friend_request(
         return Err((StatusCode::FORBIDDEN, "Это не ваша заявка".to_string()));
     }
 
-    sqlx::query("UPDATE friend_requests SET status = 'declined' WHERE id = ?")
+    sqlx::query("DELETE FROM friend_requests WHERE id = ?")
         .bind(id)
         .execute(&state.pool)
         .await
@@ -3792,6 +4002,83 @@ async fn remove_friend(
         }),
     );
 
+    Ok(StatusCode::OK)
+}
+
+async fn users_blocked(pool: &SqlitePool, first: i64, second: i64) -> Result<bool, (StatusCode, String)> {
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM user_blocks
+         WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?))",
+    )
+    .bind(first)
+    .bind(second)
+    .bind(second)
+    .bind(first)
+    .fetch_one(pool)
+    .await
+    .map_err(db_err)
+}
+
+async fn block_user(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(target): Path<i64>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let (me, _) = current_user(&headers, &state.pool).await?;
+    if target == me {
+        return Err(bad_request("Нельзя заблокировать себя"));
+    }
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users WHERE id = ?)")
+        .bind(target)
+        .fetch_one(&state.pool)
+        .await
+        .map_err(db_err)?;
+    if !exists {
+        return Err((StatusCode::NOT_FOUND, "Пользователь не найден".into()));
+    }
+    sqlx::query("INSERT OR IGNORE INTO user_blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)")
+        .bind(me)
+        .bind(target)
+        .bind(now_ts())
+        .execute(&state.pool)
+        .await
+        .map_err(db_err)?;
+    sqlx::query(
+        "DELETE FROM friend_requests WHERE
+         ((from_user = ? AND to_user = ?) OR (from_user = ? AND to_user = ?))
+         AND status IN ('pending', 'accepted')",
+    )
+    .bind(me)
+    .bind(target)
+    .bind(target)
+    .bind(me)
+    .execute(&state.pool)
+    .await
+    .map_err(db_err)?;
+    sqlx::query(
+        "DELETE FROM conversation_invites WHERE status = 'pending'
+         AND ((inviter_id = ? AND invitee_id = ?) OR (inviter_id = ? AND invitee_id = ?))",
+    )
+    .bind(me).bind(target).bind(target).bind(me)
+    .execute(&state.pool).await.map_err(db_err)?;
+    broadcast(&state.tx, vec![me, target], serde_json::json!({
+        "type": "friend_removed", "data": { "from_user": me, "to_user": target }
+    }));
+    Ok(StatusCode::OK)
+}
+
+async fn unblock_user(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(target): Path<i64>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let (me, _) = current_user(&headers, &state.pool).await?;
+    sqlx::query("DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?")
+        .bind(me)
+        .bind(target)
+        .execute(&state.pool)
+        .await
+        .map_err(db_err)?;
     Ok(StatusCode::OK)
 }
 
@@ -3903,39 +4190,151 @@ async fn add_room_member(
         return Err((StatusCode::NOT_FOUND, "Пользователь не найден".to_string()));
     };
 
+    if invited_id == inviter_id {
+        return Err((StatusCode::BAD_REQUEST, "Нельзя пригласить себя".into()));
+    }
+    if users_blocked(&state.pool, inviter_id, invited_id).await? {
+        return Err(forbidden("Приглашение этому пользователю недоступно"));
+    }
     let group_limit = state.limits.read().await.group_limit;
-    let result = sqlx::query(
-        "INSERT OR IGNORE INTO conversation_members (conversation_id, user_id)
-         SELECT ?, ? WHERE
-             (SELECT COUNT(*) FROM conversation_members WHERE conversation_id = ?) < ?",
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await.map_err(db_err)?;
+    let already_member: Option<(i64,)> = sqlx::query_as(
+        "SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
     )
     .bind(conversation_id)
     .bind(invited_id)
-    .bind(conversation_id)
-    .bind(group_limit)
-    .execute(&state.pool)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(db_err)?;
-
-    if result.rows_affected() == 0 {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM conversation_members WHERE conversation_id = ?",
+    )
+    .bind(conversation_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    let pending: Option<(i64,)> = sqlx::query_as(
+        "SELECT id FROM conversation_invites WHERE conversation_id = ? AND invitee_id = ? AND status = 'pending'",
+    )
+    .bind(conversation_id)
+    .bind(invited_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    if already_member.is_some() || pending.is_some() || count >= group_limit {
         return Err((
             StatusCode::CONFLICT,
-            format!("Пользователь уже в группе или достигнут лимит в {group_limit} человек"),
+            format!("Пользователь уже в группе/приглашён или достигнут лимит в {group_limit} человек"),
         ));
     }
-
-    // У приглашённого комната сразу появится в списке бесед.
-    calls::membership_added(&state, conversation_id, invited_id).await;
+    let invite = sqlx::query(
+        "INSERT INTO conversation_invites (conversation_id, inviter_id, invitee_id, created_at)
+         VALUES (?, ?, ?, ?)",
+    )
+    .bind(conversation_id)
+    .bind(inviter_id)
+    .bind(invited_id)
+    .bind(now_ts())
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
     broadcast(
         &state.tx,
         vec![invited_id],
         serde_json::json!({
-            "type": "conversation_created",
-            "data": { "id": conversation_id, "kind": "group" }
+            "type": "room_invite",
+            "data": { "id": invite.last_insert_rowid(), "conversation_id": conversation_id }
         }),
     );
 
-    Ok(StatusCode::CREATED)
+    Ok(StatusCode::ACCEPTED)
+}
+
+#[derive(Serialize)]
+struct RoomInvite {
+    id: i64,
+    conversation_id: i64,
+    conversation_name: String,
+    inviter_name: String,
+    created_at: i64,
+}
+
+async fn list_room_invites(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<RoomInvite>>, (StatusCode, String)> {
+    let (user_id, _) = current_user(&headers, &state.pool).await?;
+    let rows = sqlx::query_as::<_, (i64, i64, String, String, i64)>(
+        "SELECT i.id, i.conversation_id, c.name, COALESCE(NULLIF(u.display_name, ''), u.username), i.created_at
+         FROM conversation_invites i
+         JOIN conversations c ON c.id = i.conversation_id
+         JOIN users u ON u.id = i.inviter_id
+         WHERE i.invitee_id = ? AND i.status = 'pending'
+         ORDER BY i.id DESC",
+    )
+    .bind(user_id)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(db_err)?;
+    Ok(Json(rows.into_iter().map(|(id, conversation_id, conversation_name, inviter_name, created_at)| {
+        RoomInvite { id, conversation_id, conversation_name, inviter_name, created_at }
+    }).collect()))
+}
+
+async fn accept_room_invite(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(invite_id): Path<i64>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let (user_id, _) = current_user(&headers, &state.pool).await?;
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await.map_err(db_err)?;
+    let invite: Option<(i64, i64)> = sqlx::query_as(
+        "SELECT conversation_id, inviter_id FROM conversation_invites
+         WHERE id = ? AND invitee_id = ? AND status = 'pending'",
+    ).bind(invite_id).bind(user_id).fetch_optional(&mut *tx).await.map_err(db_err)?;
+    let Some((conversation_id, inviter_id)) = invite else {
+        return Err((StatusCode::NOT_FOUND, "Приглашение не найдено".into()));
+    };
+    let blocked: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM user_blocks WHERE
+         (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?))",
+    ).bind(user_id).bind(inviter_id).bind(inviter_id).bind(user_id)
+        .fetch_one(&mut *tx).await.map_err(db_err)?;
+    if blocked { return Err(forbidden("Приглашение от заблокированного пользователя нельзя принять")); }
+    let limit = state.limits.read().await.group_limit;
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM conversation_members WHERE conversation_id = ?",
+    ).bind(conversation_id).fetch_one(&mut *tx).await.map_err(db_err)?;
+    if count >= limit {
+        return Err((StatusCode::CONFLICT, format!("Достигнут лимит в {limit} участников")));
+    }
+    sqlx::query("INSERT OR IGNORE INTO conversation_members (conversation_id, user_id) VALUES (?, ?)")
+        .bind(conversation_id).bind(user_id).execute(&mut *tx).await.map_err(db_err)?;
+    sqlx::query("UPDATE conversation_invites SET status = 'accepted' WHERE id = ?")
+        .bind(invite_id).execute(&mut *tx).await.map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    calls::membership_added(&state, conversation_id, user_id).await;
+    broadcast(&state.tx, vec![user_id], serde_json::json!({
+        "type": "conversation_created", "data": { "id": conversation_id, "kind": "group" }
+    }));
+    Ok(StatusCode::OK)
+}
+
+async fn decline_room_invite(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(invite_id): Path<i64>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let (user_id, _) = current_user(&headers, &state.pool).await?;
+    let result = sqlx::query(
+        "UPDATE conversation_invites SET status = 'declined'
+         WHERE id = ? AND invitee_id = ? AND status = 'pending'",
+    ).bind(invite_id).bind(user_id).execute(&state.pool).await.map_err(db_err)?;
+    if result.rows_affected() == 0 {
+        return Err((StatusCode::NOT_FOUND, "Приглашение не найдено".into()));
+    }
+    Ok(StatusCode::OK)
 }
 
 // ============================================================
@@ -3971,6 +4370,9 @@ async fn start_dm(
             StatusCode::BAD_REQUEST,
             "Нельзя писать самому себе".to_string(),
         ));
+    }
+    if users_blocked(&state.pool, me_id, other_id).await? {
+        return Err(forbidden("Личные сообщения между этими пользователями отключены"));
     }
 
     // Настройка приватности: «только друзья» реально проверяется здесь, а не
@@ -4075,27 +4477,32 @@ async fn start_dm(
 async fn list_conversations(
     State(state): State<AppState>,
     headers: HeaderMap,
-) -> Result<Json<Vec<Conversation>>, (StatusCode, String)> {
+) -> Result<Json<Vec<serde_json::Value>>, (StatusCode, String)> {
     let (user_id, _) = current_user(&headers, &state.pool).await?;
 
-    let rows: Vec<(i64, Option<String>, String)> = sqlx::query_as(
-        "SELECT c.id, c.name, c.kind
+    let rows: Vec<(i64, Option<String>, String, i64, i64)> = sqlx::query_as(
+        "SELECT c.id, c.name, c.kind,
+                COALESCE(MAX(msg.created_at), 0),
+                COALESCE(un.count, 0)
          FROM conversations c
-         JOIN conversation_members m ON m.conversation_id = c.id
-         WHERE m.user_id = ? AND c.server_id IS NULL
-         ORDER BY c.id DESC",
+         JOIN conversation_members m ON m.conversation_id = c.id AND m.user_id = ?
+         LEFT JOIN messages msg ON msg.conversation_id = c.id
+         LEFT JOIN conversation_unreads un ON un.conversation_id = c.id AND un.user_id = ?
+         WHERE c.server_id IS NULL
+         GROUP BY c.id
+         ORDER BY COALESCE(MAX(msg.created_at), 0) DESC, c.id DESC",
     )
-    .bind(user_id)
+    .bind(user_id).bind(user_id)
     .fetch_all(&state.pool)
     .await
     .map_err(db_err)?;
 
     let mut conversations = Vec::new();
 
-    for (id, name, kind) in rows {
-        let display_name = if kind == "dm" {
-            let other: Option<(String,)> = sqlx::query_as(
-                "SELECT u.username
+    for (id, name, kind, updated_at, unread) in rows {
+        let (display_name, avatar_emoji) = if kind == "dm" {
+            let other: Option<(String, String)> = sqlx::query_as(
+                "SELECT COALESCE(NULLIF(u.display_name, ''), u.username), u.avatar_emoji
                  FROM users u
                  JOIN conversation_members m ON m.user_id = u.id
                  WHERE m.conversation_id = ? AND m.user_id != ?",
@@ -4105,21 +4512,79 @@ async fn list_conversations(
             .fetch_optional(&state.pool)
             .await
             .map_err(db_err)?;
-
-            other.map(|(n,)| n)
+            other.unwrap_or_else(|| (name.clone().unwrap_or_default(), String::new()))
         } else {
-            name
+            (name.clone().unwrap_or_default(), String::new())
         };
 
-        conversations.push(Conversation {
-            id,
-            name: display_name,
-            kind,
-        });
+        let participants: Vec<String> = if kind == "group" {
+            sqlx::query_scalar(
+                "SELECT COALESCE(NULLIF(u.display_name, ''), u.username) FROM conversation_members m
+                 JOIN users u ON u.id = m.user_id
+                 WHERE m.conversation_id = ? ORDER BY u.username",
+            )
+            .bind(id)
+            .fetch_all(&state.pool)
+            .await
+            .map_err(db_err)?
+        } else {
+            Vec::new()
+        };
+        conversations.push(serde_json::json!({
+            "id": id, "name": display_name, "kind": kind, "participants": participants,
+            "avatar_emoji": avatar_emoji, "updated_at": updated_at, "unread": unread
+        }));
     }
 
     Ok(Json(conversations))
 }
+
+async fn mark_conversation_read(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(conversation_id): Path<i64>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let (user_id, _) = current_user(&headers, &state.pool).await?;
+    let member: Option<(i64,)> = sqlx::query_as(
+        "SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
+    ).bind(conversation_id).bind(user_id).fetch_optional(&state.pool).await.map_err(db_err)?;
+    if member.is_none() { return Err(forbidden("Вы не участник этой беседы")); }
+    sqlx::query("UPDATE conversation_unreads SET count = 0 WHERE user_id = ? AND conversation_id = ?")
+        .bind(user_id).bind(conversation_id).execute(&state.pool).await.map_err(db_err)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_conversation_members(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(conversation_id): Path<i64>,
+) -> Result<Json<Vec<serde_json::Value>>, (StatusCode, String)> {
+    let (user_id, _) = current_user(&headers, &state.pool).await?;
+    let member: Option<(i64,)> = sqlx::query_as(
+        "SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
+    )
+    .bind(conversation_id)
+    .bind(user_id)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(db_err)?;
+    if member.is_none() {
+        return Err((StatusCode::FORBIDDEN, "Вы не участник этой беседы".into()));
+    }
+    let rows: Vec<(i64, String, String, String)> = sqlx::query_as(
+        "SELECT u.id, u.username, COALESCE(NULLIF(u.display_name, ''), u.username), u.avatar_emoji
+         FROM conversation_members m JOIN users u ON u.id = m.user_id
+         WHERE m.conversation_id = ? ORDER BY u.username",
+    )
+    .bind(conversation_id)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(db_err)?;
+    Ok(Json(rows.into_iter().map(|(id, username, display_name, avatar_emoji)| serde_json::json!({
+        "user_id": id, "username": username, "display_name": display_name, "avatar_emoji": avatar_emoji
+    })).collect()))
+}
+
 
 // ============================================================
 // Сообщения
@@ -4155,6 +4620,7 @@ struct Message {
     conversation_id: i64,
     user_id: i64,
     username: String,
+    display_name: String,
     avatar_emoji: String,
     // Значок артиста едет вместе с автором: он должен быть виден в любом
     // чате и на любом сервере, а не только в профиле.
@@ -4167,6 +4633,8 @@ struct Message {
     crypto_public_key: String,
     payload: EncryptedPayload,
     created_at: i64,
+    #[serde(default)]
+    reactions: Vec<serde_json::Value>,
 }
 
 #[derive(Serialize)]
@@ -4246,6 +4714,8 @@ async fn delete_voice_row(state: &AppState, id: i64) {
         .execute(&state.pool)
         .await;
     if let Some((conversation_id, Some(message_id))) = link {
+        let _ = sqlx::query("DELETE FROM message_reactions WHERE message_id = ?")
+            .bind(message_id).execute(&state.pool).await;
         let _ = sqlx::query("DELETE FROM messages WHERE id = ? AND conversation_id = ?")
             .bind(message_id)
             .bind(conversation_id)
@@ -4273,6 +4743,24 @@ async fn delete_voice_row(state: &AppState, id: i64) {
 /// Самим сообщением чата (если привязано) тоже сносим, иначе осталась бы
 /// карточка с кнопкой, ведущей в 404. Без рассылки: стартовый sweep идёт до
 /// поднятия сервера, загрузочный — редкий путь, клиенты догрузят при reload.
+/// На старте убираем файлы голосовых, чьи строки уже удалены (например,
+/// если unlink при удалении не прошёл):иначе диск засорён мёртвыми .bin.
+async fn sweep_orphan_voice_files(pool: &SqlitePool, data_dir: &std::path::Path) {
+    let dir = data_dir.join("voice");
+    let Ok(mut entries) = tokio::fs::read_dir(&dir).await else { return };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("bin") { continue; }
+        let Some(id) = path.file_stem().and_then(|stem| stem.to_str())
+            .and_then(|stem| stem.parse::<i64>().ok()) else { continue };
+        let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM voice_messages WHERE id = ?)")
+            .bind(id).fetch_one(pool).await.unwrap_or(false);
+        if !exists {
+            let _ = tokio::fs::remove_file(&path).await;
+        }
+    }
+}
+
 async fn sweep_expired_voice(pool: &SqlitePool, data_dir: &std::path::Path) {
     let cutoff = now_ts() - 7 * 24 * 3600;
     let Ok(rows) = sqlx::query_as::<_, (i64, i64, Option<i64>)>(
@@ -4348,6 +4836,22 @@ async fn upload_voice_message(
         .ok_or_else(|| forbidden("Нет доступа к беседе"))?;
     if !perms.send_messages {
         return Err(forbidden("Роль запрещает отправку сообщений"));
+    }
+    let dm_peer: Option<i64> = sqlx::query_scalar(
+        "SELECT other.user_id FROM conversation_members other
+         JOIN conversations c ON c.id = other.conversation_id
+         WHERE other.conversation_id = ? AND other.user_id != ?
+           AND c.kind = 'dm' AND c.server_id IS NULL LIMIT 1",
+    )
+    .bind(conversation_id)
+    .bind(user_id)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(db_err)?;
+    if let Some(peer) = dm_peer {
+        if users_blocked(&state.pool, user_id, peer).await? {
+            return Err(forbidden("Личные сообщения между этими пользователями отключены"));
+        }
     }
     sweep_expired_voice(&state.pool, &state.data_dir).await;
     // Лимит голосовых в диалоге: при отправке сверх лимита удаляем самые
@@ -4593,17 +5097,24 @@ fn android_update_dirs(state: &AppState) -> Vec<PathBuf> {
 }
 
 fn android_apk_path(state: &AppState) -> Option<PathBuf> {
+    // Берём не первый попавшийся, а самый свежий APK: старая копия в
+    // data/updates не должна затенять новую на флешке.
+    let mut best: Option<(i64, PathBuf)> = None;
     for dir in android_update_dirs(state) {
         let candidate = if dir.extension().is_some_and(|ext| ext == "apk") {
             dir
         } else {
             dir.join("belka.apk")
         };
-        if candidate.is_file() {
-            return Some(candidate);
+        if !candidate.is_file() { continue; }
+        let code = compute_android_update_info(candidate.clone(), None)
+            .map(|info| info.version_code)
+            .unwrap_or(0);
+        if best.as_ref().map(|(current, _)| code > *current).unwrap_or(true) {
+            best = Some((code, candidate));
         }
     }
-    None
+    best.map(|(_, path)| path)
 }
 
 fn android_sidecar_path(state: &AppState, apk: &PathBuf) -> Option<PathBuf> {
@@ -4613,18 +5124,8 @@ fn android_sidecar_path(state: &AppState, apk: &PathBuf) -> Option<PathBuf> {
     if local.is_file() {
         return Some(local);
     }
-    let mut candidates: Vec<PathBuf> = vec![];
-    for dir in android_update_dirs(state) {
-        let candidate = if dir.extension().is_some_and(|ext| ext == "apk") {
-            dir.with_file_name("android-latest.json")
-        } else {
-            dir.join("android-latest.json")
-        };
-        if !candidates.contains(&candidate) {
-            candidates.push(candidate);
-        }
-    }
-    candidates.into_iter().find(|path| path.is_file())
+    // Чужой сайдкар из другой папки не подменяет версию выбранного APK.
+    None
 }
 
 static ANDROID_UPDATE_CACHE: std::sync::Mutex<
@@ -4670,6 +5171,10 @@ fn parse_string_pool(chunk: &[u8]) -> Option<Vec<String>> {
             if len & 0x8000 != 0 {
                 len = ((len & 0x7FFF) << 16) | axml_u16(chunk, pos)? as usize;
                 pos += 2;
+            }
+            if len > 65_536 {
+                // Битый/злонамеренный APK не должен выделить гигабайты.
+                return None;
             }
             let mut units = Vec::with_capacity(len);
             for j in 0..len {
@@ -4851,30 +5356,29 @@ async fn sync_instances_from_github(data_dir: &std::path::Path) {
     // Общий список каждый тип серверов держит в СВОЁМ репозитории:
     // Clearnet-инстансы — в belka-clearnet, Ygg-инстансы — в belka-yggdrasil.
     // Какая сборка собрана, решает фича watch.
-    let url = std::env::var("BELKA_INSTANCES_URL").unwrap_or_else(|_| {
-        #[cfg(feature = "watch")]
-        {
-            "https://raw.githubusercontent.com/checklist2012/belka-clearnet/main/instances.json"
-                .to_string()
+    let sources = [
+        "https://raw.githubusercontent.com/checklist2012/belka-clearnet/main/instances.json",
+        "https://raw.githubusercontent.com/checklist2012/belka-yggdrasil/main/instances.json",
+    ];
+    let mut merged = serde_json::json!({ "clearnet": [], "ygg": [] });
+    let mut got = false;
+    for url in sources {
+        if let Some(text) = fetch_url_text(url).await {
+            if let Ok(remote) = serde_json::from_str::<serde_json::Value>(&text) {
+                for key in ["clearnet", "ygg"] {
+                    if let Some(list) = remote.get(key).and_then(|v| v.as_array()) {
+                        let dst = merged[key].as_array_mut().unwrap();
+                        dst.extend(list.iter().cloned());
+                    }
+                }
+                got = true;
+            }
         }
-        #[cfg(not(feature = "watch"))]
-        {
-            "https://raw.githubusercontent.com/checklist2012/belka-yggdrasil/main/instances.json"
-                .to_string()
-        }
-    });
-    let Some(text) = fetch_url_text(&url).await else {
-        return;
-    };
-    let Ok(remote) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return;
-    };
-    let path = data_dir.join("instances.json");
-    let mut merged = tokio::fs::read_to_string(&path)
-        .await
-        .ok()
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-        .unwrap_or_else(|| serde_json::json!({}));
+    }
+    if !got { return; }
+    // GitHub-список хранится отдельно от пользовательского instances.json:
+    // ручные записи администратора никогда не перезаписываются синком.
+    let path = data_dir.join("instances.remote.json");
     fn push_rows(
         rows: &mut Vec<serde_json::Value>,
         seen: &mut std::collections::HashSet<String>,
@@ -4903,7 +5407,6 @@ async fn sync_instances_from_github(data_dir: &std::path::Path) {
     for key in ["clearnet", "ygg"] {
         let mut rows: Vec<serde_json::Value> = Vec::new();
         let mut seen = std::collections::HashSet::new();
-        push_rows(&mut rows, &mut seen, remote.get(key).and_then(|v| v.as_array()));
         push_rows(&mut rows, &mut seen, merged.get(key).and_then(|v| v.as_array()));
         merged[key] = serde_json::json!(rows);
     }
@@ -5093,7 +5596,7 @@ async fn admin_update_check(
     let local = android_update_info_cached(&state).await;
     let apk_update = match (&apk_latest, &local) {
         (Some((latest_code, _)), Some(local_info)) => *latest_code > local_info.version_code,
-        (Some(_), None) => true,
+        (Some(_), None) => false,
         _ => false,
     };
     let server_update = match (version_tuple(&server_latest), version_tuple(SERVER_VERSION)) {
@@ -5193,6 +5696,12 @@ async fn instances_list(
     ) {
         merge(&mut clearnet, Some(&file_clearnet), "Clearnet instance");
         merge(&mut ygg, Some(&file_ygg), "Yggdrasil instance");
+    }
+    if let Some((remote_clearnet, remote_ygg)) = instances_file_cached(
+        &state.data_dir.join("instances.remote.json"),
+    ) {
+        merge(&mut clearnet, Some(&remote_clearnet), "Clearnet instance");
+        merge(&mut ygg, Some(&remote_ygg), "Yggdrasil instance");
     }
     axum::Json(serde_json::json!({ "version": 1, "clearnet": clearnet, "ygg": ygg }))
 }
@@ -5455,6 +5964,17 @@ async fn send_message(
     .await
     .map_err(db_err)?;
     let id = result.last_insert_rowid();
+    // Непрочитанные для всех остальных участников беседы.
+    for (member_id,) in &recipients {
+        if *member_id != user_id {
+            sqlx::query(
+                "INSERT INTO conversation_unreads (user_id, conversation_id, count) VALUES (?, ?, 1)
+                 ON CONFLICT(user_id, conversation_id) DO UPDATE SET count = count + 1",
+            )
+            .bind(member_id).bind(conversation_id)
+            .execute(&mut *tx).await.map_err(db_err)?;
+        }
+    }
     if let Some(voice_id) = req.voice_id {
         // Привязка голосового к этому сообщению — в той же транзакции.
         // Чужие/несуществующие id просто не обновятся (строк не тронем).
@@ -5468,8 +5988,8 @@ async fn send_message(
         .execute(&mut *tx)
         .await;
     }
-    let (avatar_emoji, crypto_public_key, badge): (String, String, Option<String>) =
-        sqlx::query_as("SELECT avatar_emoji, crypto_public_key, badge FROM users WHERE id = ?")
+    let (avatar_emoji, crypto_public_key, badge, sender_display): (String, String, Option<String>, String) =
+        sqlx::query_as("SELECT avatar_emoji, crypto_public_key, badge, COALESCE(NULLIF(display_name, ''), username) FROM users WHERE id = ?")
             .bind(user_id)
             .fetch_one(&mut *tx)
             .await
@@ -5494,6 +6014,7 @@ async fn send_message(
         id,
         conversation_id,
         user_id,
+        display_name: sender_display,
         username,
         avatar_emoji,
         badge,
@@ -5501,6 +6022,7 @@ async fn send_message(
         crypto_public_key,
         payload: req.payload,
         created_at,
+        reactions: Vec::new(),
     };
 
     let recipients: Vec<i64> = recipients.into_iter().map(|(id,)| id).collect();
@@ -5590,6 +6112,11 @@ async fn delete_chat_message(
         delete_voice_row(&state, voice_id).await;
         return Ok(Json(serde_json::json!({ "ok": true })));
     }
+    sqlx::query("DELETE FROM message_reactions WHERE message_id = ?")
+        .bind(message_id)
+        .execute(&state.pool)
+        .await
+        .map_err(db_err)?;
     sqlx::query("DELETE FROM messages WHERE id = ? AND conversation_id = ?")
         .bind(message_id)
         .bind(conversation_id)
@@ -5612,6 +6139,139 @@ async fn delete_chat_message(
         }),
     );
     Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct ReactionInput {
+    emoji: String,
+}
+
+async fn list_message_reactions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((conversation_id, message_id)): Path<(i64, i64)>,
+) -> Result<Json<Vec<serde_json::Value>>, (StatusCode, String)> {
+    let (user_id, _) = current_user(&headers, &state.pool).await?;
+    let member: Option<(i64,)> = sqlx::query_as(
+        "SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
+    )
+    .bind(conversation_id)
+    .bind(user_id)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(db_err)?;
+    if member.is_none() {
+        return Err((StatusCode::FORBIDDEN, "Вы не участник этой беседы".into()));
+    }
+    let rows: Vec<(String, i64, i64)> = sqlx::query_as(
+        "SELECT r.emoji, COUNT(*), SUM(CASE WHEN r.user_id = ? THEN 1 ELSE 0 END)
+         FROM message_reactions r JOIN messages m ON m.id = r.message_id
+         WHERE m.conversation_id = ? AND m.id = ? GROUP BY r.emoji ORDER BY r.emoji",
+    )
+    .bind(user_id)
+    .bind(conversation_id)
+    .bind(message_id)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(db_err)?;
+    Ok(Json(rows.into_iter().map(|(emoji, count, mine)| serde_json::json!({
+        "emoji": emoji, "count": count, "mine": mine > 0
+    })).collect()))
+}
+
+async fn toggle_message_reaction(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((conversation_id, message_id)): Path<(i64, i64)>,
+    Json(input): Json<ReactionInput>,
+) -> Result<Json<Vec<serde_json::Value>>, (StatusCode, String)> {
+    let (user_id, _) = current_user(&headers, &state.pool).await?;
+    // Allow a small fixed set of safe Unicode grapheme reactions; arbitrary
+    // strings and oversized payloads are rejected.
+    const REACTIONS: &[&str] = &["👍", "👎", "❤️", "😂", "😮", "😢", "🙏", "🔥", "👏", "🤔"];
+    if !REACTIONS.contains(&input.emoji.as_str()) {
+        return Err((StatusCode::BAD_REQUEST, "Недопустимая реакция".into()));
+    }
+    let member: Option<(i64,)> = sqlx::query_as(
+        "SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
+    )
+    .bind(conversation_id)
+    .bind(user_id)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(db_err)?;
+    if member.is_none() {
+        return Err((StatusCode::FORBIDDEN, "Вы не участник этой беседы".into()));
+    }
+    let message: Option<(i64,)> =
+        sqlx::query_as("SELECT id FROM messages WHERE id = ? AND conversation_id = ?")
+            .bind(message_id)
+            .bind(conversation_id)
+            .fetch_optional(&state.pool)
+            .await
+            .map_err(db_err)?;
+    if message.is_none() {
+        return Err((StatusCode::NOT_FOUND, "Сообщение не найдено".into()));
+    }
+    let existed: Option<(i64,)> = sqlx::query_as(
+        "SELECT 1 FROM message_reactions WHERE message_id = ? AND user_id = ? AND emoji = ?",
+    )
+    .bind(message_id)
+    .bind(user_id)
+    .bind(&input.emoji)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(db_err)?;
+    if existed.is_some() {
+        sqlx::query("DELETE FROM message_reactions WHERE message_id = ? AND user_id = ? AND emoji = ?")
+            .bind(message_id).bind(user_id).bind(&input.emoji)
+            .execute(&state.pool).await.map_err(db_err)?;
+    } else {
+        // Один пользователь может навесить несколько разных реакций (до 10),
+        // но одинаковую эмодзи нельзя поставить дважды — повтор снимает её.
+        let mine: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM message_reactions WHERE message_id = ? AND user_id = ?",
+        )
+        .bind(message_id).bind(user_id).fetch_one(&state.pool).await.map_err(db_err)?;
+        if mine >= 10 {
+            return Err((StatusCode::CONFLICT, "Можно поставить не больше 10 реакций".into()));
+        }
+        sqlx::query("INSERT INTO message_reactions (message_id, user_id, emoji, created_at) VALUES (?, ?, ?, ?)")
+            .bind(message_id).bind(user_id).bind(&input.emoji).bind(now_ts())
+            .execute(&state.pool).await.map_err(db_err)?;
+    }
+    let rows: Vec<i64> = sqlx::query_scalar(
+        "SELECT user_id FROM conversation_members WHERE conversation_id = ?",
+    )
+    .bind(conversation_id)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(db_err)?;
+    let response = list_reaction_rows(&state.pool, user_id, message_id).await?;
+    broadcast(&state.tx, rows, serde_json::json!({
+        "type": "message_reactions",
+        "data": { "conversation_id": conversation_id, "message_id": message_id }
+    }));
+    Ok(Json(response))
+}
+
+async fn list_reaction_rows(
+    pool: &SqlitePool,
+    user_id: i64,
+    message_id: i64,
+) -> Result<Vec<serde_json::Value>, (StatusCode, String)> {
+    let rows: Vec<(String, i64, i64)> = sqlx::query_as(
+        "SELECT emoji, COUNT(*), SUM(CASE WHEN user_id = ? THEN 1 ELSE 0 END)
+         FROM message_reactions WHERE message_id = ? GROUP BY emoji ORDER BY emoji",
+    )
+    .bind(user_id)
+    .bind(message_id)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    Ok(rows.into_iter().map(|(emoji, count, mine)| serde_json::json!({
+        "emoji": emoji, "count": count, "mine": mine > 0
+    })).collect())
 }
 
 #[derive(Deserialize)]
@@ -5647,6 +6307,7 @@ async fn list_messages(
         i64,
         String,
         String,
+        String,
         Option<String>,
         String,
         String,
@@ -5656,7 +6317,8 @@ async fn list_messages(
         // Цвет роли берём из сервера, которому принадлежит канал. Каналы
         // сервера и личные переписки живут в одной таблице, поэтому сервер
         // ищем через LEFT JOIN: у личек его нет, и цвет просто остаётся пустым.
-        "SELECT m.id, m.conversation_id, m.user_id, u.username, u.avatar_emoji, u.badge,
+        "SELECT m.id, m.conversation_id, m.user_id, u.username,
+                COALESCE(NULLIF(u.display_name, ''), u.username), u.avatar_emoji, u.badge,
                 u.crypto_public_key, m.payload, m.created_at,
                 COALESCE(r.color, '')
          FROM messages m
@@ -5682,6 +6344,7 @@ async fn list_messages(
                 conversation_id,
                 user_id,
                 username,
+                display_name,
                 avatar_emoji,
                 badge,
                 crypto_public_key,
@@ -5700,18 +6363,44 @@ async fn list_messages(
                     conversation_id,
                     user_id,
                     username,
+                    display_name,
                     avatar_emoji,
                     badge,
                     role_color: (!role_color.is_empty()).then_some(role_color),
                     crypto_public_key,
                     payload,
                     created_at,
+                    reactions: Vec::new(),
                 }
             },
         )
         .collect();
 
     messages.reverse();
+    let floor_id = messages.first().map(|item| item.id).unwrap_or(i64::MAX);
+    let reaction_rows: Vec<(i64, String, i64, i64)> = sqlx::query_as(
+        "SELECT r.message_id, r.emoji, COUNT(*),
+                SUM(CASE WHEN r.user_id = ? THEN 1 ELSE 0 END)
+         FROM message_reactions r JOIN messages m ON m.id = r.message_id
+         WHERE m.conversation_id = ? AND m.id < ? AND m.id >= ?
+         GROUP BY r.message_id, r.emoji",
+    )
+    .bind(user_id)
+    .bind(conversation_id)
+    .bind(page.before.unwrap_or(i64::MAX))
+    .bind(floor_id)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(db_err)?;
+    let mut by_message: HashMap<i64, Vec<serde_json::Value>> = HashMap::new();
+    for (id, emoji, count, mine) in reaction_rows {
+        by_message.entry(id).or_default().push(serde_json::json!({
+            "emoji": emoji, "count": count, "mine": mine > 0
+        }));
+    }
+    for message in &mut messages {
+        message.reactions = by_message.remove(&message.id).unwrap_or_default();
+    }
     let mut headers = HeaderMap::new();
     headers.insert("x-belka-weekly-history", HeaderValue::from_static("1"));
     headers.insert("x-belka-history-floor", HeaderValue::from(history::floor(&state.pool).await.map_err(db_err)?));
@@ -5861,7 +6550,24 @@ async fn handle_socket(
                         }
                     }
                     // При переподключении клиент перечитает историю.
-                    Err(broadcast::error::RecvError::Lagged(_)) => break,
+                    Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                        // Всплеск событий (начало звонка, presence) не должен
+                        // рвать соединение: переподписываемся и продолжаем.
+                        // lagged-события приflake'ygg-сети могут прилетать тысячами —
+                        // логируем не чаще раза в минуту, иначе RAM-диск роутера забьётся.
+                        {
+                            use std::sync::atomic::Ordering;
+                            static LAG_LOG: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+                            let now = now_ts();
+                            let last = LAG_LOG.load(Ordering::Relaxed);
+                            if now - last >= 60
+                                && LAG_LOG.compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed).is_ok()
+                            {
+                                eprintln!("Belka: WebSocket lag, skipped {skipped} events");
+                            }
+                        }
+                        rx = state.tx.subscribe();
+                    }
                     Err(broadcast::error::RecvError::Closed) => break,
                 }
             }
@@ -5889,9 +6595,9 @@ async fn handle_socket(
 
     let last_socket = {
         let mut online = state.online.lock().await;
-        let count = online.get_mut(&user_id).expect("registered socket");
-        *count -= 1;
-        let empty = *count == 0;
+        let empty = online.get_mut(&user_id)
+            .map(|count| { *count = count.saturating_sub(1); *count == 0 })
+            .unwrap_or(false);
         if empty { online.remove(&user_id); }
         empty
     };
@@ -5926,9 +6632,20 @@ async fn publish_presence(state: &AppState, user: i64) {
          UNION SELECT CASE WHEN from_user=?1 THEN to_user ELSE from_user END
          FROM friend_requests WHERE status='accepted' AND (from_user=?1 OR to_user=?1)",
     ).bind(user).fetch_all(&state.pool).await.unwrap_or_default();
-    let online = state.online.lock().await.contains_key(&user);
+    let connected = state.online.lock().await.contains_key(&user);
+    let status: String = sqlx::query_scalar(
+        "SELECT CASE WHEN presence_status = 'invisible' THEN 'offline'
+                     ELSE presence_status END FROM users WHERE id = ?",
+    )
+        .bind(user)
+        .fetch_optional(&state.pool)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "online".into());
+    let online = connected && status != "offline";
     broadcast(&state.tx, recipients, serde_json::json!({
-        "type": "presence", "data": { "user_id": user, "online": online }
+        "type": "presence", "data": { "user_id": user, "online": online, "status": status }
     }));
 }
 
@@ -6080,6 +6797,30 @@ async fn handle_ws_command(
             }
             publish_voice(state, conversation_id).await;
         }
+        // Перископ-реакции: одно крошечное событие без БД и без WebRTC.
+        "voice_reaction" if joined_voice.contains(&conversation_id) => {
+            let Some(emoji) = command.get("emoji").and_then(|value| value.as_str()) else { return };
+            if emoji.chars().count() > 4 || emoji.chars().any(|ch| ch.is_control()) { return; }
+            let color = command.get("color").and_then(|value| value.as_str()).unwrap_or("");
+            let kind = command.get("kind").and_then(|value| value.as_str()).unwrap_or("heart");
+            if color.len() > 16 || color.chars().any(|ch| !(ch.is_ascii_hexdigit() || ch == '#')) { return; }
+            if kind.len() > 16 || !kind.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') { return; }
+            let live = {
+                let rooms = state.voice_users.lock().await;
+                rooms.get(&conversation_id).is_some_and(|room|
+                    room.get(&user_id).is_some_and(|seat| seat.socket == socket_id && !seat.reconnecting))
+            };
+            if !live { return; }
+            broadcast(
+                &state.tx,
+                voice_audience(state, conversation_id).await,
+                serde_json::json!({
+                    "type": "voice_reaction",
+                    "data": { "conversation_id": conversation_id, "from_user": user_id,
+                        "emoji": emoji, "color": color, "kind": kind }
+                }),
+            );
+        }
         "voice_activity" if joined_voice.contains(&conversation_id) => {
             let Some(speaking) = command["speaking"].as_bool() else { return };
             {
@@ -6214,7 +6955,7 @@ struct Claims {
 fn make_token(user_id: i64, username: &str, version: i64) -> String {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .unwrap()
+        .unwrap_or_default()
         .as_secs();
     let exp = (now + SESSION_MAX_AGE as u64) as usize;
     let mut nonce = [0; 16];
@@ -6234,6 +6975,10 @@ fn make_token(user_id: i64, username: &str, version: i64) -> String {
         &EncodingKey::from_secret(JWT_SECRET.get().expect("JWT secret not initialized")),
     )
     .expect("не удалось создать токен")
+}
+
+fn user_id_from_claims(claims: &Claims) -> i64 {
+    claims.sub.parse().unwrap_or(0)
 }
 
 fn decode_token(token: &str) -> Result<Claims, (StatusCode, String)> {
@@ -6296,6 +7041,34 @@ async fn update_profile(
         .await
         .map_err(db_err)?;
     Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct NicknameRequest { nickname: String }
+
+/// Смена отображаемого ника. Логин не меняется: на нём висят KDF, E2E-пины и вход.
+async fn change_nickname(
+    State(state): State<AppState>, headers: HeaderMap, Json(req): Json<NicknameRequest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let (id, _) = current_user(&headers, &state.pool).await?;
+    let nickname = req.nickname.trim();
+    if !valid_nickname(nickname) {
+        return Err(bad_request("Некорректный никнейм (2–32 символа, буквы, цифры, _ и -)"));
+    }
+    if !is_admin(&state.pool, id).await? {
+        let changed: i64 = sqlx::query_scalar("SELECT display_name_changed_at FROM users WHERE id = ?")
+            .bind(id).fetch_one(&state.pool).await.map_err(db_err)?;
+        if changed > 0 && now_ts() - changed < 3600 {
+            return Err(bad_request("Ник можно менять раз в час"));
+        }
+    }
+    sqlx::query("UPDATE users SET display_name = ?, display_name_changed_at = ? WHERE id = ?")
+        .bind(nickname).bind(now_ts()).bind(id).execute(&state.pool).await.map_err(db_err)?;
+    let recipients = account_audience(&state.pool, id, &[id]).await;
+    broadcast(&state.tx, recipients, serde_json::json!({
+        "type": "nickname_changed", "data": { "user_id": id, "nickname": nickname }
+    }));
+    Ok(Json(serde_json::json!({ "ok": true, "display_name": nickname })))
 }
 
 #[derive(Deserialize)]
@@ -6379,6 +7152,16 @@ async fn is_admin(pool: &SqlitePool, user_id: i64) -> Result<bool, (StatusCode, 
         .await
         .map_err(db_err)?;
     Ok(flag.is_some_and(|(value,)| value != 0))
+}
+
+/// Публичный номер аккаунта: 1..N без дыр. Внутренний users.id не трогаем —
+/// на нём висят JWT, E2E-конверты, ключевые пины и все связи в БД. После
+/// удаления аккаунта номера следующих пользователей «съезжают» сами.
+async fn account_number(pool: &SqlitePool, user_id: i64) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE id <= ?")
+        .bind(user_id)
+        .fetch_one(pool)
+        .await
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -6518,7 +7301,7 @@ async fn remove_user_badge(
         return Err(forbidden("Только администратор Belka"));
     }
     let kind = req.kind.trim();
-    if !matches!(kind, "artist" | "sponsor") {
+    if !matches!(kind, "artist" | "sponsor" | "tester") {
         return Err(bad_request("Такой значок снять нельзя"));
     }
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await.map_err(db_err)?;
@@ -6547,6 +7330,51 @@ async fn remove_user_badge(
     Ok(Json(serde_json::json!({ "ok": true, "badge": next_badge })))
 }
 
+#[derive(Deserialize)]
+struct GrantBadgePayload {
+    kind: String,
+}
+
+/// Выдача значка тестера — только администратором Belka. Пользователи не
+/// могут запросить его самостоятельно (в отличие от артиста/спонсора).
+async fn grant_user_badge(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(target): Path<i64>,
+    Json(req): Json<GrantBadgePayload>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let (actor, _) = current_user(&headers, &state.pool).await?;
+    if !is_admin(&state.pool, actor).await? {
+        return Err(forbidden("Только администратор Belka"));
+    }
+    let kind = req.kind.trim();
+    if kind != "tester" {
+        return Err(bad_request("Такой значок нельзя выдать"));
+    }
+    let row: Option<(Option<String>,)> = sqlx::query_as("SELECT badge FROM users WHERE id = ?")
+        .bind(target).fetch_optional(&state.pool).await.map_err(db_err)?;
+    let Some((badge,)) = row else {
+        return Err((StatusCode::NOT_FOUND, "Пользователь не найден".into()));
+    };
+    let next_badge = if badge.as_deref().unwrap_or_default().split('+').any(|value| value == kind) {
+        badge
+    } else {
+        Some(match badge.as_deref() {
+            Some(value) if !value.is_empty() => format!("{value}+{kind}"),
+            _ => kind.to_string(),
+        })
+    };
+    sqlx::query("UPDATE users SET badge = ? WHERE id = ?")
+        .bind(next_badge.as_deref()).bind(target)
+        .execute(&state.pool).await.map_err(db_err)?;
+    let recipients = account_audience(&state.pool, target, &[actor]).await;
+    broadcast(&state.tx, recipients, serde_json::json!({
+        "type": "badge_changed",
+        "data": { "user_id": target, "kind": kind, "badge": next_badge }
+    }));
+    Ok(Json(serde_json::json!({ "ok": true, "badge": next_badge })))
+}
+
 async fn delete_user_account(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -6559,19 +7387,60 @@ async fn delete_user_account(
     if !is_admin(&state.pool, actor).await? {
         return Err(forbidden("Только администратор Belka"));
     }
+    purge_account(&state, actor, target, false).await
+}
+
+#[derive(Deserialize)]
+struct DeleteMeInput {
+    password: String,
+    totp_code: Option<String>,
+}
+
+/// Полное удаление собственного аккаунта: пароль (и TOTP, если включён)
+/// подтверждают намерение. Каскад — общий с админским удалением.
+async fn delete_me(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<DeleteMeInput>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let (id, _) = current_user(&headers, &state.pool).await?;
+    let (hash, totp_enabled, totp_secret): (String, i64, Option<String>) = sqlx::query_as(
+        "SELECT password_hash, totp_enabled, totp_secret FROM users WHERE id = ?",
+    ).bind(id).fetch_one(&state.pool).await.map_err(db_err)?;
+    verify_password(req.password, hash).await?;
+    if totp_enabled != 0 {
+        let code = req.totp_code.unwrap_or_default();
+        totp_step(&state, id, totp_secret.as_deref(), &code).await?;
+    }
+    purge_account(&state, id, id, true).await
+}
+
+async fn purge_account(
+    state: &AppState, actor: i64, target: i64, self_delete: bool,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     let recipients = account_audience(&state.pool, target, &[actor]).await;
     let dm_ids: Vec<i64> = sqlx::query_scalar(
         "SELECT c.id FROM conversations c JOIN conversation_members m ON m.conversation_id = c.id
          WHERE m.user_id = ? AND c.kind = 'dm'",
     ).bind(target).fetch_all(&state.pool).await.unwrap_or_default();
     purge_voice_for_conversations(&state, &dm_ids).await;
+    // Голосовые удаляемого в групповых каналах: файл + строки. Делаем до
+    // транзакции — delete_voice_row работает через отдельный pool.
+    let group_voice: Vec<i64> = sqlx::query_scalar(
+        "SELECT v.id FROM voice_messages v JOIN messages m ON m.id = v.message_id WHERE m.user_id = ?",
+    ).bind(target).fetch_all(&state.pool).await.unwrap_or_default();
+    for voice_id in group_voice { delete_voice_row(&state, voice_id).await; }
+    let owned_channels: Vec<i64> = sqlx::query_scalar(
+        "SELECT c.id FROM conversations c JOIN servers s ON s.id = c.server_id WHERE s.owner_id = ?",
+    ).bind(target).fetch_all(&state.pool).await.unwrap_or_default();
+    purge_voice_for_conversations(&state, &owned_channels).await;
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await.map_err(db_err)?;
     let row: Option<(String, i64)> = sqlx::query_as("SELECT username, is_admin FROM users WHERE id = ?")
         .bind(target).fetch_optional(&mut *tx).await.map_err(db_err)?;
     let Some((username, target_is_admin)) = row else {
         return Err((StatusCode::NOT_FOUND, "Пользователь не найден".into()));
     };
-    if target_is_admin != 0 {
+    if target_is_admin != 0 && !self_delete {
         return Err(forbidden("Аккаунт администратора нельзя удалить"));
     }
     let deleted_dm_ids: Vec<i64> = sqlx::query_scalar(
@@ -6583,21 +7452,43 @@ async fn delete_user_account(
     let owned_servers: Vec<i64> = sqlx::query_scalar("SELECT id FROM servers WHERE owner_id = ?")
         .bind(target).fetch_all(&mut *tx).await.map_err(db_err)?;
 
-    // Серверы удаляемого не удаляем вместе с ним: они принадлежат сообществу,
-    // а не только аккаунту. Владение переходит действующему администратору.
-    for server_id in &owned_servers {
-        sqlx::query("UPDATE servers SET owner_id = ? WHERE id = ? AND owner_id = ?")
-            .bind(actor).bind(server_id).bind(target).execute(&mut *tx).await.map_err(db_err)?;
-        sqlx::query("DELETE FROM server_bans WHERE server_id = ? AND user_id = ?")
-            .bind(server_id).bind(actor).execute(&mut *tx).await.map_err(db_err)?;
-        sqlx::query(
-            "INSERT INTO server_members (server_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)
-             ON CONFLICT(server_id, user_id) DO UPDATE SET role = 'owner'",
-        ).bind(server_id).bind(actor).bind(now_ts()).execute(&mut *tx).await.map_err(db_err)?;
-        sqlx::query(
-            "INSERT OR IGNORE INTO conversation_members (conversation_id, user_id)
-             SELECT id, ? FROM conversations WHERE server_id = ?",
-        ).bind(actor).bind(server_id).execute(&mut *tx).await.map_err(db_err)?;
+    if self_delete {
+        // При самоудалении серверы владельца удаляются целиком вместе с
+        // каналами, сообщениями и голосовыми файлами.
+        for server_id in &owned_servers {
+            for query in [
+                "DELETE FROM message_reactions WHERE message_id IN (SELECT id FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE server_id = ?))",
+                "DELETE FROM conversation_invites WHERE conversation_id IN (SELECT id FROM conversations WHERE server_id = ?)",
+                "DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE server_id = ?)",
+                "DELETE FROM voice_mutes WHERE conversation_id IN (SELECT id FROM conversations WHERE server_id = ?)",
+                "DELETE FROM conversation_members WHERE conversation_id IN (SELECT id FROM conversations WHERE server_id = ?)",
+                "DELETE FROM conversations WHERE server_id = ?",
+                "DELETE FROM server_invites WHERE server_id = ?",
+                "DELETE FROM server_roles WHERE server_id = ?",
+                "DELETE FROM server_bans WHERE server_id = ?",
+                "DELETE FROM server_members WHERE server_id = ?",
+                "DELETE FROM servers WHERE id = ?",
+            ] {
+                sqlx::query(query).bind(server_id).execute(&mut *tx).await.map_err(db_err)?;
+            }
+        }
+    } else {
+        // Серверы удаляемого не удаляем вместе с ним: они принадлежат сообществу,
+        // а не только аккаунту. Владение переходит действующему администратору.
+        for server_id in &owned_servers {
+            sqlx::query("UPDATE servers SET owner_id = ? WHERE id = ? AND owner_id = ?")
+                .bind(actor).bind(server_id).bind(target).execute(&mut *tx).await.map_err(db_err)?;
+            sqlx::query("DELETE FROM server_bans WHERE server_id = ? AND user_id = ?")
+                .bind(server_id).bind(actor).execute(&mut *tx).await.map_err(db_err)?;
+            sqlx::query(
+                "INSERT INTO server_members (server_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)
+                 ON CONFLICT(server_id, user_id) DO UPDATE SET role = 'owner'",
+            ).bind(server_id).bind(actor).bind(now_ts()).execute(&mut *tx).await.map_err(db_err)?;
+            sqlx::query(
+                "INSERT OR IGNORE INTO conversation_members (conversation_id, user_id)
+                 SELECT id, ? FROM conversations WHERE server_id = ?",
+            ).bind(actor).bind(server_id).execute(&mut *tx).await.map_err(db_err)?;
+        }
     }
     sqlx::query("UPDATE server_invites SET created_by = ? WHERE created_by = ?")
         .bind(actor).bind(target).execute(&mut *tx).await.map_err(db_err)?;
@@ -6623,6 +7514,18 @@ async fn delete_user_account(
             sqlx::query(query).bind(id).execute(&mut *tx).await.map_err(db_err)?;
         }
     }
+    // Реакции удаляемого и реакции на его сообщения; блокировки и приглашения.
+    for query in [
+        "DELETE FROM message_reactions WHERE user_id = ?",
+        "DELETE FROM message_reactions WHERE message_id IN (SELECT id FROM messages WHERE user_id = ?)",
+        "DELETE FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?",
+        "DELETE FROM conversation_invites WHERE inviter_id = ? OR invitee_id = ?",
+    ] {
+        sqlx::query(query).bind(target).execute(&mut *tx).await.map_err(db_err)?;
+    }
+    // Все живые токены удаляемого перестают действовать сразу.
+    sqlx::query("UPDATE users SET auth_version = auth_version + 1 WHERE id = ?")
+        .bind(target).execute(&mut *tx).await.map_err(db_err)?;
     sqlx::query("DELETE FROM messages WHERE user_id = ?")
         .bind(target).execute(&mut *tx).await.map_err(db_err)?;
     sqlx::query("DELETE FROM conversation_members WHERE user_id = ?")
@@ -6633,8 +7536,19 @@ async fn delete_user_account(
     ).execute(&mut *tx).await.map_err(db_err)?;
     sqlx::query("DELETE FROM messages WHERE conversation_id NOT IN (SELECT id FROM conversations)")
         .execute(&mut *tx).await.map_err(db_err)?;
+    sqlx::query("DELETE FROM conversation_unreads WHERE user_id = ?")
+        .bind(target).execute(&mut *tx).await.map_err(db_err)?;
+    sqlx::query("DELETE FROM conversation_unreads WHERE conversation_id NOT IN (SELECT id FROM conversations)")
+        .execute(&mut *tx).await.map_err(db_err)?;
+    // Освобождаем место под следующий аккаунт с того же адреса.
+    let deleted_ip: String = sqlx::query_scalar("SELECT created_ip FROM users WHERE id = ?")
+        .bind(target).fetch_one(&mut *tx).await.unwrap_or_default();
     sqlx::query("DELETE FROM users WHERE id = ?")
         .bind(target).execute(&mut *tx).await.map_err(db_err)?;
+    if !deleted_ip.is_empty() {
+        sqlx::query("UPDATE registration_ips SET count = MAX(0, count - 1) WHERE ip = ?")
+            .bind(&deleted_ip).execute(&mut *tx).await.map_err(db_err)?;
+    }
     tx.commit().await.map_err(db_err)?;
 
     state.totp_attempts.lock().await.remove(&target);
@@ -7031,6 +7945,23 @@ async fn update_patch_note(
     Ok(StatusCode::NO_CONTENT)
 }
 
+async fn delete_patch_note(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(note_id): Path<i64>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let (id, _) = current_user(&headers, &state.pool).await?;
+    if !is_admin(&state.pool, id).await? {
+        return Err(forbidden("Только администратор Belka"));
+    }
+    let done = sqlx::query("DELETE FROM patch_notes WHERE id = ?")
+        .bind(note_id).execute(&state.pool).await.map_err(db_err)?;
+    if done.rows_affected() == 0 {
+        return Err((StatusCode::NOT_FOUND, "Патчноут не найден".into()));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn public_stats(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
@@ -7089,7 +8020,7 @@ async fn list_public_servers(
 ) -> Result<Json<Vec<PublicServer>>, (StatusCode, String)> {
     let (me_id, _) = current_user(&headers, &state.pool).await?;
     let rows: Vec<(i64, String, i64, String, i64, i64, i64)> = sqlx::query_as(
-        "SELECT s.id, s.name, s.owner_id, COALESCE(o.username, '—'),
+        "SELECT s.id, s.name, s.owner_id, COALESCE(NULLIF(o.display_name, ''), o.username, '—'),
                 (SELECT COUNT(*) FROM server_members m WHERE m.server_id = s.id),
                 s.created_at,
                 EXISTS(SELECT 1 FROM server_members m WHERE m.server_id = s.id AND m.user_id = ?)
@@ -7282,8 +8213,11 @@ fn cookie_header(token: &str, max_age: i64) -> HeaderMap {
 async fn rtc_config(headers: HeaderMap, State(state): State<AppState>) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     let (user, _) = current_user(&headers, &state.pool).await?;
     let limits_now = state.limits.read().await.clone();
+    // Пустой массив из deploy-юнитов означал «вообще без STUN/TURN» — WebRTC
+    // не мог пересечь NAT и соединение вставало на десятки секунд.
     let mut ice = std::env::var("BELKA_ICE_SERVERS").ok()
         .and_then(|value| serde_json::from_str::<Vec<serde_json::Value>>(&value).ok())
+        .filter(|rows| !rows.is_empty())
         .unwrap_or_else(|| vec![serde_json::json!({ "urls": "stun:stun.l.google.com:19302" })]);
     let host = if state.relay_tls && web::secure_cookies() {
         headers.get(axum::http::header::HOST).and_then(|host| host.to_str().ok())
@@ -7337,7 +8271,7 @@ fn random_invite_code() -> String {
 fn now_ts() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .unwrap()
+        .unwrap_or_default()
         .as_secs() as i64
 }
 

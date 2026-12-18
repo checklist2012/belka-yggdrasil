@@ -1057,6 +1057,7 @@ async fn main() {
         .route("/admin/settings", get(admin_settings_get).post(admin_settings_set))
         .route("/admin/cleanup-now", post(admin_cleanup_now))
         .route("/admin/update-check", get(admin_update_check))
+        .route("/admin/install-update", post(admin_install_update))
         .route("/admin/users/{id}/badge", post(remove_user_badge))
         .route("/admin/users/{id}/badge/grant", post(grant_user_badge))
         .route("/admin/users/{id}", delete(delete_user_account))
@@ -5513,6 +5514,37 @@ async fn github_latest_release(repo: &str, token: Option<&str>) -> Option<serde_
 /// версию лежащего APK с последними релизами GitHub (кэш — час, чтобы не
 /// ходить в API на каждый показ). Токен для приватных репозиториев:
 /// env BELKA_GITHUB_TOKEN или файл github-token в каталоге данных.
+/// Устанавливает все доступные обновления Belka с GitHub одной кнопкой.
+async fn admin_install_update(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let (id, _) = current_user(&headers, &state.pool).await?;
+    if !is_admin(&state.pool, id).await? {
+        return Err(forbidden("Только администратор Belka"));
+    }
+    let script = std::env::var("BELKA_UPDATER").unwrap_or_else(|_| {
+        #[cfg(feature = "watch")]
+        { "/usr/local/lib/belka-clearnet/updater.sh".to_string() }
+        #[cfg(not(feature = "watch"))]
+        { "/usr/libexec/belka-updater.sh".to_string() }
+    });
+    if !std::path::Path::new(&script).exists() {
+        return Err((StatusCode::NOT_FOUND, format!("Не найден скрипт обновления: {script}")));
+    }
+    let out = tokio::time::timeout(
+        std::time::Duration::from_secs(180),
+        tokio::process::Command::new("sh").arg(&script).output(),
+    ).await.map_err(|_| (StatusCode::GATEWAY_TIMEOUT, "Обновление слишком долгое".to_string()))?
+     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if !out.status.success() {
+        return Err((StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Обновление не удалось: {}", String::from_utf8_lossy(&out.stderr).trim())));
+    }
+    Ok(Json(serde_json::json!({ "ok": true, "output": text })))
+}
+
 async fn admin_update_check(
     State(state): State<AppState>,
     headers: HeaderMap,

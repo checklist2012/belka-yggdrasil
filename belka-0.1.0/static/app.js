@@ -4015,7 +4015,20 @@ $('#settings-backdrop').onclick = closeSettings;
 $('#settings-save').onclick = saveProfile;
 $('#adm-save')?.addEventListener('click', saveAdminLimits);
 $('#adm-clean-now')?.addEventListener('click', cleanupNow);
-$('#adm-check-updates')?.addEventListener('click', forceCheckUpdates);
+ $('#adm-check-updates')?.addEventListener('click', forceCheckUpdates);
+$('#adm-install-updates')?.addEventListener('click', async () => {
+    const status = $('#adm-status');
+    if (status) status.textContent = 'Установка обновлений…';
+    try {
+        const res = await api('/admin/install-update', 'POST', {});
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || 'Не удалось установить обновления');
+        if (status) status.textContent = 'Обновления установлены';
+        void forceCheckUpdates();
+    } catch (error) {
+        if (status) status.textContent = String(error.message || error);
+    }
+});
 // WebRTC даёт звук напрямую: выключаем релейную копию этого участника.
 // Мьютинг применяется в BelkaVoice.render() вместе с остальными правилами.
 document.addEventListener('belka-rtc-audio', (event) => {

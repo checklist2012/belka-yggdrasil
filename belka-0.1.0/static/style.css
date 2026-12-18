@@ -2446,3 +2446,4 @@ button:disabled {
 .chat.voice-room-open .video-panel:has(+ .call-chat:not(.hidden)) { flex: 0 1 45%; }
 .chat:has(.call-chat:not(.hidden)) { overflow-y: auto; }
 .call-chat { flex: 0 0 auto; min-height: 190px; max-height: 55%; }
+.message-avatar { display:inline-flex; align-items:center; justify-content:center; min-width:18px; height:18px; padding:0 3px; margin-right:5px; border-radius:6px; background:var(--surface); border:1px solid var(--border); font-size:12px; vertical-align:middle; }

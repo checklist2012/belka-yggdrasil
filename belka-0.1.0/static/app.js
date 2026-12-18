@@ -2456,7 +2456,7 @@ function messageElement(m) {
     if (m.reply && Number(m.reply.id) > 0) div.dataset.replyTo = String(m.reply.id);
     div.innerHTML = `
         <div class="meta">
-            <span class="author"></span><span class="message-time"> · ${formatTime(m.created_at)} · ${new Date(m.created_at * 1000).toLocaleDateString(document.documentElement.lang || 'en')}</span>
+            <span class="message-avatar">${escapeHtml(m.avatar_emoji || '')}</span><span class="author"></span><span class="message-time"> · ${formatTime(m.created_at)} · ${new Date(m.created_at * 1000).toLocaleDateString(document.documentElement.lang || 'en')}</span>
         </div>
         <div class="bubble">${escapeHtml(m.text)}</div>
     `;
@@ -2840,9 +2840,6 @@ function applyMessageAuthorGrouping(box) {
             && Number(previous.dataset.userId) > 0
             && Number(row.dataset.userId) > 0
             && previous.dataset.userId === row.dataset.userId
-            && Number(previous.dataset.minute) > 0
-            && Number(row.dataset.minute) > 0
-            && previous.dataset.minute === row.dataset.minute
             && !row.dataset.replyTo;
         row.classList.toggle('grouped', grouped);
         previous = row;

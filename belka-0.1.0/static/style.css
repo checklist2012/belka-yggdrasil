@@ -117,7 +117,7 @@ input:focus-visible {
     border: 1px solid var(--accent);
     border-radius: 12px;
 }
-.brand-mark svg { width: 44px; height: 44px; display: block; margin: auto; }
+.brand-mark svg { width: 52px; height: 52px; display: block; margin: auto; }
 button.server-icon svg { width: 24px; height: 24px; display: block; }
 #btn-home { color: var(--accent); }
 #btn-home.selected { color: var(--accent-ink); }

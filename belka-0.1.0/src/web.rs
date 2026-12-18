@@ -132,7 +132,7 @@ main{{width:min(100%,520px);padding:30px;background:var(--surface);border:1px so
 .extra{{font-size:13px;margin-top:12px;padding-top:12px;border-top:1px solid var(--outline)}}.extra a{{color:var(--accent)}}
 </style></head><body><main><div class="brand"><svg viewBox="20 30 60 40" aria-label="Belka" role="img"><circle cx="35" cy="42" r="4" fill="currentColor"/>
 <circle cx="65" cy="42" r="4" fill="currentColor"/>
-<path d="M46 50 L54 50 L50 54 Z" fill="currentColor"/>
+<path d="M45.5 49.5 L54.5 49.5 L50 55 Z" fill="currentColor"/>
 <path d="M50 53 L50 57 L45 62 M50 57 L55 62" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
 <h1 data-i18n="title">Перейдите на безопасное подключение</h1>
 <p data-i18n="description">Эта страница открыта по HTTP. В браузерах WebRTC разрешён только в защищённом контексте — HTTPS нужен для звонков, камеры и микрофона. HTTPS также необходим для защищённого WebSocket (WSS), через который приходят новые сообщения, статусы и события в реальном времени. Откройте Belka по HTTPS.</p>

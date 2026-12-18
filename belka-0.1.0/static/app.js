@@ -149,11 +149,20 @@ async function api(path, method = 'GET', body = null) {
     const headers = {};
     if (body) headers['Content-Type'] = 'application/json';
 
-    return fetch(path, {
-        method,
-        headers,
-        body: body ? JSON.stringify(body) : null,
-    });
+    // Без таймаута fetch, начатый в момент обрыва сети, висит вечно —
+    // из-за этого «Загрузка…» в чате никогда не сбрасывается.
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+        return await fetch(path, {
+            method,
+            headers,
+            signal: controller.signal,
+            body: body ? JSON.stringify(body) : null,
+        });
+    } finally {
+        clearTimeout(timeout);
+    }
 }
 
 async function errorText(res) {

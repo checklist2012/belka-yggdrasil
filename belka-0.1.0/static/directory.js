@@ -114,7 +114,7 @@ const BelkaDirectory = (() => {
             const titles = document.createElement('div');
             titles.className = 'profile-titles';
             const name = document.createElement('h3');
-            name.textContent = profile.username;
+            name.textContent = profile.display_name || profile.username;
             const id = document.createElement('span');
             id.className = 'profile-id';
             id.textContent = profile.account_no ? `#${profile.account_no}` : '';

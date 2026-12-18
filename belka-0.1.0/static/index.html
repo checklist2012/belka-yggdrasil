@@ -77,7 +77,7 @@
             </div>
             <section id="home-panel">
             <div class="sidebar-actions">
-                <button id="btn-new-room" class="secondary">+ Комната</button>
+                <button id="btn-new-room" class="secondary">+ Группа</button>
                 <button id="btn-new-dm" class="secondary">+ Личка</button>
             </div>
             <button id="btn-public-servers" class="secondary public-servers-button" type="button">
@@ -392,6 +392,13 @@
                 <option value="all">Все</option>
                 <option value="friends">Только друзья</option>
             </select>
+        </section>
+        <section class="settings-section">
+            <h3>Никнейм</h3>
+            <p class="ui-hint">Логин остаётся прежним — меняется только отображаемое имя. Раз в 7 дней.</p>
+            <label class="settings-label" for="settings-nickname">Отображаемое имя</label>
+            <input id="settings-nickname" type="text" minlength="2" maxlength="32" autocomplete="off">
+            <button id="settings-nickname-save" class="secondary" type="button">Сохранить ник</button>
         </section>
         <section class="settings-section">
             <h3>Значок</h3>

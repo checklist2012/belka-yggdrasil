@@ -19,7 +19,6 @@ network reachability) do not change the route contract.
 |---|---|---|
 | POST | `/register` | Create an account |
 | POST | `/login` | Start a session |
-| POST | `/join` | Join using the bootstrap/registration code |
 | GET | `/me` | Current account |
 | POST | `/me/presence` | Update presence |
 | POST | `/me/totp` | Configure TOTP |
@@ -107,7 +106,7 @@ encryption envelope formats.
 | GET | `/badge/requests` | List badge requests (admin) |
 | POST | `/badge/requests/{id}/review` | Review badge request (admin) |
 
-## Reactions and badges (2.42)
+## Reactions and badges
 
 - `POST /conversations/{id}/messages/{message_id}/reactions` accepts `{"emoji": "..."}`
   from one of `👍 👎 ❤️ 😂 😮 😢 🙏 🔥 👏 🤔`. The toggle is per emoji: posting the
@@ -133,7 +132,7 @@ authorization checks, response schemas and event names are defined next to each
 handler. This document intentionally avoids promising stable field-level schemas
 where the implementation does not declare a versioned API contract.
 
-## Deletion and accounts (2.43)
+## Deletion and accounts
 
 - Public account numbers are gap-free (`account_no` in `/me` and `/users/{id}/profile`);
   the internal `id` is immutable and remains the address for APIs, crypto envelopes and JWTs.

@@ -107,10 +107,14 @@ async fn main() {
         // Частые мелкие записи (сообщения и presence) не должны ждать друг
         // друга: busy_timeout снимает случайные "database is locked" при
         // параллельных запросах, а кэш держит горячие страницы в памяти.
-        .pragma("busy_timeout", "5000")
+        // WAL: писатель не ждёт читателей — без него частые BEGIN IMMEDIATE
+        // блокируют весь пул, и сервер выглядит как «зависший».
+        .pragma("journal_mode", "WAL")
+        .pragma("synchronous", "NORMAL")
+        .pragma("busy_timeout", "15000")
         .pragma("cache_size", "-4000");
     let pool = SqlitePoolOptions::new()
-        .max_connections(4)
+        .max_connections(8)
         .connect_with(options)
         .await
         .unwrap();
@@ -661,6 +665,11 @@ async fn main() {
     // Патчноуты 2.15–2.19: кратко о релизах Android/сайта, добавляются один раз.
     for (version, title, body) in [
         (
+            "2.44",
+            "Звонки, никнеймы и обновления",
+            "Сообщения одного автора столбятся без привязки к минуте: ника сверху нет, время и дата — внизу бабла. Добавление друга в личный звонок превращает его в групповой и звонит приглашённому. Исправлено микрофон: WebRTC больше не глушит рабочий WS-релей без реального звука; повтор offer/ICE при потере сигнала; grace-окно 12 секунд; STUN по умолчанию.\nСмена ника отделена от логина — E2E и друзья не ломаются. Голосовое после прослушивания исчезает у всех. Кнопка обновления сама выбирает совместимый с сервером APK с роутера или GitHub. Убраны мёртвый гостевой код и неиспользуемые строки; README описаны как текущее состояние, а не патчноуты.",
+        ),
+        (
             "2.43",
             "Удаление и обновления",
             "Публичный номер аккаунта теперь без дыр: после удаления пользователя номера следующих «съезжают», хотя внутренний id остаётся прежним (иначе ломаются E2E-ключи и сессии).\nПолное удаление: сервер чистит реакции, приглашения, блокировки, голосовые файлы и живые токены; кнопка «Проверить обновления» в Android снова скачивает APK с сервера; устранена ошибка, когда диалог обновления больше не открывался.\nДобавлено самоудаление аккаунта с паролем/TOTP в Android и на сайте, отзыв голосовых сообщений и удаление патчноутов.",
@@ -693,7 +702,7 @@ async fn main() {
         (
             "2.41",
             "Приглашения, история и интерфейс",
-            "В Android входящие заявки в друзья и приглашения в групповые беседы отображаются отдельными виджетами в соответствующих разделах. Участники групп видны в списке чатов; ответы «принять/отклонить» убирают приглашение из виджета. Удалён дублирующий пункт удаления сервера и показ технического ранга роли. История чата загружается автоматически при прокрутке вверх; у каждого сообщения остаются ник автора и дата/время. Информер HTTP объясняет, зачем для WebRTC и защищённого WebSocket (WSS) нужен HTTPS.",
+            "В Android входящие заявки в друзья и приглашения в групповые беседы отображаются отдельными виджетами в соответствующих разделах. Участники групп видны в списке чатов; ответы «принять/отклонить» убирают приглашение из виджета. Удалён дублирующий пункт удаления сервера и показ технического ранга роли. История чата загружается автоматически при прокрутке вверх; сообщения одного автора собираются в стопку, время и датапоказываются внизу. Информер HTTP объясняет, зачем для WebRTC и защищённого WebSocket (WSS) нужен HTTPS.",
         ),
         (
             "2.40.1",
@@ -842,7 +851,7 @@ async fn main() {
 
     // Канал рассылки сообщений. Число 100 — размер буфера:
     // сколько сообщений удерживать, если клиент отстал.
-    let (tx, _rx) = broadcast::channel::<String>(512);
+    let (tx, _rx) = broadcast::channel::<String>(4096);
 
     let limits = load_limits(&pool).await;
     let state = AppState {
@@ -1087,22 +1096,28 @@ struct UserResponse {
 /// X-Forwarded-For только от loopback-прокси, напрямую — реальный IP пира.
 /// Это не замена нормальной защиты, а дешёвый фильтр первого уровня:
 /// окно скользящее, чистка при каждом обращении (память не течёт).
-static RATE_HITS: std::sync::OnceLock<Mutex<std::collections::HashMap<String, std::collections::VecDeque<tokio::time::Instant>>>> =
-    std::sync::OnceLock::new();
+static RATE_HITS: std::sync::OnceLock<
+    Mutex<std::collections::HashMap<String, (std::collections::VecDeque<tokio::time::Instant>, tokio::time::Instant)>>,
+> = std::sync::OnceLock::new();
 
 async fn rate_says_ok(bucket: &str, ip: std::net::IpAddr, limit: usize, window: Duration) -> bool {
     let hits = RATE_HITS.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
     let key = format!("{bucket}:{ip}");
+    let now = tokio::time::Instant::now();
     let mut map = hits.lock().await;
-    let queue = map.entry(key).or_default();
-    let cutoff = tokio::time::Instant::now() - window;
-    while queue.front().is_some_and(|at| *at < cutoff) {
-        queue.pop_front();
+    // Ключи от подменённого X-Forwarded-For больше не живут вечно: чистим
+    // давние и ограничиваем размер, иначе флуд съедает всю память.
+    if map.len() > 10_000 {
+        map.retain(|_, (_, last)| now.duration_since(*last) < Duration::from_secs(600));
+        if map.len() > 10_000 { return false; }
     }
-    if queue.len() >= limit {
-        return false;
-    }
-    queue.push_back(tokio::time::Instant::now());
+    let cutoff = now - window;
+    let entry = map.entry(key).or_insert_with(|| (std::collections::VecDeque::new(), now));
+    entry.1 = now;
+    let queue = &mut entry.0;
+    while queue.front().is_some_and(|at| *at < cutoff) { queue.pop_front(); }
+    if queue.len() >= limit { return false; }
+    queue.push_back(now);
     true
 }
 
@@ -1154,7 +1169,10 @@ async fn register(
             .map(|hash| hash.to_string())
     })
     .await
-    .expect("password worker")
+    .unwrap_or_else(|error| {
+        eprintln!("Belka: password worker failed: {error}");
+        Err((StatusCode::INTERNAL_SERVER_ERROR, "Внутренняя ошибка сервера".to_string()))
+    })
     .map_err(|_| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -1400,7 +1418,10 @@ async fn verify_password(secret: String, hash: String) -> Result<(), (StatusCode
         })
     })
     .await
-    .expect("password worker");
+    .unwrap_or_else(|error| {
+        eprintln!("Belka: password worker failed: {error}");
+        false
+    });
     valid.then_some(()).ok_or_else(invalid_credentials)
 }
 
@@ -1634,118 +1655,8 @@ async fn logout(
         Err(error) => return Err(error),
     };
 
-    // Определяем, гость ли это (гость = нет пароля, password_hash = NULL).
-    let row: Option<(Option<String>,)> =
-        sqlx::query_as("SELECT password_hash FROM users WHERE id = ?")
-            .bind(user_id)
-            .fetch_optional(&state.pool)
-            .await
-            .map_err(db_err)?;
-
-    let is_guest = matches!(row, Some((None,)));
-
-    if is_guest {
-        delete_guest(&state.pool, user_id).await?;
-    } else {
-        let claims = decode_token(&token)?;
-        let digest = Sha256::digest(token.as_bytes());
-        let mut tx = state.pool.begin().await.map_err(db_err)?;
-        sqlx::query("DELETE FROM revoked_sessions WHERE expires_at < ?")
-            .bind(now_ts())
-            .execute(&mut *tx)
-            .await
-            .map_err(db_err)?;
-        sqlx::query("INSERT OR IGNORE INTO revoked_sessions (digest, expires_at) VALUES (?, ?)")
-            .bind(digest.as_slice())
-            .bind(claims.exp as i64 + SESSION_EXPIRY_LEEWAY)
-            .execute(&mut *tx)
-            .await
-            .map_err(db_err)?;
-        tx.commit().await.map_err(db_err)?;
-        broadcast(&state.tx, vec![user_id], serde_json::json!({ "type": "session_revoked" }));
-    }
-
     // Куку гасим тем же ответом, иначе следующий /me снова узнает человека.
     Ok((StatusCode::OK, cleared_cookie()))
-}
-
-// Полностью удаляет гостевой аккаунт и все его данные.
-async fn delete_guest(pool: &SqlitePool, user_id: i64) -> Result<(), (StatusCode, String)> {
-    // 1. Находим личные (dm) беседы, в которых участвует гость.
-    let dm_ids: Vec<(i64,)> = sqlx::query_as(
-        "SELECT c.id FROM conversations c
-         JOIN conversation_members m ON m.conversation_id = c.id
-         WHERE c.kind = 'dm' AND m.user_id = ?",
-    )
-    .bind(user_id)
-    .fetch_all(pool)
-    .await
-    .map_err(db_err)?;
-
-    // 2. Удаляем эти личные беседы вместе с сообщениями и участниками.
-    for (id,) in &dm_ids {
-        sqlx::query("DELETE FROM messages WHERE conversation_id = ?")
-            .bind(id)
-            .execute(pool)
-            .await
-            .map_err(db_err)?;
-        sqlx::query("DELETE FROM conversation_members WHERE conversation_id = ?")
-            .bind(id)
-            .execute(pool)
-            .await
-            .map_err(db_err)?;
-        sqlx::query("DELETE FROM conversations WHERE id = ?")
-            .bind(id)
-            .execute(pool)
-            .await
-            .map_err(db_err)?;
-    }
-
-    // 3. Убираем гостя из оставшихся (групповых) бесед.
-    sqlx::query("DELETE FROM conversation_members WHERE user_id = ?")
-        .bind(user_id)
-        .execute(pool)
-        .await
-        .map_err(db_err)?;
-
-    // 4. Удаляем сообщения гостя из групповых бесед.
-    sqlx::query("DELETE FROM messages WHERE user_id = ?")
-        .bind(user_id)
-        .execute(pool)
-        .await
-        .map_err(db_err)?;
-
-    // 5. Удаляем дружбы и заявки гостя.
-    sqlx::query("DELETE FROM friend_requests WHERE from_user = ? OR to_user = ?")
-        .bind(user_id)
-        .bind(user_id)
-        .execute(pool)
-        .await
-        .map_err(db_err)?;
-
-    // 6. Удаляем беседы, оставшиеся без участников.
-    sqlx::query(
-        "DELETE FROM conversations
-         WHERE id NOT IN (SELECT DISTINCT conversation_id FROM conversation_members)",
-    )
-    .execute(pool)
-    .await
-    .map_err(db_err)?;
-
-    // 7. Удаляем сообщения, чья беседа больше не существует.
-    sqlx::query("DELETE FROM messages WHERE conversation_id NOT IN (SELECT id FROM conversations)")
-        .execute(pool)
-        .await
-        .map_err(db_err)?;
-
-    // 8. Удаляем самого гостя.
-    sqlx::query("DELETE FROM users WHERE id = ?")
-        .bind(user_id)
-        .execute(pool)
-        .await
-        .map_err(db_err)?;
-
-    Ok(())
 }
 
 // ============================================================
@@ -5104,6 +5015,10 @@ fn parse_string_pool(chunk: &[u8]) -> Option<Vec<String>> {
                 len = ((len & 0x7FFF) << 16) | axml_u16(chunk, pos)? as usize;
                 pos += 2;
             }
+            if len > 65_536 {
+                // Битый/злонамеренный APK не должен выделить гигабайты.
+                return None;
+            }
             let mut units = Vec::with_capacity(len);
             for j in 0..len {
                 units.push(axml_u16(chunk, pos + j * 2)?);
@@ -5399,7 +5314,7 @@ fn instances_file_cached(
 
 /// Версия этого сервера. Поддерживать вровень с релизом (тот же номер,
 /// что у Android versionName), сверяется в /admin/update-check.
-const SERVER_VERSION: &str = "2.43";
+const SERVER_VERSION: &str = "2.44";
 
 fn version_tuple(text: &str) -> Option<(u64, u64, u64)> {
     let clean = text.trim().trim_start_matches('v');
@@ -5927,6 +5842,7 @@ async fn send_message(
         id,
         conversation_id,
         user_id,
+        display_name: username.clone(),
         username,
         avatar_emoji,
         badge,
@@ -6285,16 +6201,18 @@ async fn list_messages(
         .collect();
 
     messages.reverse();
+    let floor_id = messages.first().map(|item| item.id).unwrap_or(i64::MAX);
     let reaction_rows: Vec<(i64, String, i64, i64)> = sqlx::query_as(
         "SELECT r.message_id, r.emoji, COUNT(*),
                 SUM(CASE WHEN r.user_id = ? THEN 1 ELSE 0 END)
          FROM message_reactions r JOIN messages m ON m.id = r.message_id
-         WHERE m.conversation_id = ? AND m.id < ?
+         WHERE m.conversation_id = ? AND m.id < ? AND m.id >= ?
          GROUP BY r.message_id, r.emoji",
     )
     .bind(user_id)
     .bind(conversation_id)
     .bind(page.before.unwrap_or(i64::MAX))
+    .bind(floor_id)
     .fetch_all(&state.pool)
     .await
     .map_err(db_err)?;
@@ -6456,7 +6374,12 @@ async fn handle_socket(
                         }
                     }
                     // При переподключении клиент перечитает историю.
-                    Err(broadcast::error::RecvError::Lagged(_)) => break,
+                    Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                        // Всплеск событий (начало звонка, presence) не должен
+                        // рвать соединение: переподписываемся и продолжаем.
+                        eprintln!("Belka: WebSocket lag, skipped {skipped} events");
+                        rx = state.tx.subscribe();
+                    }
                     Err(broadcast::error::RecvError::Closed) => break,
                 }
             }
@@ -6484,8 +6407,9 @@ async fn handle_socket(
 
     let last_socket = {
         let mut online = state.online.lock().await;
-        let count = online.get_mut(&user_id).expect("registered socket");
-        *count -= 1;
+        if let Some(count) = online.get_mut(&user_id) {
+            *count = count.saturating_sub(1);
+        }
         let empty = *count == 0;
         if empty { online.remove(&user_id); }
         empty
@@ -6820,7 +6744,7 @@ struct Claims {
 fn make_token(user_id: i64, username: &str, version: i64) -> String {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .unwrap()
+        .unwrap_or_default()
         .as_secs();
     let exp = (now + SESSION_MAX_AGE as u64) as usize;
     let mut nonce = [0; 16];
@@ -8035,8 +7959,11 @@ fn cookie_header(token: &str, max_age: i64) -> HeaderMap {
 async fn rtc_config(headers: HeaderMap, State(state): State<AppState>) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     let (user, _) = current_user(&headers, &state.pool).await?;
     let limits_now = state.limits.read().await.clone();
+    // Пустой массив из deploy-юнитов означал «вообще без STUN/TURN» — WebRTC
+    // не мог пересечь NAT и соединение вставало на десятки секунд.
     let mut ice = std::env::var("BELKA_ICE_SERVERS").ok()
         .and_then(|value| serde_json::from_str::<Vec<serde_json::Value>>(&value).ok())
+        .filter(|rows| !rows.is_empty())
         .unwrap_or_else(|| vec![serde_json::json!({ "urls": "stun:stun.l.google.com:19302" })]);
     let host = if state.relay_tls && web::secure_cookies() {
         headers.get(axum::http::header::HOST).and_then(|host| host.to_str().ok())
@@ -8090,7 +8017,7 @@ fn random_invite_code() -> String {
 fn now_ts() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .unwrap()
+        .unwrap_or_default()
         .as_secs() as i64
 }
 

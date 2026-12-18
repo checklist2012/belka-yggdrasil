@@ -2,7 +2,9 @@ use super::*;
 use serde_json::{Value, json};
 
 pub const GROUP_CAPACITY: i64 = 20;
-pub const RECONNECT_GRACE: Duration = Duration::from_secs(60);
+/// Слишком долгий grace заставлял web-script ждать минуту после обрыва,
+/// пока voice_signal и медиа молча отбрасывались для reconnecting-пира.
+pub const RECONNECT_GRACE: Duration = Duration::from_secs(12);
 
 struct Call {
     owner: i64,
@@ -207,13 +209,19 @@ async fn accept(
     if !group {
         direct_call_allowed(state, id, user).await?;
     }
-    let mut calls = state.calls.0.lock().await;
-    if calls
-        .iter()
-        .any(|(other, call)| *other != id && call.participants.contains_key(&user))
-    {
-        return Err(bad_request("Сначала выйдите из текущего звонка"));
+    // Пользователя позвали в групповой звонок, пока он был в другом:
+    // завершаем старый звонок и даем принять новый, а не отказываем.
+    let other_calls: Vec<i64> = {
+        let calls = state.calls.0.lock().await;
+        calls.iter()
+            .filter(|(other, call)| **other != id && call.participants.contains_key(&user))
+            .map(|(other, _)| *other)
+            .collect()
+    };
+    for other in other_calls {
+        leave(state, other, user, None).await;
     }
+    let mut calls = state.calls.0.lock().await;
     let call = calls
         .get_mut(&id)
         .filter(|c| c.audience.contains(&user))
@@ -458,6 +466,22 @@ async fn add(
     .await
     .map_err(db_err)?
     .ok_or_else(|| bad_request("Приглашать в звонок можно друзей"))?;
+    // Проверяем состояние звонка ДО записи в БД: иначе при ошибке
+    // останутся осиротевшие группы и лишние строки участников.
+    {
+        let calls = state.calls.0.lock().await;
+        let call = calls
+            .get(&id)
+            .filter(|c| c.active && c.participants.get(&user) == Some(&socket))
+            .ok_or_else(|| forbidden("Сначала подключитесь к звонку"))?;
+        if friend == user || call.participants.contains_key(&friend) {
+            return Err(bad_request("Этот пользователь уже в звонке"));
+        }
+        let room_limit = state.limits.read().await.voice_room_limit.max(1) as usize;
+        if call.participants.len() >= room_limit {
+            return Err(bad_request(&format!("В звонке уже {room_limit} участников")));
+        }
+    }
     // Не держим глобальный лок звонков на время SQLite-транзакции:
     // иначе все остальные команды звонка встают в очередь записью.
     let mut tx = state
@@ -471,10 +495,14 @@ async fn add(
             .fetch_all(&mut *tx)
             .await
             .map_err(db_err)?;
+    // Участник беседы, которого добавляют в звонок, НЕ должен блокироваться:
+    // ему нужно позвонить. Запрещаем только реальный лимит группы и случай,
+    // когда его уже нет смысла добавлять в беседу (credits ниже).
+    let already_member = members.contains(&friend);
     let group_limit = state.limits.read().await.group_limit as usize;
-    if members.contains(&friend) || members.len() >= group_limit {
+    if !already_member && members.len() >= group_limit {
         return Err(bad_request(&format!(
-            "Друг уже в группе или достигнут лимит в {group_limit} человек"
+            "Достигнут лимит участников беседы в {group_limit} человек"
         )));
     }
     let title = name.unwrap_or_else(|| format!("Группа · {display}"));
@@ -500,12 +528,14 @@ async fn add(
         .map_err(db_err)?;
         new_id
     };
-    sqlx::query("INSERT INTO conversation_members (conversation_id,user_id) VALUES (?,?)")
-        .bind(dest)
-        .bind(friend)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_err)?;
+    if !already_member {
+        sqlx::query("INSERT INTO conversation_members (conversation_id,user_id) VALUES (?,?)")
+            .bind(dest)
+            .bind(friend)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?;
+    }
     tx.commit().await.map_err(db_err)?;
     let mut calls = state.calls.0.lock().await;
     let call = calls
@@ -519,7 +549,7 @@ async fn add(
         calls.insert(dest, call);
     }
     drop(calls);
-    let audience = members.iter().copied().chain([friend]);
+    let audience: std::collections::HashSet<i64> = members.iter().copied().chain([friend]).collect();
     event(
         state,
         audience,

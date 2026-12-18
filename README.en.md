@@ -29,24 +29,11 @@ not on someone else's cloud. Registration needs only a nickname and a password �
 no e-mail, no phone number. Below: what Belka can do from a user's perspective
 first, then the architecture and the self-deploying installer.
 
-## What's new in 2.43
-
-- **Gap-free account numbers**: when an account is deleted, later public numbers shift down (11 becomes 10). The internal id stays unchanged, so old messages, keys and sessions keep working.
-- **Real full delete**: the server now removes reactions, invites, blocks, voice files and live tokens. Self-delete with password/TOTP is available in Android and on the web.
-- **Voice recall**: the sender can delete their voice message for everyone from the context menu; the server removes both the file and the message row.
-- **Update check**: the Android button downloads the APK hosted by the server (data dir or USB flash) again; the update dialog is no longer suppressed after an automatic check.
-- **Patch notes**: admins can delete "What's new" entries.
-## What's new in 2.42
-
-- **Group members**: the participant list no longer disappears when reopening a chat, returning from a call or loading history.
-- **Replies**: the shortened quote is clickable and jumps to the original message with a highlight.
-- **Reactions**: 👎, 👏 and 🤔 added; up to 10 different reactions per message, your own highlighted.
-- **Tester badge**: "🧪 Tester" in profiles with grant/revoke controls for admins (`POST /admin/users/{id}/badge/grant`).
-- **HTTP page on 8081**: the HTTPS notice now uses Belka's UI colors and logo — white button accent, website-matching background, no plain "BELKA" text.
-- **OpenWrt installer**: the missing TLS helper is shipped, service rollback and `v`-prefixed version normalization fixed.
-- **Android files**: uploads on a Yggdrasil instance go directly from the phone's IP, bypassing the built-in yggstack/SOCKS5.
-
 ## Features
+- **Messages and reactions**: consecutive messages from one author stack without repeating the nickname; time/date are minimal at the bottom; up to 10 reactions including 👎; reply quotes are clickable.
+- **Calls**: adding a friend to a running call turns a 1:1 call into a group call and rings the invitee; reconnect grace is 12 seconds.
+- **Accounts**: gap-free public numbers, nickname separate from login, full self-delete. The HTTP page on 8081 uses Belka accents and logo.
+
 - **UI in four languages** — Russian, English, Chinese and Hindi; the language follows your system locale or can be picked in settings.
 - **Admin limits & cleanup** — a Belka administrator tunes instance limits (message length, messages per chat before wipe, channels, voice, groups), toggles weekly auto-cleanup and can wipe all messages now; same in Android.
 - **WebRTC (experimental)** — an administrator enables P2P media with one checkbox; Android and web connect directly (SDP/ICE via `voice_signal`), with the websocket relay as fallback.
@@ -212,7 +199,7 @@ curl -fsSL https://raw.githubusercontent.com/checklist2012/belka-yggdrasil/main/
 Breakdown: `curl -fsSL …` downloads the script from GitHub, `| sh` runs it.
 The script works without questions and without editing the file; optional
 settings via env before the command: `BELKA_REPO=owner/belka-yggdrasil`
-(your fork), `BELKA_RELEASE=v2.38` (a specific version instead of the freshest).
+(your fork), `BELKA_RELEASE=<version>` (a specific version instead of the freshest).
 
 ### Step 2. What the installer does next (in order)
 

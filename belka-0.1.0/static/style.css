@@ -2416,3 +2416,8 @@ button:disabled {
 }
 .chat-tools { column-gap: 12px; }
 #room-invite { margin-left: 6px; }
+/* Сообщения одного автора в минуту — одна стопка без повтора ника/даты. */
+.message.grouped .meta { display: none; }
+.message.grouped { margin-top: -6px; }
+.message .bubble .message-time { margin-top: 5px; text-align: right; font-size: 10px; color: var(--text-muted); }
+.ui-modal-open .return-to-call { display: none; }

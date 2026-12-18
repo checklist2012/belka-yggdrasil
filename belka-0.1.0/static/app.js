@@ -219,7 +219,13 @@ function connectWs() {
             setTimeout(async () => {
                 if (totpChanging || ws || !cryptoSession) return;
                 try {
-                    if ((await api('/me')).status === 401) {
+                    // Проверка сессии не должна вечно блокировать reconnect:
+                    // при полуоткрытом соединении /me висит, и звонок «не встаёт».
+                    const me = await Promise.race([
+                        api('/me'),
+                        new Promise((resolve) => setTimeout(() => resolve(null), 3000)),
+                    ]);
+                    if (me?.status === 401) {
                         await logout();
                         $('#login-error').textContent = 'Сеанс завершён. Войдите снова.';
                         return;
@@ -2320,6 +2326,7 @@ $('#older-messages').onclick = async () => {
             box.scrollTop = Math.max(0, box.scrollTop - removedHeight);
             excess--;
         }
+        applyMessageAuthorGrouping(box);
         hasOlderMessages = rows.length === 100;
         loadedEarlier = true;
         button.classList.toggle('hidden', !hasOlderMessages);
@@ -2365,6 +2372,7 @@ async function appendLiveMessage(message) {
     const next = [...box.children].find((item) => Number(item.dataset.id) > message.id);
     box.insertBefore(messageElement(decoded), next || null);
     if (!rtcConfig.weeklyHistory && box.childElementCount > 100) box.firstElementChild.remove();
+    applyMessageAuthorGrouping(box);
     if (atBottom) box.scrollTop = box.scrollHeight;
 }
 
@@ -2376,10 +2384,10 @@ function messageElement(m) {
     div.dataset.id = m.id;
     div.dataset.userId = m.user_id;
     div.dataset.minute = Math.floor(m.created_at / 60);
+    if (m.reply && Number(m.reply.id) > 0) div.dataset.replyTo = String(m.reply.id);
     div.innerHTML = `
         <div class="meta">
-            <span class="author"></span>
-        · ${formatTime(m.created_at)} · ${new Date(m.created_at * 1000).toLocaleDateString(document.documentElement.lang || 'en')}
+            <span class="author"></span><span class="message-time"> · ${formatTime(m.created_at)} · ${new Date(m.created_at * 1000).toLocaleDateString(document.documentElement.lang || 'en')}</span>
         </div>
         <div class="bubble">${escapeHtml(m.text)}</div>
     `;
@@ -2402,7 +2410,7 @@ function messageElement(m) {
         }
         div.querySelector('.bubble').before(quote);
     }
-    const author = BelkaDirectory.link(m.user_id, `${m.avatar_emoji} ${m.username}`, activeServerId, m.role_color);
+    const author = BelkaDirectory.link(m.user_id, `${m.avatar_emoji} ${m.display_name || m.username}`, activeServerId, m.role_color);
     div.querySelector('.author').append(author);
     appendInviteCards(div, m.text);
     appendFileCards(div, m.text);
@@ -2745,10 +2753,17 @@ function renderMessages(messages) {
 function applyMessageAuthorGrouping(box) {
     let previous = null;
     for (const row of box.querySelectorAll('.message')) {
-        const grouped = previous
+        const grouped = Boolean(previous)
+            && Number(previous.dataset.id) > 0
+            && Number(row.dataset.id) > 0
+            && Number(previous.dataset.userId) > 0
+            && Number(row.dataset.userId) > 0
             && previous.dataset.userId === row.dataset.userId
-            && previous.dataset.minute === row.dataset.minute;
-        row.querySelector('.author').classList.toggle('hidden', Boolean(grouped));
+            && Number(previous.dataset.minute) > 0
+            && Number(row.dataset.minute) > 0
+            && previous.dataset.minute === row.dataset.minute
+            && !row.dataset.replyTo;
+        row.classList.toggle('grouped', grouped);
         previous = row;
     }
 }
@@ -3351,6 +3366,22 @@ function renderSettings() {
     if (policy) policy.value = myProfile.dm_policy || 'all';
     const presence = $('#settings-presence');
     if (presence) presence.value = myProfile.presence_status || 'online';
+    const nicknameInput = $('#settings-nickname');
+    if (nicknameInput) nicknameInput.value = myProfile.display_name || myProfile.username;
+    const nicknameSave = $('#settings-nickname-save');
+    if (nicknameSave) nicknameSave.onclick = async () => {
+        const nickname = nicknameInput.value.trim();
+        if (nickname.length < 2) { toast('Ник слишком короткий', 'error'); return; }
+        nicknameSave.disabled = true;
+        try {
+            const res = await api('/me/nickname', 'POST', { nickname });
+            if (!res.ok) throw new Error(await errorText(res));
+            myProfile.display_name = nickname;
+            toast('Никнейм обновлён');
+            loadProfile?.();
+        } catch (error) { toast(error.message, 'error'); }
+        finally { nicknameSave.disabled = false; }
+    };
     const badgeState = $('#settings-badge-state');
     if (badgeState) {
         badgeState.textContent = myProfile.badge?.split('+').includes('sponsor')

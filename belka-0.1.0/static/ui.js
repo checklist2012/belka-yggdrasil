@@ -33,6 +33,9 @@ const BelkaUI = (() => {
     function sync() {
         const node = ensureLayer();
         const open = stack.length > 0;
+        // Плавающая кнопка «Вернуться в звонок» перекрывала пункты меню
+        // сообщения (в частности отзыв голосового) — прячем её под модалкой.
+        document.body.classList.toggle('ui-modal-open', open);
         node.hidden = !open;
         document.body.classList.toggle('ui-blocked', open);
         if (!open) node.replaceChildren();

@@ -2398,6 +2398,8 @@ button:disabled {
 @keyframes voice-reaction-fly { from { transform: translate(0, 0) scale(.7); opacity: 0; } 15% { opacity: 1; } to { transform: translate(var(--dx, 0), -60vh) scale(1.4) rotate(var(--spin, 0deg)); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { 
 
+}
+
 /* Фоновые темы: ровно три ряда по четыре, выбранная — ярко выделена. */
 .theme-swatches { display: grid; grid-template-columns: repeat(3, 34px); gap: 10px; margin-top: 10px; justify-content: start; }
 .theme-swatch { width: 34px; height: 34px; border: 2px solid transparent; border-radius: 10px; cursor: pointer;

@@ -254,8 +254,9 @@ const BelkaVoice = (() => {
     // Реакции остаются простыми: кнопка отправляет эмодзи, без «перископных» частиц.
     function react(emoji, button) {
         const palette = REACTION_COLORS;
-        const current = button?.style.getPropertyValue('--reaction-color') || palette[0];
-        const color = palette[(palette.indexOf(current.trim()) + 1 + palette.length) % palette.length];
+        const current = button?.style.getPropertyValue('--reaction-color') || '';
+        const at = palette.indexOf(current.trim());
+        const color = palette[(at + 1) % palette.length];
         if (button) button.style.setProperty('--reaction-color', color);
         if (typeof sendWsCommand === 'function') {
             sendWsCommand({ type: 'voice_reaction', conversation_id: voiceConversationId, emoji, color,
@@ -276,8 +277,6 @@ const BelkaVoice = (() => {
         const spotlight = $('#voice-focus');
         $('.chat').classList.toggle('voice-room-open', room);
         panel.classList.toggle('hidden', !room && !inCall && !preview);
-    const stageReactions = Boolean(stage) && (room || inCall);
-    document.getElementById('voice-reactions')?.classList.toggle('hidden', !stageReactions);
         panel.classList.toggle('voice-dm', inCall || preview);
         panel.classList.toggle('voice-preview', preview);
         $('#voice-join-group').classList.toggle('hidden', !preview);
@@ -301,6 +300,8 @@ const BelkaVoice = (() => {
             ? (cameras.find(({ user_id }) => user_id !== myId) || cameras[0])?.user_id ?? null : null;
         const camera = cameraFocus ?? automaticCamera;
         const stage = focus !== null ? 'screen' : camera !== null ? 'camera' : null;
+        const stageReactions = Boolean(stage) && (room || inCall);
+        document.getElementById('voice-reactions')?.classList.toggle('hidden', !stageReactions);
         const target = focus ?? camera;
         const ordered = stage ? [...current.slice(1), ...current.slice(0, 1)] : current;
         for (const member of ordered) {

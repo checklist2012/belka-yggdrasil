@@ -1319,9 +1319,9 @@ async fn register(
     }
     // Не более двух аккаунтов с одного адреса (первый админ не считается).
     if !bootstrap_admin {
-        let registered: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM registration_ips WHERE ip = ?")
-            .bind(&ip_key).fetch_one(&mut *tx).await.map_err(db_err)?;
-        if registered >= 2 {
+        let registered: Option<i64> = sqlx::query_scalar("SELECT count FROM registration_ips WHERE ip = ?")
+            .bind(&ip_key).fetch_optional(&mut *tx).await.map_err(db_err)?;
+        if registered.unwrap_or(0) >= 2 {
             return Err((StatusCode::TOO_MANY_REQUESTS,
                 "У вас уже есть два аккаунта — удалите или попросите администратора удалить один из них".to_string()));
         }
@@ -1786,11 +1786,15 @@ async fn logout(
     let Some(token) = session_token(&headers) else {
         return Ok((StatusCode::OK, cleared_cookie()));
     };
-    let (user_id, _, _) = match user_from_token(&token, &state.pool).await {
-        Ok(user) => user,
-        Err((StatusCode::UNAUTHORIZED, _)) => return Ok((StatusCode::OK, cleared_cookie())),
-        Err(error) => return Err(error),
-    };
+    if let Ok(claims) = decode_token(&token) {
+        let digest = Sha256::digest(token.as_bytes());
+        let _ = sqlx::query("INSERT OR REPLACE INTO revoked_sessions (digest, expires_at) VALUES (?, ?)")
+            .bind(digest.as_slice()).bind(claims.exp as i64)
+            .execute(&state.pool).await.map_err(db_err)?;
+        broadcast(&state.tx, vec![user_id_from_claims(&claims)], serde_json::json!({
+            "type": "session_revoked", "data": {}
+        }));
+    }
 
     // Куку гасим тем же ответом, иначе следующий /me снова узнает человека.
     Ok((StatusCode::OK, cleared_cookie()))
@@ -6982,6 +6986,10 @@ fn make_token(user_id: i64, username: &str, version: i64) -> String {
     .expect("не удалось создать токен")
 }
 
+fn user_id_from_claims(claims: &Claims) -> i64 {
+    claims.sub.parse().unwrap_or(0)
+}
+
 fn decode_token(token: &str) -> Result<Claims, (StatusCode, String)> {
     decode::<Claims>(
         token,
@@ -7536,6 +7544,10 @@ async fn purge_account(
              SELECT 1 FROM conversation_members m WHERE m.conversation_id = conversations.id)",
     ).execute(&mut *tx).await.map_err(db_err)?;
     sqlx::query("DELETE FROM messages WHERE conversation_id NOT IN (SELECT id FROM conversations)")
+        .execute(&mut *tx).await.map_err(db_err)?;
+    sqlx::query("DELETE FROM conversation_unreads WHERE user_id = ?")
+        .bind(target).execute(&mut *tx).await.map_err(db_err)?;
+    sqlx::query("DELETE FROM conversation_unreads WHERE conversation_id NOT IN (SELECT id FROM conversations)")
         .execute(&mut *tx).await.map_err(db_err)?;
     // Освобождаем место под следующий аккаунт с того же адреса.
     let deleted_ip: String = sqlx::query_scalar("SELECT created_ip FROM users WHERE id = ?")

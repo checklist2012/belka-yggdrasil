@@ -4,7 +4,10 @@ const BelkaDirectory = (() => {
     let active = null;
     let request = 0;
     let members = [];
-    let expanded = !window.matchMedia?.('(max-width: 860px)').matches;
+    let expanded = (() => {
+        try { const saved = localStorage.getItem('belka:roster-expanded'); if (saved !== null) return saved === '1'; } catch (_) {}
+        return !window.matchMedia?.('(max-width: 860px)').matches;
+    })();
 
     function status(online) {
         const value = typeof online === 'string' ? online : (online ? 'online' : 'offline');
@@ -173,7 +176,7 @@ const BelkaDirectory = (() => {
                 heading.textContent = 'Администрирование';
                 admin.append(heading);
                 const badges = (profile.badge || '').split('+').filter(Boolean);
-                for (const [kind, label] of [['artist', 'Снять значок артиста'], ['sponsor', 'Снять значок спонсора']]) {
+                for (const [kind, label] of [['artist', 'Снять значок артиста'], ['sponsor', 'Снять значок спонсора'], ['tester', 'Снять значок тестера']]) {
                     if (!badges.includes(kind)) continue;
                     const button = document.createElement('button');
                     button.type = 'button';
@@ -196,13 +199,36 @@ const BelkaDirectory = (() => {
                             renderBadges();
                             positionProfile();
                             if (user === myId) window.loadProfile?.();
-                            toast(kind === 'artist' ? 'Значок артиста снят' : 'Значок спонсора снят');
+                            toast(BelkaI18n.t(kind === 'artist' ? 'Значок артиста снят' : kind === 'sponsor' ? 'Значок спонсора снят' : 'Значок тестера снят'));
                         } catch (error) {
                             button.disabled = false;
                             toast(error.message, 'error');
                         }
                     };
                     admin.append(button);
+                }
+                if (!badges.includes('tester')) {
+                    const grantTester = document.createElement('button');
+                    grantTester.type = 'button';
+                    grantTester.className = 'ui-button';
+                    grantTester.textContent = BelkaI18n.t('Выдать значок тестера');
+                    grantTester.onclick = async () => {
+                        grantTester.disabled = true;
+                        try {
+                            const res = await api(`/admin/users/${user}/badge/grant`, 'POST', { kind: 'tester' });
+                            if (!res.ok) throw new Error(await errorText(res));
+                            const data = await res.json().catch(() => ({}));
+                            profile.badge = data.badge ?? 'tester';
+                            renderBadges();
+                            positionProfile();
+                            toast(BelkaI18n.t('Значок тестера выдан'));
+                            if (user === myId) window.loadProfile?.();
+                        } catch (error) {
+                            grantTester.disabled = false;
+                            toast(error.message, 'error');
+                        }
+                    };
+                    admin.append(grantTester);
                 }
                 if (!profile.is_admin && user !== myId) {
                     const grant = document.createElement('button');
@@ -311,6 +337,7 @@ const BelkaDirectory = (() => {
 
     function toggle() {
         expanded = !expanded;
+        try { localStorage.setItem('belka:roster-expanded', expanded ? '1' : '0'); } catch (_) {}
         sync();
         if (expanded) refresh();
     }

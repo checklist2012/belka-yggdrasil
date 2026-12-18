@@ -29,7 +29,7 @@ cp "$HERE/tlswrap" "$SBIN/.belka-tlswrap.new"
 chmod 755 "$SBIN/.belka.new" "$SBIN/.belka-tlswrap.new"
 if [ -z "$PREFIX" ] && [ -x "$INIT" ]; then "$INIT" stop; fi
 # Если установка оборвётся после stop, служба не должна остаться выключенной.
-trap 'rc=$?; if [ $rc -ne 0 ] && [ -z "$PREFIX" ] && [ -x "$INIT" ]; then "$INIT" start >/dev/null 2>&1 || true; fi; exit $rc' EXIT
+trap 'rc=$?; if [ -n "${TLS_STAGE:-}" ]; then discard_tls_stage || true; fi; if [ $rc -ne 0 ] && [ -z "$PREFIX" ] && [ -x "$INIT" ]; then "$INIT" start >/dev/null 2>&1 || true; fi; exit $rc' EXIT
 # Бэкап базы перед заменой бинарника: миграции на старте меняют схему,
 # и при неудаче нужен откат. Храним три последние копии.
 if [ -z "$PREFIX" ]; then
@@ -55,6 +55,7 @@ if [ -f "$HERE/updater.sh" ]; then
 fi
 if [ -f "$HERE/version.txt" ]; then
 	ver=$(cat "$HERE/version.txt")
+	ver=${ver#v}
 else
 	ver=$(grep -o '"versionName"[[:space:]]*:[[:space:]]*"[^"]*"' "$HERE/android-latest.json" 2>/dev/null | head -1 | cut -d'"' -f4 || true)
 fi

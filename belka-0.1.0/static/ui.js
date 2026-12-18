@@ -208,6 +208,7 @@ const BelkaUI = (() => {
         artist: { icon: '🎵', label: 'Артист' },
         sponsor: { icon: '💱', label: 'Спонсор' },
         admin: { icon: '🛡️', label: 'Администратор' },
+        tester: { icon: '🧪', label: 'Тестер' },
     };
 
     function badgeKinds(kinds) {
@@ -220,7 +221,7 @@ const BelkaUI = (() => {
         return kinds.filter((kind) => BADGES[kind]).map((kind) => {
             const pill = document.createElement('span');
             pill.className = `profile-badge profile-badge-${kind}`;
-            pill.textContent = `${BADGES[kind].icon} ${BADGES[kind].label}`;
+            pill.textContent = `${BADGES[kind].icon} ${window.BelkaI18n?.t?.(BADGES[kind].label) || BADGES[kind].label}`;
             return pill;
         });
     }

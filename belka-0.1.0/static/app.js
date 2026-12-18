@@ -24,6 +24,8 @@ let conversationsSig = '';
 let friendsSig = '';
 let requestsSig = '';
 let replyingTo = null;
+let groupMembers = [];
+let groupMembersFor = null;
 let bulkRendering = false;
 let cryptoSession = null;
 let messageLoadId = 0;
@@ -1059,9 +1061,7 @@ function leaveVoiceChat(notifyServer = true) {
     if (wasViewingRoom) {
         const title = activeConversationId === null ? 'Выберите беседу' : previousTextTitle;
         $('#chat-title').textContent = title;
-        $('#chat-subtitle').textContent = activeConversationId === null
-            ? 'Выберите сервер, комнату или личную переписку'
-            : 'Сквозное шифрование';
+        renderChatSubtitle();
     }
     // Вышли из голосового канала — подсветка в списке каналов больше не актуальна.
     BelkaConsole.renderChannels();
@@ -2099,6 +2099,35 @@ async function removeFriend(id) {
 // Беседы и сообщения
 // ============================================================
 
+function renderChatSubtitle() {
+    const el = document.getElementById('chat-subtitle');
+    if (!el) return;
+    if (activeConversationId === null) {
+        el.textContent = 'Выберите сервер, комнату или личную переписку';
+        return;
+    }
+    // Список участников группы хранится отдельно: его больше не перетирает
+    // загрузка истории, выход из звонка или повторное открытие чата.
+    if (activeConversationKind === 'group' && groupMembersFor === activeConversationId && groupMembers.length) {
+        el.textContent = BelkaI18n.t('Участники') + ': ' + groupMembers.map((member) =>
+            `${member.avatar_emoji || ''} ${member.username}`.trim()).join(' · ');
+        return;
+    }
+    el.textContent = 'Сквозное шифрование';
+}
+
+function scrollToMessage(id) {
+    const box = document.getElementById('messages');
+    const target = box?.querySelector(`.message[data-id="${Number(id)}"]`);
+    if (!target) {
+        toast(BelkaI18n.t('Сообщение не загружено — загрузите более старые'));
+        return;
+    }
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    target.classList.add('message-flash');
+    setTimeout(() => target.classList.remove('message-flash'), 1500);
+}
+
 async function openConversation(id, label, kind = 'dm') {
     voiceChannelView = null;
     const changed = activeConversationId !== id;
@@ -2114,16 +2143,17 @@ async function openConversation(id, label, kind = 'dm') {
     }
     previousTextTitle = label;
     $('#chat-title').textContent = label;
-    $('#chat-subtitle').textContent = id === null
-        ? 'Выберите сервер, комнату или личную переписку'
-        : 'Сквозное шифрование';
+    groupMembersFor = null;
+    groupMembers = [];
+    renderChatSubtitle();
     if (id !== null && kind === 'group') {
         const selectedId = id;
         api(`/conversations/${id}/members`).then((res) => res.ok ? res.json() : [])
             .then((members) => {
                 if (activeConversationId !== selectedId || !members.length) return;
-                $('#chat-subtitle').textContent = BelkaI18n.t('Участники') + ': ' + members.map((member) =>
-                    `${member.avatar_emoji || ''} ${member.username}`.trim()).join(' · ');
+                groupMembers = members;
+                groupMembersFor = selectedId;
+                renderChatSubtitle();
             }).catch(() => {});
     }
     if (id !== null) $('.sidebar').classList.remove('mobile-open');
@@ -2197,9 +2227,7 @@ function setMessagesLoading(on) {
     if (on) {
         subtitle.textContent = '';
     } else {
-        subtitle.textContent = activeConversationId === null
-            ? 'Выберите сервер, комнату или личную переписку'
-            : 'Сквозное шифрование';
+        renderChatSubtitle();
     }
 }
 
@@ -2359,6 +2387,19 @@ function messageElement(m) {
         const quote = document.createElement('div');
         quote.className = 'message-reply';
         quote.textContent = `↪ ${m.reply.author || ''}: ${m.reply.text || ''}`;
+        if (Number(m.reply.id) > 0) {
+            quote.dataset.replyTo = String(m.reply.id);
+            quote.setAttribute('role', 'button');
+            quote.tabIndex = 0;
+            quote.title = BelkaI18n.t('Перейти к исходному сообщению');
+            quote.onclick = () => scrollToMessage(m.reply.id);
+            quote.onkeydown = (event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    scrollToMessage(m.reply.id);
+                }
+            };
+        }
         div.querySelector('.bubble').before(quote);
     }
     const author = BelkaDirectory.link(m.user_id, `${m.avatar_emoji} ${m.username}`, activeServerId, m.role_color);
@@ -2403,22 +2444,28 @@ async function messageContextMenu(messageEl, m) {
     } else if (action === 'delete') {
         await deleteMessageWithConfirm(messageEl, m);
     } else if (action === 'react') {
-        const emojis = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥'];
-        const emoji = await BelkaUI.modal({
-            title: BelkaI18n.t('Выберите реакцию'),
-            body: (() => {
-                const preview = document.createElement('div');
-                preview.className = 'reaction-preview';
-                preview.textContent = m.text;
-                return preview;
-            })(),
-            dialogClass: 'ui-reaction-dialog',
-            actions: emojis.map((value) => ({ label: value, value, kind: 'reaction' })),
-        });
-        if (!emojis.includes(emoji)) return;
-        const res = await api(`/conversations/${activeConversationId}/messages/${m.id}/reactions`, 'POST', { emoji });
-        if (res.ok) renderMessageReactions(messageEl, await res.json());
-        else toast(await errorText(res), 'error');
+        const emojis = ['👍', '👎', '❤️', '😂', '😮', '😢', '🙏', '🔥', '👏', '🤔'];
+        // Меню остаётся доступным после выбора: можно навесить несколько
+        // разных реакций подряд, пока не нажмёшь «Отмена».
+        let available = [...emojis];
+        while (available.length) {
+            const emoji = await BelkaUI.modal({
+                title: BelkaI18n.t('Выберите реакцию'),
+                body: (() => {
+                    const preview = document.createElement('div');
+                    preview.className = 'reaction-preview';
+                    preview.textContent = m.text;
+                    return preview;
+                })(),
+                dialogClass: 'ui-reaction-dialog',
+                actions: available.map((value) => ({ label: value, value, kind: 'reaction' })),
+            });
+            if (!available.includes(emoji)) break;
+            const res = await api(`/conversations/${activeConversationId}/messages/${m.id}/reactions`, 'POST', { emoji });
+            if (!res.ok) { toast(await errorText(res), 'error'); break; }
+            renderMessageReactions(messageEl, await res.json());
+            available = available.filter((value) => value !== emoji);
+        }
     }
 }
 
@@ -2453,9 +2500,15 @@ function renderMessageReactions(messageEl, reactions) {
         chip.className = 'reaction-chip' + (reaction.mine ? ' mine' : '');
         chip.textContent = `${reaction.emoji} ${reaction.count}`;
         chip.onclick = async () => {
+            if (chip.disabled) return;
+            chip.disabled = true;
             const id = Number(messageEl.dataset.id);
-            const res = await api(`/conversations/${activeConversationId}/messages/${id}/reactions`, 'POST', { emoji: reaction.emoji });
-            if (res.ok) renderMessageReactions(messageEl, await res.json());
+            try {
+                const res = await api(`/conversations/${activeConversationId}/messages/${id}/reactions`, 'POST', { emoji: reaction.emoji });
+                if (res.ok) renderMessageReactions(messageEl, await res.json());
+            } finally {
+                chip.disabled = false;
+            }
         };
         bar.append(chip);
     }

@@ -660,6 +660,11 @@ async fn main() {
     // Патчноуты 2.15–2.19: кратко о релизах Android/сайта, добавляются один раз.
     for (version, title, body) in [
         (
+            "2.42",
+            "Стопки, реакции и тестеры",
+            "Android: сообщения одного автора в одну минуту собираются в стопку — ник, время и дата больше не повторяются в каждом сообщении. Клик по цитате ответа переносит к исходному сообщению. В меню реакций добавлены 👎, 👏 и 🤔; можно поставить до 10 разных реакций, свои выделены. Исправлена смена языка при частых переключениях и зазор между кнопками «+» и «позвонить». Файлообмен на Yggdrasil идёт напрямую от IP телефона, минуя встроенный yggstack.\nСайт: список участников группы больше не пропадает при повторном открытии чата; цитаты ответов кликабельны; реакции поддерживают несколько эмодзи и эмодзи 👎.\nДобавлен значок «Тестер» и кнопка выдачи в админском меню Android и сайта. HTTP-страница на 8081 оформлена в акцентах и с логотипом Belka. Обновлена документация и исправлен установщик.",
+        ),
+        (
             "2.15",
             "Обновления в приложении",
             "Появилась проверка обновлений: Настройки → Обновления.\nПриложение само скачивает и ставит новую версию.\nНа сайте — кнопка «Мастерская» со ссылкой на Android-клиент.",
@@ -950,6 +955,7 @@ async fn main() {
         .route("/admin/cleanup-now", post(admin_cleanup_now))
         .route("/admin/update-check", get(admin_update_check))
         .route("/admin/users/{id}/badge", post(remove_user_badge))
+        .route("/admin/users/{id}/badge/grant", post(grant_user_badge))
         .route("/admin/users/{id}", delete(delete_user_account))
         .route("/admin/users/{id}/grant-admin", post(grant_admin));
     // Совместный просмотр — только Clearnet-сборка (Ygg/OpenWrt без фичи watch).
@@ -2807,7 +2813,11 @@ async fn grant_admin(
     if !is_admin(&state.pool, actor).await? {
         return Err(forbidden("Только администратор Belka"));
     }
-    if req.confirm.trim() != "ДА_СДЕЛАТЬ_АДМИНИСТРАТОРОМ" {
+    const CONFIRMATIONS: &[&str] = &[
+        "ДА_СДЕЛАТЬ_АДМИНИСТРАТОРОМ", "YES_MAKE_ADMINISTRATOR",
+        "是的_设为管理员", "हाँ_प्रशासक_बनाएँ",
+    ];
+    if !CONFIRMATIONS.contains(&req.confirm.trim()) {
         return Err(bad_request("Неверный текст подтверждения"));
     }
     let row: Option<(String, i64)> = sqlx::query_as("SELECT username, is_admin FROM users WHERE id = ?")
@@ -5353,7 +5363,7 @@ fn instances_file_cached(
 
 /// Версия этого сервера. Поддерживать вровень с релизом (тот же номер,
 /// что у Android versionName), сверяется в /admin/update-check.
-const SERVER_VERSION: &str = "2.41";
+const SERVER_VERSION: &str = "2.42";
 
 fn version_tuple(text: &str) -> Option<(u64, u64, u64)> {
     let clean = text.trim().trim_start_matches('v');
@@ -6054,7 +6064,7 @@ async fn toggle_message_reaction(
     let (user_id, _) = current_user(&headers, &state.pool).await?;
     // Allow a small fixed set of safe Unicode grapheme reactions; arbitrary
     // strings and oversized payloads are rejected.
-    const REACTIONS: &[&str] = &["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥"];
+    const REACTIONS: &[&str] = &["👍", "👎", "❤️", "😂", "😮", "😢", "🙏", "🔥", "👏", "🤔"];
     if !REACTIONS.contains(&input.emoji.as_str()) {
         return Err((StatusCode::BAD_REQUEST, "Недопустимая реакция".into()));
     }
@@ -6093,6 +6103,15 @@ async fn toggle_message_reaction(
             .bind(message_id).bind(user_id).bind(&input.emoji)
             .execute(&state.pool).await.map_err(db_err)?;
     } else {
+        // Один пользователь может навесить несколько разных реакций (до 10),
+        // но одинаковую эмодзи нельзя поставить дважды — повтор снимает её.
+        let mine: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM message_reactions WHERE message_id = ? AND user_id = ?",
+        )
+        .bind(message_id).bind(user_id).fetch_one(&state.pool).await.map_err(db_err)?;
+        if mine >= 10 {
+            return Err((StatusCode::CONFLICT, "Можно поставить не больше 10 реакций".into()));
+        }
         sqlx::query("INSERT INTO message_reactions (message_id, user_id, emoji, created_at) VALUES (?, ?, ?, ?)")
             .bind(message_id).bind(user_id).bind(&input.emoji).bind(now_ts())
             .execute(&state.pool).await.map_err(db_err)?;
@@ -7069,7 +7088,7 @@ async fn remove_user_badge(
         return Err(forbidden("Только администратор Belka"));
     }
     let kind = req.kind.trim();
-    if !matches!(kind, "artist" | "sponsor") {
+    if !matches!(kind, "artist" | "sponsor" | "tester") {
         return Err(bad_request("Такой значок снять нельзя"));
     }
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await.map_err(db_err)?;
@@ -7090,6 +7109,51 @@ async fn remove_user_badge(
     ).bind(next_badge.as_deref()).bind(kind).bind(target)
         .execute(&mut *tx).await.map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
+    let recipients = account_audience(&state.pool, target, &[actor]).await;
+    broadcast(&state.tx, recipients, serde_json::json!({
+        "type": "badge_changed",
+        "data": { "user_id": target, "kind": kind, "badge": next_badge }
+    }));
+    Ok(Json(serde_json::json!({ "ok": true, "badge": next_badge })))
+}
+
+#[derive(Deserialize)]
+struct GrantBadgePayload {
+    kind: String,
+}
+
+/// Выдача значка тестера — только администратором Belka. Пользователи не
+/// могут запросить его самостоятельно (в отличие от артиста/спонсора).
+async fn grant_user_badge(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(target): Path<i64>,
+    Json(req): Json<GrantBadgePayload>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let (actor, _) = current_user(&headers, &state.pool).await?;
+    if !is_admin(&state.pool, actor).await? {
+        return Err(forbidden("Только администратор Belka"));
+    }
+    let kind = req.kind.trim();
+    if kind != "tester" {
+        return Err(bad_request("Такой значок нельзя выдать"));
+    }
+    let row: Option<(Option<String>,)> = sqlx::query_as("SELECT badge FROM users WHERE id = ?")
+        .bind(target).fetch_optional(&state.pool).await.map_err(db_err)?;
+    let Some((badge,)) = row else {
+        return Err((StatusCode::NOT_FOUND, "Пользователь не найден".into()));
+    };
+    let next_badge = if badge.as_deref().unwrap_or_default().split('+').any(|value| value == kind) {
+        badge
+    } else {
+        Some(match badge.as_deref() {
+            Some(value) if !value.is_empty() => format!("{value}+{kind}"),
+            _ => kind.to_string(),
+        })
+    };
+    sqlx::query("UPDATE users SET badge = ? WHERE id = ?")
+        .bind(next_badge.as_deref()).bind(target)
+        .execute(&state.pool).await.map_err(db_err)?;
     let recipients = account_audience(&state.pool, target, &[actor]).await;
     broadcast(&state.tx, recipients, serde_json::json!({
         "type": "badge_changed",

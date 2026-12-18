@@ -67,7 +67,7 @@ network reachability) do not change the route contract.
 | DELETE | `/conversations/{id}` | Leave/delete conversation as permitted |
 | GET, POST | `/conversations/{id}/messages` | Fetch a page or send an encrypted message |
 | DELETE | `/conversations/{id}/messages/{message_id}` | Delete a message |
-| GET, POST | `/conversations/{id}/messages/{message_id}/reactions` | List/toggle reactions |
+| GET, POST | `/conversations/{id}/messages/{message_id}/reactions` | List/toggle reactions (up to 10 per user) |
 | GET, POST | `/conversations/{id}/watch` | Get/change watch state |
 | GET | `/message-mute` | Current message mute status |
 
@@ -95,7 +95,8 @@ encryption envelope formats.
 | GET, POST | `/admin/settings` | Read/update server settings (admin) |
 | POST | `/admin/cleanup-now` | Run cleanup (admin) |
 | GET | `/admin/update-check` | Check available server update (admin) |
-| POST | `/admin/users/{id}/badge` | Remove badge (admin) |
+| POST | `/admin/users/{id}/badge` | Remove badge: `artist`, `sponsor` or `tester` (admin) |
+| POST | `/admin/users/{id}/badge/grant` | Grant the `tester` badge (admin) |
 | DELETE | `/admin/users/{id}` | Delete account (admin) |
 | POST | `/admin/users/{id}/grant-admin` | Grant administrator (admin) |
 | GET | `/stats`, `/public-servers` | Public stats and directory |
@@ -105,6 +106,17 @@ encryption envelope formats.
 | POST | `/badge/request` | Request badge |
 | GET | `/badge/requests` | List badge requests (admin) |
 | POST | `/badge/requests/{id}/review` | Review badge request (admin) |
+
+## Reactions and badges (2.42)
+
+- `POST /conversations/{id}/messages/{message_id}/reactions` accepts `{"emoji": "..."}`
+  from one of `👍 👎 ❤️ 😂 😮 😢 🙏 🔥 👏 🤔`. The toggle is per emoji: posting the
+  same emoji again removes it, other emojis from the same user are untouched.
+  A user may keep at most 10 distinct reactions on a single message (HTTP 409
+  otherwise). `GET` returns `{emoji, count, mine}` entries.
+- Badges are `+`-separated strings in `users.badge`. Users may request `artist`
+  or `sponsor`; `tester` is admin-only and is granted with
+  `POST /admin/users/{id}/badge/grant` and revoked with `POST /admin/users/{id}/badge`.
 
 ## Realtime
 

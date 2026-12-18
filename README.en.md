@@ -29,6 +29,16 @@ not on someone else's cloud. Registration needs only a nickname and a password �
 no e-mail, no phone number. Below: what Belka can do from a user's perspective
 first, then the architecture and the self-deploying installer.
 
+## What's new in 2.42
+
+- **Group members**: the participant list no longer disappears when reopening a chat, returning from a call or loading history.
+- **Replies**: the shortened quote is clickable and jumps to the original message with a highlight.
+- **Reactions**: 👎, 👏 and 🤔 added; up to 10 different reactions per message, your own highlighted.
+- **Tester badge**: "🧪 Tester" in profiles with grant/revoke controls for admins (`POST /admin/users/{id}/badge/grant`).
+- **HTTP page on 8081**: the HTTPS notice now uses Belka's UI colors and logo — white button accent, website-matching background, no plain "BELKA" text.
+- **OpenWrt installer**: the missing TLS helper is shipped, service rollback and `v`-prefixed version normalization fixed.
+- **Android files**: uploads on a Yggdrasil instance go directly from the phone's IP, bypassing the built-in yggstack/SOCKS5.
+
 ## Features
 - **UI in four languages** — Russian, English, Chinese and Hindi; the language follows your system locale or can be picked in settings.
 - **Admin limits & cleanup** — a Belka administrator tunes instance limits (message length, messages per chat before wipe, channels, voice, groups), toggles weekly auto-cleanup and can wipe all messages now; same in Android.

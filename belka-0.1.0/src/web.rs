@@ -122,7 +122,7 @@ fn https_notice(host: &str, https_port: u16, path: &str) -> String {
     format!(
         r##"<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#161413"><title>Belka — HTTPS</title><style>
-:root{{--bg:#000000;--surface:#0a0a0a;--raised:#141414;--outline:#2a2a2a;--ink:#ffffff;--muted:#b3b3b3;--accent:#ffffff;--accent-hover:#ffffff;--accent-ink:#000000;--radius:12px;--font-ui:"Helvetica Neue",Helvetica,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}}
+:root{{--bg:#110e0d;--surface:#1a1513;--raised:#241d1a;--outline:#392f2a;--ink:#f6efeb;--muted:#c2b1a7;--accent:#ffffff;--accent-hover:#ffffff;--accent-ink:#0b0d0e;--radius:12px;--font-ui:"Helvetica Neue",Helvetica,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}}
 *{{box-sizing:border-box}}body{{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:#000000;color:var(--ink);font:15px/1.6 var(--font-ui)}}
 main{{width:min(100%,520px);padding:30px;background:var(--surface);border:1px solid var(--outline);border-radius:var(--radius);}}
 .brand{{color:var(--accent)}}.brand svg{{width:92px;height:92px;display:block;margin:0 auto 10px;}}h1{{font-size:24px;font-weight:500;letter-spacing:-.4px;margin:0 0 8px}}p{{color:var(--muted);margin:8px 0 18px}}

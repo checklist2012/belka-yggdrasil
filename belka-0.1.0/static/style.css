@@ -1,21 +1,21 @@
 :root {
     color-scheme: dark;
-    --bg: #000000;
-    --bg-dark: #0a0a0a;
-    --bg-darker: #0a0a0a;
-    --bg-hover: #141414;
-    --text: #ffffff;
-    --text-muted: #b3b3b3;
+    --bg: #110e0d;
+    --bg-dark: #171210;
+    --bg-darker: #1a1513;
+    --bg-hover: #241d1a;
+    --text: #f6efeb;
+    --text-muted: #c2b1a7;
     --accent: #ffffff;
-    --accent-ink: #000000;
+    --accent-ink: #0b0d0e;
     --accent-hover: #ffffff;
     --radius: 12px;
     --font-ui: "gg sans", "Noto Sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
     --font-discord: "gg sans", "Noto Sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
-    --border: #2a2a2a;
+    --border: #392f2a;
     --danger: #ffa6b0;
     --danger-surface: #48232e;
-    --surface: #0a0a0a;
+    --surface: #1a1513;
     --green: #4ade80;
 }
 
@@ -117,7 +117,7 @@ input:focus-visible {
     border: 0;
 }
 .brand-mark img { width: 76px; height: 76px; display: block; object-fit: contain; }
-button.server-icon svg { width: 24px; height: 24px; display: block; }
+button.server-icon svg { width: 28px; height: 28px; display: block; }
 #btn-home { color: var(--accent); }
 #btn-home.selected { color: var(--accent-ink); }
 
@@ -2415,11 +2415,11 @@ body.square-ui button, body.square-ui input, body.square-ui select, body.square-
 /* Микробаббл аватарки и время внутри сообщения */
 .message-row { display: flex; align-items: center; gap: 10px; }
 .message.own .message-row { flex-direction: row-reverse; }
-.message-avatar { display: inline-flex; align-items: center; justify-content: center; align-self: center; flex: 0 0 auto; width: 26px; height: 26px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); font-size: 13px; }
+.message-avatar { display: inline-flex; align-items: center; justify-content: center; align-self: center; flex: 0 0 auto; width: 32px; height: 32px; border-radius: 11px; background: var(--surface); border: 1px solid var(--border); font-size: 13px; }
 .message.grouped .message-avatar { visibility: hidden; }
 .msg-body { display: flex; flex-direction: column; max-width: 100%; }
 .msg-body > .profile-link { font-size: 11px; font-weight: 400; color: var(--text-muted); padding: 0; background: none; border: 0; line-height: 1.4; }
-.message .bubble .message-time { display: block; flex: 0 0 100%; width: 100%; margin: 7px 0 0 0; font-size: 10px; color: var(--text-muted); opacity: .75; text-align: right; white-space: nowrap; }
+.message .bubble .message-time { display: block; flex: 0 0 100%; width: 100%; margin: 8px 0 0 0; font-size: 10px; color: var(--text-muted); opacity: .75; text-align: right; white-space: nowrap; }
 body.square-ui .message-avatar { border-radius: 0 !important; }
 body.square-ui .message-row { gap: 12px; }
 /* Квадратная тема: все модалки и их внутренние элементы тоже квадратные. */
@@ -2435,7 +2435,8 @@ body.square-ui .profile-badge { border-radius: 0 !important; }
 .icon-button, #server-roster-close, .voice-button { display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
 .icon-button { font-size: 22px; }
 .voice-button svg { width: 18px; height: 18px; flex: none; display: block; }
-.account-icon svg { display: block; }
+.account-icon svg { display: block; width: 18px; height: 18px; }
+#voice-mute[aria-pressed="true"], #voice-deafen[aria-pressed="true"] { color: var(--danger); }
 /* Квадратная тема: круговая SVG-графика (мастерская/пожертвования) тоже квадратная. */
 /* Динамические hover под тему: никакого фиксированного коричневого */
 button:hover, .ui-button:hover, .list-item:hover, .invite-button:hover,

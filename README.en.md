@@ -30,12 +30,11 @@ no e-mail, no phone number. Below: what Belka can do from a user's perspective
 first, then the architecture and the self-deploying installer.
 
 ## Features
-- **Badges**: artist, sponsor and tester; admins grant/revoke them in profiles. Full self-delete and voice-message recall are available to users.
-- **Appearance and nickname**: square or rounded buttons, dark background themes (incl. steam-green), CS 1.6 amber accent; nickname changes once per hour and updates for everyone instantly. Emoji avatar chips beside each bubble and time inside it.
-- **Calls**: Bluetooth headset switches on hot-plug and accept; Periscope-style multicolor heart reactions; max two accounts per IP.
+- **Badges**: artist, sponsor and tester; admins grant/revoke them in profiles.
+- **Appearance**: square or rounded buttons, dark background themes (incl. steam-green) and CS 1.6 amber accent.
 
 - **Messages and reactions**: consecutive messages from one author stack without repeating the nickname; emoji avatar is a micro-bubble beside the message, time sits inside the bubble. Up to 10 reactions including 👎; reply quotes jump to the original.
-- **Calls**: adding a friend to a running call turns a 1:1 call into a group call and rings the invitee; reconnect grace is 12 seconds.
+- **Calls**: voice, camera and screen sharing; Bluetooth switches on hot-plug and accept, Periscope-style multicolor reactions, max two accounts per IP. adding a friend to a running call turns a 1:1 call into a group call and rings the invitee; reconnect grace is 12 seconds.
 - **Accounts**: gap-free public numbers, nickname separate from login, full self-delete. The HTTP page on 8081 uses Belka accents and logo.
 
 - **UI in four languages** — Russian, English, Chinese and Hindi; the language follows your system locale or can be picked in settings.

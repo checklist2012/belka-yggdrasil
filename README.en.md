@@ -35,7 +35,7 @@ first, then the architecture and the self-deploying installer.
 - **New logo and checkboxes (2.50)**: a soft apple-style squirrel with a round face, big eyes with highlights and a small mouth — one SVG on the web, in notifications and in the Android icon; settings and admin toggles use Belka-styled checkboxes.
 
 - **Messages and reactions**: consecutive messages from one author stack without repeating the nickname; emoji avatar is a micro-bubble beside the message, time sits inside the bubble. Up to 10 reactions including 👎; reply quotes jump to the original.
-- **Calls**: voice, camera and screen sharing; Bluetooth switches on hot-plug and accept, Periscope-style multicolor reactions, max two accounts per IP. adding a friend to a running call turns a 1:1 call into a group call and rings the invitee; reconnect grace is 12 seconds.
+- **Calls**: voice, camera and screen sharing; Bluetooth switches on hot-plug and accept, simple emoji reactions, max two accounts per IP. adding a friend to a running call turns a 1:1 call into a group call and rings the invitee; reconnect grace is 12 seconds.
 - **Accounts**: gap-free public numbers, nickname separate from login, full self-delete. The HTTP page on 8081 was redesigned in 2.50: Belka palette/typography, the new logo and custom checkboxes; it briefly asks you to open the site over HTTPS.
 
 - **UI in four languages** — Russian, English, Chinese and Hindi; the language follows your system locale or can be picked in settings.

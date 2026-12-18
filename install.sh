@@ -7,7 +7,7 @@
 # статические (musl) — больше от роутера ничего не нужно.
 #
 # Настройка без правок файла: BELKA_REPO=owner/belka-yggdrasil,
-# BELKA_RELEASE=v2.50 (по умолчанию latest).
+# BELKA_RELEASE=v2.51 (по умолчанию latest).
 set -eu
 
 # Владелец репозитория: замени checklist2012 на свой GitHub-аккаунт при первом запуске.

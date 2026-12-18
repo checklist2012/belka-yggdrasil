@@ -251,51 +251,19 @@ const BelkaVoice = (() => {
 
     // Перископ-стиль: несколько разноцветных сердечек за один клик.
     const REACTION_COLORS = ['#ff4d6d', '#ff8fab', '#ffd166', '#8ce99a', '#74c0fc', '#e599f7'];
-    function launchReaction(emoji, color, kind) {
-        const layer = document.getElementById('voice-reaction-fx');
-        if (!layer || !emoji) return;
-        const count = kind === 'heart' ? 7 : 4;
-        for (let i = 0; i < count; i += 1) {
-            const span = document.createElement('span');
-            span.className = 'voice-reaction-fly';
-            span.textContent = emoji;
-            span.style.setProperty('--x', `${8 + Math.random() * 84}%`);
-            span.style.setProperty('--dx', `${Math.round((Math.random() - .5) * 140)}px`);
-            span.style.setProperty('--spin', `${Math.round((Math.random() - .5) * 120)}deg`);
-            span.style.setProperty('--reaction-color', color || REACTION_COLORS[i % REACTION_COLORS.length]);
-            span.style.animationDelay = `${i * 60}ms`;
-            layer.append(span);
-            const remove = () => span.remove();
-            span.addEventListener('animationend', remove, { once: true });
-            setTimeout(remove, 2600);
-        }
-        while (layer.childElementCount > 60) layer.firstElementChild.remove();
-    }
-
+    // Реакции остаются простыми: кнопка отправляет эмодзи, без «перископных» частиц.
     function react(emoji, button) {
         const palette = REACTION_COLORS;
         const current = button?.style.getPropertyValue('--reaction-color') || palette[0];
         const color = palette[(palette.indexOf(current.trim()) + 1 + palette.length) % palette.length];
         if (button) button.style.setProperty('--reaction-color', color);
-        launchReaction(emoji, color, button?.dataset.kind);
         if (typeof sendWsCommand === 'function') {
             sendWsCommand({ type: 'voice_reaction', conversation_id: voiceConversationId, emoji, color,
                 kind: button?.dataset.kind || 'heart' });
         }
     }
 
-    function receiveReaction(emoji, color, kind) {
-        launchReaction(emoji, color, kind);
-    }
-
-    function initReactions() {
-        const root = document.getElementById('voice-reactions');
-        if (!root) return;
-        root.querySelectorAll('[data-emoji]').forEach((button) => {
-            button.onclick = () => react(button.dataset.emoji, button);
-        });
-    }
-    initReactions();
+    function receiveReaction() { /* входящие реакции больше не анимируются */ }
 
     function render() {
         const inCall = callState === 'active' && voiceConversationId === callConversationId

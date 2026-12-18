@@ -2526,3 +2526,9 @@ body.square-ui input[type="checkbox"] { border-radius: 0; }
 
 /* Кнопка «Все серверы Belka» — спокойный вес, без жирного текста. */
 .public-servers-button { font-family: var(--font-ui); font-size: 13px; font-weight: 500 !important; letter-spacing: .015em; }
+
+/* Hover поверх камеры/демонстрации должен быть полупрозрачным,
+   иначе кнопка-оверлей полностью закрывает картинку. */
+.voice-camera-expand:hover,
+.voice-camera-expand.zoomed:hover,
+.voice-tile:hover .voice-camera-expand { background: rgba(255, 255, 255, .08) !important; }

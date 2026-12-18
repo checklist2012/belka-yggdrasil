@@ -27,6 +27,7 @@ jobs:
       # APK для самообновления клиентов. Порядок релизов: сначала belka-android,
       # потом этот репозиторий. Если android-релиза ещё нет — продолжаем без APK.
       - name: Android APK из belka-android
+        if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ secrets.ANDROID_RELEASE_TOKEN || github.token }}
         run: |

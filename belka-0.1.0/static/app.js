@@ -2551,24 +2551,22 @@ async function messageContextMenu(messageEl, m) {
         // Меню остаётся доступным после выбора: можно навесить несколько
         // разных реакций подряд, пока не нажмёшь «Отмена».
         let available = [...emojis];
-        while (available.length) {
-            const emoji = await BelkaUI.modal({
-                title: BelkaI18n.t('Выберите реакцию'),
-                body: (() => {
-                    const preview = document.createElement('div');
-                    preview.className = 'reaction-preview';
-                    preview.textContent = m.text;
-                    return preview;
-                })(),
-                dialogClass: 'ui-reaction-dialog',
-                actions: available.map((value) => ({ label: value, value, kind: 'reaction' })),
-            });
-            if (!available.includes(emoji)) break;
-            const res = await api(`/conversations/${activeConversationId}/messages/${m.id}/reactions`, 'POST', { emoji });
-            if (!res.ok) { toast(await errorText(res), 'error'); break; }
-            renderMessageReactions(messageEl, await res.json());
-            available = available.filter((value) => value !== emoji);
-        }
+        const emoji = await BelkaUI.modal({
+            title: BelkaI18n.t('Выберите реакцию'),
+            body: (() => {
+                const preview = document.createElement('div');
+                preview.className = 'reaction-preview';
+                preview.textContent = m.text;
+                return preview;
+            })(),
+            dialogClass: 'ui-reaction-dialog',
+            actions: available.map((value) => ({ label: value, value, kind: 'reaction' })),
+        });
+        if (!available.includes(emoji)) return;
+        const res = await api(`/conversations/${activeConversationId}/messages/${m.id}/reactions`, 'POST', { emoji });
+        if (!res.ok) { toast(await errorText(res), 'error'); return; }
+        renderMessageReactions(messageEl, await res.json());
+
     }
 }
 

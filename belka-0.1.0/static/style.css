@@ -1627,7 +1627,7 @@ body.ui-blocked { overflow: hidden; }
     min-height: 56px;
     padding: 8px;
     border-radius: 16px;
-    background: color-mix(in srgb, var(--surface) 86%, var(--accent));
+    background: var(--surface); border-color: var(--border);
     font-size: 27px;
     line-height: 1;
     transition: transform .14s ease, border-color .14s ease, background .14s ease, box-shadow .14s ease;
@@ -1640,10 +1640,8 @@ body.ui-blocked { overflow: hidden; }
 .ui-reaction-dialog {
     width: min(340px, 100%);
     overflow: hidden;
-    border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
-    background:
-        radial-gradient(120% 90% at 50% -18%, color-mix(in srgb, var(--accent) 17%, transparent), transparent 68%),
-        var(--bg-darker);
+    border: 1px solid var(--border);
+    background: var(--bg-darker);
 }
 .ui-reaction-dialog .ui-title { margin-bottom: 14px; }
 .ui-reaction-dialog .ui-body { min-width: 0; }
@@ -1653,7 +1651,7 @@ body.ui-blocked { overflow: hidden; }
     padding: 9px 11px;
     border: 1px solid var(--border);
     border-radius: 11px;
-    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    background: var(--surface);
     color: var(--text-muted);
     font-size: 12px;
     line-height: 1.45;

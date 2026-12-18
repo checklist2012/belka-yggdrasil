@@ -25,8 +25,11 @@ mkdir -p "$OUT" "$STAGE/belka"
 
 # ── Belka ──
 cp "$BIN/belka" "$BIN/tlswrap" "$STAGE/belka/"
-# APK Android-клиента для самообновления (необязательно): установщик кладёт
-# его в каталог данных и дополнительно на USB-флешку, если она подключена.
+# APK Android-клиента обязателен для .run: без него самообновление не работает.
+if [ ! -s "$BIN/belka.apk" ] && [ "${ALLOW_NO_APK:-0}" != 1 ]; then
+    echo "Нет $BIN/belka.apk — .run без него не собирается (ALLOW_NO_APK=1 чтобы разрешить)" >&2
+    exit 1
+fi
 [ -f "$BIN/belka.apk" ] && cp "$BIN/belka.apk" "$STAGE/belka/"
 [ -f "$BIN/android-latest.json" ] && cp "$BIN/android-latest.json" "$STAGE/belka/"
 cp "$BELKA/openwrt/install-belka.sh" "$STAGE/belka/install.sh"

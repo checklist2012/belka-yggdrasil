@@ -2463,8 +2463,6 @@ body.square-ui .profile-badge { border-radius: 0 !important; }
 .voice-button svg { width: 18px; height: 18px; flex: none; display: block; }
 .account-icon svg { display: block; }
 /* Квадратная тема: круговая SVG-графика (мастерская/пожертвования) тоже квадратная. */
-body.square-ui :is(#btn-workshop, #btn-donation, .workshop-page, .donation-page, .donation-config, .donation-method, .donation-icon) svg :is(circle, ellipse) { rx: 0; ry: 0; }
-body.square-ui :is(#btn-workshop, #btn-donation, .workshop-page, .donation-page, .donation-config, .donation-method, .donation-icon) svg { stroke-linejoin: miter; stroke-linecap: butt; }
 /* Динамические hover под тему: никакого фиксированного коричневого */
 button:hover, .ui-button:hover, .list-item:hover, .invite-button:hover,
 .account-controls button:hover, .secondary:hover { background: color-mix(in srgb, var(--accent) 14%, var(--bg-hover)); border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); }

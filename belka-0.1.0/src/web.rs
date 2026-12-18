@@ -127,10 +127,10 @@ fn https_notice(host: &str, https_port: u16, path: &str) -> String {
 main{{width:min(100%,520px);padding:30px;background:var(--surface);border:1px solid var(--outline);border-radius:var(--radius);}}
 .brand{{color:var(--accent)}}.brand svg{{width:92px;height:92px;display:block;margin:0 auto 10px;}}h1{{font-size:24px;font-weight:500;letter-spacing:-.4px;margin:0 0 8px}}p{{color:var(--muted);margin:8px 0 18px}}
 .langs{{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}}button,a{{font:inherit;border-radius:10px}}.langs button{{background:var(--raised);color:var(--ink);border:1px solid var(--outline);padding:8px 12px;cursor:pointer;transition:background .15s,border-color .15s}}
-.langs button:hover{{border-color:var(--accent)}}.langs button[aria-pressed=true]{{border-color:var(--accent);color:var(--accent);background:var(--raised)}}.primary{{display:block;text-align:center;background:color-mix(in srgb,var(--accent) 78%,var(--surface));color:var(--accent-ink);text-decoration:none;font-weight:500;letter-spacing:.01em;padding:12px 16px;;transition:background .15s,transform .15s}}
-.primary:hover{{background:color-mix(in srgb,var(--accent) 90%,var(--surface));transform:translateY(-1px)}}.source{{font-size:13px;margin-top:20px}}.source a{{color:var(--accent)}}
+.langs button:hover{{border-color:var(--accent)}}.langs button[aria-pressed=true]{{border-color:var(--accent);color:var(--accent);background:var(--raised)}}.primary{{display:block;text-align:center;background:var(--accent);color:var(--accent-ink);text-decoration:none;font-weight:500;letter-spacing:.01em;padding:12px 16px;;transition:background .15s,transform .15s}}
+.primary:hover{{background:var(--accent);transform:translateY(-1px)}}.source{{font-size:13px;margin-top:20px}}.source a{{color:var(--accent)}}
 .extra{{font-size:13px;margin-top:12px;padding-top:12px;border-top:1px solid var(--outline)}}.extra a{{color:var(--accent)}}
-</style></head><body><main><div class="brand"><svg viewBox="0 0 100 100" aria-label="Belka" role="img"><circle cx="35" cy="42" r="4" fill="currentColor"/>
+</style></head><body><main><div class="brand"><svg viewBox="20 30 60 40" aria-label="Belka" role="img"><circle cx="35" cy="42" r="4" fill="currentColor"/>
 <circle cx="65" cy="42" r="4" fill="currentColor"/>
 <path d="M46 50 L54 50 L50 54 Z" fill="currentColor"/>
 <path d="M50 54 L50 57 M50 57 L45 62 M50 57 L55 62" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>

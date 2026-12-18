@@ -690,6 +690,11 @@ async fn main() {
     // Патчноуты 2.15–2.19: кратко о релизах Android/сайта, добавляются один раз.
     for (version, title, body) in [
         (
+            "2.46",
+            "Цвета, аватарки и APK",
+            "Все поверхности и модалкиподчиняются квадратной/скруглённой темы; цвета бэкграунда и кнопок динамические, добавлены CS-янтарный акцент и steam-зелёная тема. Аватарки-эмодзи — отдельные микробаблы рядом с сообщением, время внутри бабла. Чат внутри звонка удалён. APK из релиза belka-android теперь обязателен для .run; устранён спам «новая версия APK» при наличии актуального файла.",
+        ),
+        (
             "2.45",
             "Звук, списки и группа",
             "Bluetooth hot-plug и принятие звонка теперь сразу переводят звук на гарнитуру (Android и сайт). Устранено «ц-ц-ц» в голосе Android: keepalive шлёт цифровую тишину.\nВосстановлены подписи и аватарки в списках чатов и друзей, счётчик непрочитанных корректно обнуляется. Добавление в группу — список друзей с аватарками; вебка увеличивается только локально.\n«Беседа» переименована в «группу», смена ника доступна раз в час, настройки сайта приведены к Belka UI.",
@@ -5028,17 +5033,27 @@ fn android_update_dirs(state: &AppState) -> Vec<PathBuf> {
 }
 
 fn android_apk_path(state: &AppState) -> Option<PathBuf> {
+    // Берём не первый попавшийся, а самый свежий APK: старая копия в
+    // data/updates не должна затенять новую на флешке.
+    let mut best: Option<(i64, PathBuf)> = None;
     for dir in android_update_dirs(state) {
         let candidate = if dir.extension().is_some_and(|ext| ext == "apk") {
             dir
         } else {
             dir.join("belka.apk")
         };
-        if candidate.is_file() {
-            return Some(candidate);
+        if !candidate.is_file() { continue; }
+        let code = tokio::task::block_in_place(|| {
+            let handle = tokio::runtime::Handle::current();
+            handle.block_on(compute_android_update_info(&candidate, None))
+        })
+        .and_then(|info| info.version_code)
+        .unwrap_or(0);
+        if best.as_ref().map(|(current, _)| code > *current).unwrap_or(true) {
+            best = Some((code, candidate));
         }
     }
-    None
+    best.map(|(_, path)| path)
 }
 
 fn android_sidecar_path(state: &AppState, apk: &PathBuf) -> Option<PathBuf> {
@@ -5048,18 +5063,8 @@ fn android_sidecar_path(state: &AppState, apk: &PathBuf) -> Option<PathBuf> {
     if local.is_file() {
         return Some(local);
     }
-    let mut candidates: Vec<PathBuf> = vec![];
-    for dir in android_update_dirs(state) {
-        let candidate = if dir.extension().is_some_and(|ext| ext == "apk") {
-            dir.with_file_name("android-latest.json")
-        } else {
-            dir.join("android-latest.json")
-        };
-        if !candidates.contains(&candidate) {
-            candidates.push(candidate);
-        }
-    }
-    candidates.into_iter().find(|path| path.is_file())
+    // Чужой сайдкар из другой папки не подменяет версию выбранного APK.
+    None
 }
 
 static ANDROID_UPDATE_CACHE: std::sync::Mutex<
@@ -5405,7 +5410,7 @@ fn instances_file_cached(
 
 /// Версия этого сервера. Поддерживать вровень с релизом (тот же номер,
 /// что у Android versionName), сверяется в /admin/update-check.
-const SERVER_VERSION: &str = "2.45";
+const SERVER_VERSION: &str = "2.46";
 
 fn version_tuple(text: &str) -> Option<(u64, u64, u64)> {
     let clean = text.trim().trim_start_matches('v');
@@ -5532,7 +5537,7 @@ async fn admin_update_check(
     let local = android_update_info_cached(&state).await;
     let apk_update = match (&apk_latest, &local) {
         (Some((latest_code, _)), Some(local_info)) => *latest_code > local_info.version_code,
-        (Some(_), None) => true,
+        (Some(_), None) => false,
         _ => false,
     };
     let server_update = match (version_tuple(&server_latest), version_tuple(SERVER_VERSION)) {

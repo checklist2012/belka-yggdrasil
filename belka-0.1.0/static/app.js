@@ -380,12 +380,6 @@ function handleEvent(ev) {
             } else {
                 void loadConversations();
             }
-            const callBox = document.getElementById('call-messages');
-            if (ev.data.conversation_id === callChatId() && callBox && !document.getElementById('call-chat').classList.contains('hidden')) {
-                callBox.append(messageElement(ev.data));
-                applyMessageAuthorGrouping(callBox);
-                callBox.scrollTop = callBox.scrollHeight;
-            }
             break;
 
         case 'nickname_changed': {
@@ -2464,11 +2458,18 @@ function messageElement(m) {
     div.dataset.minute = Math.floor(m.created_at / 60);
     if (m.reply && Number(m.reply.id) > 0) div.dataset.replyTo = String(m.reply.id);
     div.innerHTML = `
-        <div class="meta">
-            <span class="message-avatar">${escapeHtml(m.avatar_emoji || '')}</span><span class="author"></span><span class="message-time"> · ${formatTime(m.created_at)} · ${new Date(m.created_at * 1000).toLocaleDateString(document.documentElement.lang || 'en')}</span>
+        <div class="message-row">
+            <span class="message-avatar">${escapeHtml(m.avatar_emoji || '')}</span>
+            <div class="msg-body"><div class="bubble">${escapeHtml(m.text)}</div></div>
         </div>
-        <div class="bubble">${escapeHtml(m.text)}</div>
     `;
+    const bubbleEl = div.querySelector('.bubble');
+    if (bubbleEl && m.created_at > 0) {
+        const stamp = document.createElement('span');
+        stamp.className = 'message-time';
+        stamp.textContent = formatTime(m.created_at);
+        bubbleEl.append(stamp);
+    }
     if (m.reply && typeof m.reply === 'object') {
         const quote = document.createElement('div');
         quote.className = 'message-reply';
@@ -2486,10 +2487,11 @@ function messageElement(m) {
                 }
             };
         }
-        div.querySelector('.bubble').before(quote);
+        (div.querySelector('.msg-body') || div).before(quote);
     }
-    const author = BelkaDirectory.link(m.user_id, `${m.avatar_emoji} ${m.display_name || m.username}`, activeServerId, m.role_color);
-    div.querySelector('.author').append(author);
+    // Аватарка теперь отдельным микробабblem — дублировать эмодзи в имени не надо.
+    const author = BelkaDirectory.link(m.user_id, `${m.display_name || m.username}`, activeServerId, m.role_color);
+    (div.querySelector('.msg-body') || div).prepend(author);
     appendInviteCards(div, m.text);
     appendFileCards(div, m.text);
     appendVoiceCards(div, m.text, own);
@@ -2587,7 +2589,7 @@ function renderMessageReactions(messageEl, reactions) {
     if (!bar) {
         bar = document.createElement('div');
         bar.className = 'message-reactions';
-        messageEl.append(bar);
+        (messageEl.querySelector('.msg-body') || messageEl).append(bar);
     }
     bar.replaceChildren();
     for (const reaction of reactions || []) {
@@ -2653,7 +2655,7 @@ function parseVoiceMarker(text) {
 function appendVoiceCards(message, text, own = false) {
     const info = parseVoiceMarker(text);
     if (!info) return;
-    message.querySelector('.bubble')?.remove();
+    (message.querySelector('.msg-body') || message).querySelector('.bubble')?.remove();
     const card = document.createElement('div');
     card.className = 'voice-card';
     const play = document.createElement('button');
@@ -2738,7 +2740,7 @@ function appendVoiceCards(message, text, own = false) {
         if (own && audio) audio.currentTime = 0;
         audio?.play().catch(() => {});
     };
-    message.append(card);
+    (message.querySelector('.msg-body') || message).append(card);
 }
 
 function appendInviteCards(message, text) {
@@ -2769,7 +2771,7 @@ function appendInviteCards(message, text) {
                 join.disabled = false;
             };
             card.append(details, join);
-            message.append(card);
+            (message.querySelector('.msg-body') || message).append(card);
             if (text.trim() === matchOnlyInvite(text, code)) message.querySelector('.bubble').remove();
         }).catch(() => {});
     }
@@ -2807,7 +2809,7 @@ function appendFileCards(message, text) {
     download.textContent = 'Скачать';
     actions.append(download);
     card.append(name, warn, actions);
-    message.append(card);
+    (message.querySelector('.msg-body') || message).append(card);
 }
 
 function matchOnlyInvite(text, code) {
@@ -2943,44 +2945,6 @@ async function postEncryptedMessage(session, conversationId, text, voiceId = nul
     if (res.status === 429) refreshMessageMute();
     if (!res.ok) throw new Error(await errorText(res));
     return res.json();
-}
-
-function callChatId() {
-    return voiceConversationId ?? callConversationId ?? null;
-}
-
-async function loadCallChat() {
-    const id = callChatId();
-    const box = document.getElementById('call-messages');
-    if (!id || !box || !cryptoSession) return;
-    try {
-        const res = await api(`/conversations/${id}/messages`);
-        if (!res.ok) return;
-        const rows = await res.json();
-        const messages = await Promise.all(rows.map((row) => readMessage(cryptoSession, row)));
-        box.replaceChildren(...messages.map((message) => messageElement(message)));
-        applyMessageAuthorGrouping(box);
-        box.scrollTop = box.scrollHeight;
-    } catch (_) {}
-}
-
-async function sendCallMessage() {
-    const id = callChatId();
-    const input = document.getElementById('call-message-input');
-    const text = input?.value.trim();
-    if (!id || !text || !cryptoSession) return;
-    input.value = '';
-    try {
-        await postEncryptedMessage(cryptoSession, id, text);
-        const box = document.getElementById('call-messages');
-        if (box) {
-            box.append(messageElement({ id: Date.now(), text, user_id: myId, username: myProfile?.display_name || myProfile?.username, avatar_emoji: myProfile?.avatar_emoji, created_at: Math.floor(Date.now() / 1000) }));
-            applyMessageAuthorGrouping(box);
-            box.scrollTop = box.scrollHeight;
-        }
-    } catch (error) {
-        toast(error.message, 'error');
-    }
 }
 
 async function sendEncryptedText(text, voiceId = null) {
@@ -3197,10 +3161,6 @@ $('#totp-dialog').onclose = () => {
     $('#totp-seed').textContent = '';
 };
 $('#btn-send').onclick = sendMessage;
-$('#call-send').onclick = sendCallMessage;
-$('#call-message-input').addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') { event.preventDefault(); void sendCallMessage(); }
-});
 // На Yggdrasil-сборке кнопка файла вырезана из разметки: там файлообмен
 // недоступен по сети, и привязки не должны падать на её отсутствии.
 const attachButton = $('#btn-attach');
@@ -3500,8 +3460,15 @@ function renderSettings() {
         ['#110e0d', '#1a1513', '#241d1a', '#392f2a', '#f6efeb', '#c2b1a7'],
         ['#101214', '#191c1f', '#22262a', '#363c42', '#f0f2f4', '#b6bcc4'],
         ['#0c1220', '#131c2e', '#1b2740', '#2b3d5e', '#eef3ff', '#b2c0dc'],
-        ['#0d1510', '#141e17', '#1c2a21', '#2c4033', '#f0f7f1', '#b2c6b6'],
+        ['#171f1b', '#1e2923', '#27352d', '#3a4a40', '#eef3ee', '#b3c3b6'],
         ['#160e17', '#201722', '#2b1f2e', '#432f47', '#f8f0fa', '#cbb6d0'],
+        ['#141414', '#1c1c1c', '#262626', '#3a3a3a', '#f5f5f5', '#bdbdbd'],
+        ['#100f18', '#181722', '#222133', '#36344d', '#f2f0ff', '#b9b4d6'],
+        ['#0e1414', '#161f1f', '#1f2c2c', '#314545', '#eefafa', '#aecaca'],
+        ['#17100c', '#201710', '#2a2018', '#443327', '#fff3e9', '#d3b9a6'],
+        ['#150d12', '#1e131b', '#291b25', '#422b3b', '#fdf0f8', '#d1b2c6'],
+        ['#0d1318', '#151f27', '#1e2c37', '#304656', '#eef7ff', '#acc4d6'],
+        ['#120f14', '#1b1620', '#251e2b', '#3d3146', '#f7f0fa', '#c3b0ce'],
     ];
     function applyUiTheme(index) {
         const t = THEMES[Number(index)] || THEMES[0];
@@ -3509,6 +3476,8 @@ function renderSettings() {
         root.setProperty('--bg', t[0]); root.setProperty('--surface', t[1]);
         root.setProperty('--raised', t[2]); root.setProperty('--border', t[3]);
         root.setProperty('--text', t[4]); root.setProperty('--text-muted', t[5]);
+        root.setProperty('--bg-dark', t[0]); root.setProperty('--bg-darker', t[1]);
+        root.setProperty('--bg-hover', t[2]);
         document.querySelectorAll('.theme-swatch').forEach((b) =>
             b.classList.toggle('selected', Number(b.dataset.theme) === Number(index)));
         try { localStorage.setItem('belka:theme', String(index)); } catch (_) {}

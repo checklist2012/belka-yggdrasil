@@ -106,8 +106,11 @@ else
 fi
 
 "$INIT" enable
-# APK сохраняем в каталоге данных Belka всегда: он доступен серверу даже
-# если USB не подключён или флешка смонтирована read-only.
+# Убираем stale-APK, даже если в .run его нет: иначе сервер продолжает
+# отдавать старую версию и спамит «новая версия доступна».
+data_dir="$(uci -q get belka.main.data 2>/dev/null || echo /etc/belka/data)"
+update_dir="$data_dir/updates"
+rm -f "$update_dir/belka.apk" "$update_dir/android-latest.json" 2>/dev/null || true
 if [ -f "$HERE/belka.apk" ]; then
 	data_dir="$(uci -q get belka.main.data 2>/dev/null || echo /etc/belka/data)"
 	update_dir="$data_dir/updates"

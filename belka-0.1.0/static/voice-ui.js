@@ -298,19 +298,6 @@ const BelkaVoice = (() => {
         panel.classList.toggle('hidden', !room && !inCall && !preview);
     const stageReactions = Boolean(stage) && (room || inCall);
     document.getElementById('voice-reactions')?.classList.toggle('hidden', !stageReactions);
-    const callChat = document.getElementById('call-chat');
-    const showCallChat = room || inCall;
-    callChat?.classList.toggle('hidden', !showCallChat);
-    if (showCallChat && typeof loadCallChat === 'function' && callChat.dataset.loaded !== String(voiceConversationId)) {
-        callChat.dataset.loaded = String(voiceConversationId);
-        void loadCallChat();
-    }
-    const chatTitle = document.getElementById('call-chat-title');
-    if (chatTitle && showCallChat) {
-        const group = Boolean(availableCalls.get(voiceConversationId)?.group)
-            || (inCall && activeConversationKind === 'group');
-        chatTitle.textContent = group ? 'Чат группы' : 'Личный чат';
-    }
         panel.classList.toggle('voice-dm', inCall || preview);
         panel.classList.toggle('voice-preview', preview);
         $('#voice-join-group').classList.toggle('hidden', !preview);

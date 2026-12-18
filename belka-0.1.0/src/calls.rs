@@ -189,12 +189,23 @@ async fn invite(
     }
     event(
         state,
-        audience.into_iter().filter(|id| *id != user),
+        audience.clone().into_iter().filter(|id| *id != user),
         "call_incoming",
         json!({
             "conversation_id": id, "caller_id": user, "caller_name": username, "group": group, "title": title
         }),
     );
+    // Звоним всем, но предупреждаем инициатора, если кто-то уже в звонке.
+    // Это не ошибка: набор продолжается, кнопки принять/отклонить работают.
+    let busy: Vec<i64> = audience.iter().copied()
+        .filter(|member| *member != user && calls.values().any(|call| call.participants.contains_key(member)))
+        .collect();
+    if !busy.is_empty() {
+        event(state, [user], "call_busy", json!({
+            "conversation_id": id,
+            "message": "Пользователь уже в звонке — скорее всего, не ответит"
+        }));
+    }
     Ok(())
 }
 
@@ -209,19 +220,12 @@ async fn accept(
     if !group {
         direct_call_allowed(state, id, user).await?;
     }
-    // Пользователя позвали в групповой звонок, пока он был в другом:
-    // завершаем старый звонок и даем принять новый, а не отказываем.
-    let other_calls: Vec<i64> = {
-        let calls = state.calls.0.lock().await;
-        calls.iter()
-            .filter(|(other, call)| **other != id && call.participants.contains_key(&user))
-            .map(|(other, _)| *other)
-            .collect()
-    };
-    for other in other_calls {
-        leave(state, other, user, None).await;
-    }
     let mut calls = state.calls.0.lock().await;
+    // Не выдёргиваем человека из идущего звонка: новый звонок просто
+    // не принимается, текущий разговор продолжается.
+    if calls.iter().any(|(other, call)| *other != id && call.participants.contains_key(&user)) {
+        return Err(bad_request("Сначала выйдите из текущего звонка"));
+    }
     let call = calls
         .get_mut(&id)
         .filter(|c| c.audience.contains(&user))

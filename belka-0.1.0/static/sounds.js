@@ -127,5 +127,5 @@ const BelkaSounds = (() => {
         void enable();
     }, { capture: true });
     render();
-    return { ring, stopRing, notify, enable };
+    return { ring, stopRing, notify };
 })();

@@ -144,5 +144,5 @@ if [ -f "$BIN/belka.apk" ] && [ ! -f "$BIN/android-latest.json" ]; then
 	echo "    android-latest.json рядом нет — сервер определит версию из APK сам."
 fi
 
-chmod 755 "$BIN"/*
+chmod 755 "$BIN/belka" "$BIN/tlswrap"
 BIN="$BIN" SRC="$SRC" sh "$HERE/build-runs.sh" "$OUT"

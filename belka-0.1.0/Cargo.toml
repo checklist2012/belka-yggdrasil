@@ -52,5 +52,11 @@ tokio-util = { version = "0.7", features = ["io"] }
 
 # Меньше размер бинаря и чуть быстрее старт: символы не нужны в проде.
 [profile.release]
-strip = true
+# Меньше бинарь и быстрее старт на роутере; panic оставляем unwind —
+# в сервере есть panic-точки, abort убил бы процесс целиком.
+opt-level = "s"
 lto = "thin"
+codegen-units = 1
+strip = "symbols"
+debug = 0
+incremental = false

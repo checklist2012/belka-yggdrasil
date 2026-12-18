@@ -40,7 +40,7 @@ chmod 755 "$STAGE/belka/belka" "$STAGE/belka/tlswrap"
 pack() {
 	dir=$1
 	name=$2
-	tar --owner=0 --group=0 -czf "$STAGE/payload.tar.gz" -C "$STAGE/$dir" .
+	tar --owner=0 --group=0 -cf - -C "$STAGE/$dir" . | gzip -9 -n > "$STAGE/payload.tar.gz"
 	cat > "$OUT/$name" <<'STUB'
 #!/bin/sh
 # Самораспаковывающийся установщик для OpenWrt ARM64.

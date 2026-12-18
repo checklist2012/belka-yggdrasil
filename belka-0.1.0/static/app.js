@@ -573,6 +573,10 @@ function handleEvent(ev) {
             renderCallUi();
             break;
 
+        case 'call_busy':
+            showTemporaryCallStatus(ev.data.message);
+            break;
+
         case 'call_error':
             if (ev.data.action === 'call_add') {
                 $('#message-status').textContent = ev.data.message;

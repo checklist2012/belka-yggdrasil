@@ -740,6 +740,9 @@ button.link:hover {
 }
 
 .message .bubble {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
     padding: 11px 14px;
     border: 1px solid rgba(255, 255, 255, 0.055);
     border-radius: 14px;
@@ -2422,7 +2425,7 @@ body.square-ui button, body.square-ui input, body.square-ui select, body.square-
 .message-avatar { display: inline-flex; align-items: center; justify-content: center; align-self: center; flex: 0 0 auto; width: 26px; height: 26px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); font-size: 13px; }
 .message.grouped .message-avatar { visibility: hidden; }
 .msg-body { display: flex; flex-direction: column; max-width: 100%; }
-.message .bubble .message-time { display: inline-block; margin: 7px 0 0 10px; font-size: 10px; color: var(--text-muted); opacity: .7; text-align: right; }
+.message .bubble .message-time { display: inline-block; flex: 0 0 auto; margin: 6px 0 0 auto; font-size: 10px; color: var(--text-muted); opacity: .75; text-align: right; white-space: nowrap; }
 body.square-ui .message-avatar { border-radius: 0 !important; }
 body.square-ui .message-row { gap: 12px; }
 /* Квадратная тема: все модалки и их внутренние элементы тоже квадратные. */

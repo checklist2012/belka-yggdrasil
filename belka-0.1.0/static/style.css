@@ -2437,7 +2437,7 @@ body.square-ui .profile-badge { border-radius: 0 !important; }
 .icon-button, #server-roster-close, .voice-button { display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
 .icon-button { font-size: 22px; }
 .voice-button svg { width: 18px; height: 18px; flex: none; display: block; }
-.account-icon svg { display: block; width: 18px; height: 18px; }
+.account-icon svg { display: block; width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #voice-mute[aria-pressed="true"], #voice-deafen[aria-pressed="true"] { color: var(--danger); }
 /* Квадратная тема: круговая SVG-графика (мастерская/пожертвования) тоже квадратная. */
 /* Динамические hover под тему: никакого фиксированного коричневого */

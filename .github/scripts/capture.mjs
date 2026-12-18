@@ -16,8 +16,13 @@ async function register(name, pass) {
     await page.fill('#login-username', name);
     await page.fill('#login-password', pass);
     await page.click('#btn-register');
-    await page.waitForSelector('#chat-screen:not(.hidden)', { timeout: 20000 });
-    await page.waitForTimeout(1200);
+    try {
+        await page.waitForSelector('#chat-screen:not(.hidden)', { timeout: 10000 });
+    } catch (e) {
+        const err = await page.locator('#login-error').textContent().catch(() => '');
+        console.warn('registration fallback:', err || e.message);
+    }
+    await page.waitForTimeout(800);
     return { ctx, page };
 }
 

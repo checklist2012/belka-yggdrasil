@@ -5369,30 +5369,29 @@ async fn sync_instances_from_github(data_dir: &std::path::Path) {
     // Общий список каждый тип серверов держит в СВОЁМ репозитории:
     // Clearnet-инстансы — в belka-clearnet, Ygg-инстансы — в belka-yggdrasil.
     // Какая сборка собрана, решает фича watch.
-    let url = std::env::var("BELKA_INSTANCES_URL").unwrap_or_else(|_| {
-        #[cfg(feature = "watch")]
-        {
-            "https://raw.githubusercontent.com/checklist2012/belka-clearnet/main/instances.json"
-                .to_string()
+    let sources = [
+        "https://raw.githubusercontent.com/checklist2012/belka-clearnet/main/instances.json",
+        "https://raw.githubusercontent.com/checklist2012/belka-yggdrasil/main/instances.json",
+    ];
+    let mut merged = serde_json::json!({ "clearnet": [], "ygg": [] });
+    let mut got = false;
+    for url in sources {
+        if let Some(text) = fetch_url_text(url).await {
+            if let Ok(remote) = serde_json::from_str::<serde_json::Value>(&text) {
+                for key in ["clearnet", "ygg"] {
+                    if let Some(list) = remote.get(key).and_then(|v| v.as_array()) {
+                        let dst = merged[key].as_array_mut().unwrap();
+                        dst.extend(list.iter().cloned());
+                    }
+                }
+                got = true;
+            }
         }
-        #[cfg(not(feature = "watch"))]
-        {
-            "https://raw.githubusercontent.com/checklist2012/belka-yggdrasil/main/instances.json"
-                .to_string()
-        }
-    });
-    let Some(text) = fetch_url_text(&url).await else {
-        return;
-    };
-    let Ok(remote) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return;
-    };
-    let path = data_dir.join("instances.json");
-    let mut merged = tokio::fs::read_to_string(&path)
-        .await
-        .ok()
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-        .unwrap_or_else(|| serde_json::json!({}));
+    }
+    if !got { return; }
+    // GitHub-список хранится отдельно от пользовательского instances.json:
+    // ручные записи администратора никогда не перезаписываются синком.
+    let path = data_dir.join("instances.remote.json");
     fn push_rows(
         rows: &mut Vec<serde_json::Value>,
         seen: &mut std::collections::HashSet<String>,
@@ -5711,6 +5710,12 @@ async fn instances_list(
     ) {
         merge(&mut clearnet, Some(&file_clearnet), "Clearnet instance");
         merge(&mut ygg, Some(&file_ygg), "Yggdrasil instance");
+    }
+    if let Some((remote_clearnet, remote_ygg)) = instances_file_cached(
+        &state.data_dir.join("instances.remote.json"),
+    ) {
+        merge(&mut clearnet, Some(&remote_clearnet), "Clearnet instance");
+        merge(&mut ygg, Some(&remote_ygg), "Yggdrasil instance");
     }
     axum::Json(serde_json::json!({ "version": 1, "clearnet": clearnet, "ygg": ygg }))
 }

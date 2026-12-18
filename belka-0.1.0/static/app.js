@@ -2608,10 +2608,15 @@ function appendVoiceCards(message, text, own = false) {
         if (!url) {
             play.disabled = true;
             status.textContent = 'Загрузка…';
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 8000);
             try {
-                const res = await fetch(`/voice-messages/${info.id}`);
+                const res = await fetch(`/voice-messages/${info.id}`, { signal: controller.signal });
                 if (!res.ok) throw new Error('gone');
-                url = URL.createObjectURL(await res.blob());
+                const blob = await res.blob();
+                clearTimeout(timeout);
+                if (!blob.size) throw new Error('empty');
+                url = URL.createObjectURL(blob);
                 audio = new Audio(url);
                 audio.onended = () => {
                     if (own) {
@@ -2637,10 +2642,15 @@ function appendVoiceCards(message, text, own = false) {
                 };
                 audio.onpause = () => { if (audio && !audio.ended) play.textContent = '▶'; };
                 audio.onplay = () => { play.textContent = '⏸'; };
-            } catch {
-                status.textContent = 'Удалено после прослушивания';
-                play.disabled = true;
-                play.textContent = '✓';
+            } catch (error) {
+                clearTimeout(timeout);
+                // Раньше при любом сбое оставалось «Загрузка…» и кнопка
+                // навсегда блокировалась. Теперь ошибка видна и повторима.
+                status.textContent = error?.name === 'AbortError'
+                    ? 'Не удалось загрузить голосовое'
+                    : 'Голосовое недоступно';
+                play.disabled = false;
+                play.textContent = '▶';
                 return;
             }
             play.disabled = false;

@@ -2447,3 +2447,12 @@ button:disabled {
 .chat:has(.call-chat:not(.hidden)) { overflow-y: auto; }
 .call-chat { flex: 0 0 auto; min-height: 190px; max-height: 55%; }
 .message-avatar { display:inline-flex; align-items:center; justify-content:center; min-width:18px; height:18px; padding:0 3px; margin-right:5px; border-radius:6px; background:var(--surface); border:1px solid var(--border); font-size:12px; vertical-align:middle; }
+.theme-swatches { display: flex; gap: 8px; flex-wrap: wrap; }
+.theme-swatch { width: 34px; height: 34px; border-radius: 10px; border: 2px solid transparent; cursor: pointer; }
+.theme-swatch[data-theme="0"] { background: #110e0d; }
+.theme-swatch[data-theme="1"] { background: #101214; }
+.theme-swatch[data-theme="2"] { background: #0c1220; }
+.theme-swatch[data-theme="3"] { background: #0d1510; }
+.theme-swatch[data-theme="4"] { background: #160e17; }
+.theme-swatch.selected { border-color: var(--accent); }
+body.square-ui button, body.square-ui input, body.square-ui select, body.square-ui textarea, body.square-ui .ui-dialog, body.square-ui .card, body.square-ui .list-item, body.square-ui .message .bubble, body.square-ui .composer { border-radius: 0 !important; }

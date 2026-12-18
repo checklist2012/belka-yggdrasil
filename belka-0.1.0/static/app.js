@@ -3486,6 +3486,38 @@ function renderSettings() {
     if (policy) policy.value = myProfile.dm_policy || 'all';
     const presence = $('#settings-presence');
     if (presence) presence.value = myProfile.presence_status || 'online';
+    // Тема и геометрия интерфейса — те же настройки, что и в Android.
+    const THEMES = [
+        ['#110e0d', '#1a1513', '#241d1a', '#392f2a', '#f6efeb', '#c2b1a7'],
+        ['#101214', '#191c1f', '#22262a', '#363c42', '#f0f2f4', '#b6bcc4'],
+        ['#0c1220', '#131c2e', '#1b2740', '#2b3d5e', '#eef3ff', '#b2c0dc'],
+        ['#0d1510', '#141e17', '#1c2a21', '#2c4033', '#f0f7f1', '#b2c6b6'],
+        ['#160e17', '#201722', '#2b1f2e', '#432f47', '#f8f0fa', '#cbb6d0'],
+    ];
+    function applyUiTheme(index) {
+        const t = THEMES[Number(index)] || THEMES[0];
+        const root = document.documentElement.style;
+        root.setProperty('--bg', t[0]); root.setProperty('--surface', t[1]);
+        root.setProperty('--raised', t[2]); root.setProperty('--border', t[3]);
+        root.setProperty('--text', t[4]); root.setProperty('--text-muted', t[5]);
+        document.querySelectorAll('.theme-swatch').forEach((b) =>
+            b.classList.toggle('selected', Number(b.dataset.theme) === Number(index)));
+        try { localStorage.setItem('belka:theme', String(index)); } catch (_) {}
+    }
+    function applySquare(enabled) {
+        document.body.classList.toggle('square-ui', Boolean(enabled));
+        const box = $('#settings-square');
+        if (box) box.checked = Boolean(enabled);
+        try { localStorage.setItem('belka:square', enabled ? '1' : '0'); } catch (_) {}
+    }
+    document.querySelectorAll('.theme-swatch').forEach((b) => {
+        b.onclick = () => applyUiTheme(b.dataset.theme);
+    });
+    const squareBox = $('#settings-square');
+    if (squareBox) squareBox.onchange = () => applySquare(squareBox.checked);
+    applyUiTheme((() => { try { return localStorage.getItem('belka:theme') || '0'; } catch (_) { return '0'; } })());
+    applySquare((() => { try { return localStorage.getItem('belka:square') === '1'; } catch (_) { return false; } })());
+
     const notifyPerm = $('#settings-notify-permission');
     if (notifyPerm) notifyPerm.onclick = async () => {
         if (!('Notification' in window)) return;

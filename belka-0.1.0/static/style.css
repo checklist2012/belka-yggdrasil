@@ -416,9 +416,11 @@ button.link:hover {
     align-items: center;
     justify-content: center;
     line-height: 1;
+    font-family: "Helvetica Neue", Arial, sans-serif;
+    text-align: center;
     width: 27px;
     height: 27px;
-    padding: 0;
+    padding: 0 0 2px 0;
     border: 1px solid rgba(255, 255, 255, 0.07);
     font-size: 15px;
 }
@@ -2402,11 +2404,11 @@ button:disabled {
 .theme-swatches { display: grid; grid-template-columns: repeat(3, 34px); gap: 10px; margin-top: 10px; justify-content: start; }
 .theme-swatch { width: 34px; height: 34px; border: 2px solid transparent; border-radius: 10px; cursor: pointer;
     background: var(--swatch); }
-.theme-swatch[data-theme="0"] { --swatch: #ffffff; }
-.theme-swatch[data-theme="1"] { --swatch: #7fc99f; }
-.theme-swatch[data-theme="2"] { --swatch: #a8d8ff; }
+.theme-swatch[data-theme="0"] { --swatch: #d6d6d6; }
+.theme-swatch[data-theme="1"] { --swatch: #6fae88; }
+.theme-swatch[data-theme="2"] { --swatch: #8fb9db; }
 .theme-swatch.selected {
-    border-color: #f5f3f0;
+    border-color: #d6d6d6;
 }
 
 body.square-ui button, body.square-ui input, body.square-ui select, body.square-ui textarea, body.square-ui .ui-dialog, body.square-ui .card, body.square-ui .list-item, body.square-ui .message .bubble, body.square-ui .composer { border-radius: 0 !important; }

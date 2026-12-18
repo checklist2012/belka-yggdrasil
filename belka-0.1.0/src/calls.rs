@@ -7,6 +7,7 @@ pub const GROUP_CAPACITY: i64 = 20;
 pub const RECONNECT_GRACE: Duration = Duration::from_secs(12);
 
 struct Call {
+    since: tokio::time::Instant,
     owner: i64,
     group: bool,
     active: bool,
@@ -166,6 +167,7 @@ async fn invite(
     calls.insert(
         id,
         Call {
+            since: tokio::time::Instant::now(),
             owner: user,
             group,
             active: group,
@@ -488,6 +490,9 @@ async fn add(
     }
     // Не держим глобальный лок звонков на время SQLite-транзакции:
     // иначе все остальные команды звонка встают в очередь записью.
+    // Читаем лимит до BEGIN IMMEDIATE: чтение конфига внутри транзакции
+    // держит WRITE-блокировку дольше, чем нужно, и парализует весь пул.
+    let group_limit = state.limits.read().await.group_limit as usize;
     let mut tx = state
         .pool
         .begin_with("BEGIN IMMEDIATE")
@@ -503,7 +508,6 @@ async fn add(
     // ему нужно позвонить. Запрещаем только реальный лимит группы и случай,
     // когда его уже нет смысла добавлять в беседу (credits ниже).
     let already_member = members.contains(&friend);
-    let group_limit = state.limits.read().await.group_limit as usize;
     if !already_member && members.len() >= group_limit {
         return Err(bad_request(&format!(
             "Достигнут лимит участников беседы в {group_limit} человек"
@@ -595,4 +599,26 @@ async fn add(
         }),
     );
     Ok(())
+}
+
+/// Убираем забытые звонки: без TTL висящий входящий вызов живёт в карте
+/// вечно, а вместе с ним — весь HashSet audience.
+pub async fn reap_stale(state: &AppState, ttl: Duration) {
+    let mut expired = Vec::new();
+    {
+        let mut calls = state.calls.0.lock().await;
+        calls.retain(|id, call| {
+            if !call.active && call.since.elapsed() > ttl {
+                expired.push((*id, call.owner, call.audience.clone()));
+                false
+            } else {
+                true
+            }
+        });
+    }
+    for (id, owner, audience) in expired {
+        event(state, audience, "call_cancelled", json!({
+            "conversation_id": id, "from_user": owner,
+        }));
+    }
 }

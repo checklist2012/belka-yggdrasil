@@ -31,7 +31,7 @@ first, then the architecture and the self-deploying installer.
 
 ## Features
 - **Badges**: artist, sponsor and tester; admins grant/revoke them in profiles.
-- **Appearance**: square or rounded buttons, dark background themes (incl. steam-green) and CS 1.6 amber accent.
+- **Appearance**: square or rounded buttons, 12 background themes in three rows (incl. steam-green) and CS 1.6 amber accent.
 
 - **Messages and reactions**: consecutive messages from one author stack without repeating the nickname; emoji avatar is a micro-bubble beside the message, time sits inside the bubble. Up to 10 reactions including 👎; reply quotes jump to the original.
 - **Calls**: voice, camera and screen sharing; Bluetooth switches on hot-plug and accept, Periscope-style multicolor reactions, max two accounts per IP. adding a friend to a running call turns a 1:1 call into a group call and rings the invitee; reconnect grace is 12 seconds.

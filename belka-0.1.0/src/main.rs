@@ -111,8 +111,8 @@ async fn main() {
         // блокируют весь пул, и сервер выглядит как «зависший».
         .pragma("journal_mode", "WAL")
         .pragma("synchronous", "NORMAL")
-        .pragma("busy_timeout", "15000")
-        .pragma("cache_size", "-4000");
+        .pragma("busy_timeout", "5000")
+        .pragma("cache_size", "-2000");
     let pool = SqlitePoolOptions::new()
         .max_connections(8)
         .connect_with(options)
@@ -690,6 +690,11 @@ async fn main() {
     // Патчноуты 2.15–2.19: кратко о релизах Android/сайта, добавляются один раз.
     for (version, title, body) in [
         (
+            "2.47",
+            "Вход, темы и стабильность",
+            "Исправлена «ошибка базы данных» при входе: поле display_name теперь имеет псевдоним в SQL, вход и WS/сигналинг звонков работают. 12 фоновых тем в три ряда с ярко выделенной выбранной; аватарка-эмодзи по центру бабла. Списки чатов и друзей открываются мгновенно из кэша и обновляются параллельно; убраны лишние запросы на пустой поиск и при presence. В звонках снова подсвечивается речь. Стабильность роутера: TLS-фронт не абортируется при panic, TCP keepalive 30 c режет мёртвые пиры, реперы висячих звонков и TTL-чистка лимитов, WAL-checkpoint и уборка старых IP раз в сутки; лимит файловых дескрипторов поднят до 4096.",
+        ),
+        (
             "2.46",
             "Цвета, аватарки и APK",
             "Все поверхности и модалки подчиняются квадратной/скруглённой темы; цвета бэкграунда и кнопок динамические, добавлены CS-янтарный акцент и steam-зелёная тема. Аватарки-эмодзи — отдельные микробаблы рядом с сообщением, время внутри бабла. Чат внутри звонка удалён. APK из релиза belka-android теперь обязателен для .run; устранён спам «новая версия APK» при наличии актуального файла.",
@@ -905,6 +910,32 @@ async fn main() {
         watch: watch::Sessions::default(),
     };
     history::start(&state).await.expect("weekly message history");
+    // Домашний роутер живёт неделями: без реapers звонки/IP-записи/WAL
+    // бесконечно растут, а через несколько часов сервер перестаёт отвечать.
+    tokio::spawn({
+        let state = state.clone();
+        async move {
+            let mut tick = tokio::time::interval(Duration::from_secs(20));
+            loop {
+                tick.tick().await;
+                calls::reap_stale(&state, Duration::from_secs(60)).await;
+            }
+        }
+    });
+    tokio::spawn({
+        let pool = state.pool.clone();
+        async move {
+            let mut tick = tokio::time::interval(Duration::from_secs(86400));
+            loop {
+                tick.tick().await;
+                let _ = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)").execute(&pool).await;
+                let _ = sqlx::query("DELETE FROM registration_ips WHERE updated_at < ? AND count <= 1")
+                    .bind(now_ts() - 30 * 86400).execute(&pool).await;
+                let _ = sqlx::query("DELETE FROM revoked_sessions WHERE expires_at <= ?")
+                    .bind(now_ts()).execute(&pool).await;
+            }
+        }
+    });
 
     // Собираем маршруты.
     let app = Router::new()
@@ -1146,17 +1177,27 @@ async fn rate_says_ok(bucket: &str, ip: std::net::IpAddr, limit: usize, window: 
     let mut map = hits.lock().await;
     // Ключи от подменённого X-Forwarded-For больше не живут вечно: чистим
     // давние и ограничиваем размер, иначе флуд съедает всю память.
-    if map.len() > 10_000 {
-        map.retain(|_, (_, last)| now.duration_since(*last) < Duration::from_secs(600));
-        if map.len() > 10_000 { return false; }
+    // Старые ключи истекли даже если обращений меньше 10 000: иначе
+    // подменённый X-Forwarded-For живёт в карте до перезагрузки роутера.
+    {
+        use std::sync::atomic::Ordering;
+        static CLEAN_LAST: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+        let secs = now_ts();
+        if secs - CLEAN_LAST.load(Ordering::Relaxed) >= 60
+            && CLEAN_LAST.compare_exchange(secs - 60, secs, Ordering::Relaxed, Ordering::Relaxed).is_ok()
+        {
+            map.retain(|_, (_, last)| now.duration_since(*last) < Duration::from_secs(600));
+        }
     }
+    if map.len() > 10_000 { return false; }
     let cutoff = now - window;
     let entry = map.entry(key).or_insert_with(|| (std::collections::VecDeque::new(), now));
-    entry.1 = now;
     let queue = &mut entry.0;
     while queue.front().is_some_and(|at| *at < cutoff) { queue.pop_front(); }
     if queue.len() >= limit { return false; }
     queue.push_back(now);
+    // Обновляем last только для принятого запроса: отклонённые не продлевают ключ.
+    entry.1 = now;
     true
 }
 
@@ -6496,7 +6537,18 @@ async fn handle_socket(
                     Err(broadcast::error::RecvError::Lagged(skipped)) => {
                         // Всплеск событий (начало звонка, presence) не должен
                         // рвать соединение: переподписываемся и продолжаем.
-                        eprintln!("Belka: WebSocket lag, skipped {skipped} events");
+                        // lagged-события приflake'ygg-сети могут прилетать тысячами —
+                        // логируем не чаще раза в минуту, иначе RAM-диск роутера забьётся.
+                        {
+                            use std::sync::atomic::Ordering;
+                            static LAG_LOG: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+                            let now = now_ts();
+                            if now - LAG_LOG.load(Ordering::Relaxed) >= 60
+                                && LAG_LOG.compare_exchange(now - 60, now, Ordering::Relaxed, Ordering::Relaxed).is_ok()
+                            {
+                                eprintln!("Belka: WebSocket lag, skipped {skipped} events");
+                            }
+                        }
                         rx = state.tx.subscribe();
                     }
                     Err(broadcast::error::RecvError::Closed) => break,

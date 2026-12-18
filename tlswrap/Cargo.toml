@@ -18,5 +18,5 @@ base64 = "0.22"
 opt-level = "z"
 lto = true
 codegen-units = 1
-panic = "abort"
+# panic оставляем unwind: abort убил бы весь HTTPS-фронт из-за одной panic-точки.
 strip = true

@@ -23,6 +23,30 @@ use std::{
     time::Duration,
 };
 
+/// Мёртвые Ygg-пиры без FIN/RST иначе держат слот по 2 часа (дефолт ядра).
+fn tune_socket(stream: &tokio::net::TcpStream) {
+    use socket2::{SockRef, TcpKeepalive};
+    let socket = SockRef::from(stream.as_std());
+    let keepalive = TcpKeepalive::new()
+        .with_time(Duration::from_secs(30))
+        .with_interval(Duration::from_secs(5))
+        .with_retries(3);
+    let _ = socket.set_tcp_keepalive(&keepalive);
+}
+
+fn log_throttled(slot: &std::sync::atomic::AtomicU64, period: u64, message: &str) {
+    use std::sync::atomic::Ordering;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+    if now.saturating_sub(slot.load(Ordering::Relaxed)) >= period {
+        slot.store(now, Ordering::Relaxed);
+        eprintln!("{message}");
+    }
+}
+
+static SLOT_LOG: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static ACCEPT_LOG: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use rustls::{
     pki_types::{CertificateDer, PrivateKeyDer},
@@ -189,14 +213,17 @@ async fn serve(args: &Args) -> io::Result<()> {
         let (stream, peer) = match listener.accept().await {
             Ok(pair) => pair,
             Err(error) => {
-                eprintln!("tlswrap: accept: {error}");
+                log_throttled(&ACCEPT_LOG, 5, &format!("tlswrap: accept: {error}"));
                 sleep(Duration::from_millis(100)).await;
                 continue;
             }
         };
         let permit = match slots.clone().try_acquire_owned() {
             Ok(permit) => permit,
-            Err(_) => continue, // все слоты заняты: просто роняем сокет
+            Err(_) => { // все слоты заняты: роняем сокет, но не заливаем лог
+                log_throttled(&SLOT_LOG, 5, "tlswrap: слоты соединений исчерпаны — соединение отклонено");
+                continue;
+            }
         };
         let acceptor = acceptor.clone();
         let upstream = upstream.clone();
@@ -278,6 +305,7 @@ async fn handle(
     peer: SocketAddr,
 ) -> io::Result<()> {
     let _ = stream.set_nodelay(true);
+    tune_socket(&stream);
     if let Some((target, source)) = turn {
         let mut first = [0];
         if timeout(CONNECT_TIMEOUT, stream.peek(&mut first)).await?? == 0 {
@@ -332,6 +360,7 @@ async fn handle(
         }
     };
     let _ = backend.set_nodelay(true);
+    tune_socket(&backend);
     forward_http(&mut client, &mut backend, prefix[0], peer.ip()).await?;
     Ok(())
 }

@@ -58,7 +58,8 @@ start_service() {
 		"BELKA_SECURE_COOKIE=1" "BELKA_REDIRECT_ADDR=[::]:$http_port" "BELKA_HTTPS_PORT=$https_port" \
 		"BELKA_ICE_SERVERS=$ice" \
 		"BELKA_TURN_BIND=$turn_bind" "BELKA_TURN_TLS_SOURCE=$turn_source"
-	procd_set_param respawn 3600 5 5
+	procd_set_param respawn 3600 10 5
+	procd_set_param limits nofile=4096
 	procd_set_param stderr 1
 	procd_close_instance
 
@@ -68,7 +69,8 @@ start_service() {
 	if [ -n "$turn_source" ]; then
 		procd_append_param command -turn-upstream '127.0.0.1:13478' -turn-source "$turn_source"
 	fi
-	procd_set_param respawn 3600 5 5
+	procd_set_param respawn 3600 10 5
+	procd_set_param limits nofile=4096
 	procd_set_param stderr 1
 	procd_close_instance
 }

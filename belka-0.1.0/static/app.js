@@ -3443,6 +3443,66 @@ function renderIdentity() {
     node.title = myProfile.bio || 'Открыть профиль';
 }
 
+// Тема применяется один раз при загрузке и живёт отдельно от настроек.
+// Тема и геометрия интерфейса — те же настройки, что и в Android.
+const THEMES = [
+    ['#110e0d', '#1a1513', '#241d1a', '#392f2a', '#f6efeb', '#c2b1a7', '#d9a679'],
+    ['#101214', '#191c1f', '#22262a', '#363c42', '#f0f2f4', '#b6bcc4', '#aab6c2'],
+    ['#0c1220', '#131c2e', '#1b2740', '#2b3d5e', '#eef3ff', '#b2c0dc', '#92a9d9'],
+    ['#171f1b', '#1e2923', '#27352d', '#3a4a40', '#eef3ee', '#b3c3b6', '#9fc2a3'],
+    ['#160e17', '#201722', '#2b1f2e', '#432f47', '#f8f0fa', '#cbb6d0', '#c49bd1'],
+    ['#141414', '#1c1c1c', '#262626', '#3a3a3a', '#f5f5f5', '#bdbdbd', '#c2c2c2'],
+    ['#100f18', '#181722', '#222133', '#36344d', '#f2f0ff', '#b9b4d6', '#b3a7dc'],
+    ['#0e1414', '#161f1f', '#1f2c2c', '#314545', '#eefafa', '#aecaca', '#8fc4c4'],
+    ['#17100c', '#201710', '#2a2018', '#443327', '#fff3e9', '#d3b9a6', '#d7ae7e'],
+    ['#150d12', '#1e131b', '#291b25', '#422b3b', '#fdf0f8', '#d1b2c6', '#d3a0b6'],
+    ['#0d1318', '#151f27', '#1e2c37', '#304656', '#eef7ff', '#acc4d6', '#9cb9cf'],
+    ['#120f14', '#1b1620', '#251e2b', '#3d3146', '#f7f0fa', '#c3b0ce', '#bda9c9'],
+];
+// Акцент запечён в тему: отдельного выбора цвета больше нет.
+function applyAccent(value) {
+    const n = parseInt(value.slice(1), 16);
+    const brighten = (c) => Math.round(c + (255 - c) * 0.07);
+    const rgb = [brighten((n >> 16) & 255), brighten((n >> 8) & 255), brighten(n & 255)];
+    const hover = '#' + rgb.map((c) => c.toString(16).padStart(2, '0')).join('');
+    const [red, green, blue] = value.slice(1).match(/../g).map((part) => {
+        const channel = parseInt(part, 16) / 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    });
+    const style = document.documentElement.style;
+    style.setProperty('--accent', value);
+    style.setProperty('--accent-hover', hover);
+    style.setProperty('--accent-soft', `color-mix(in srgb, ${value} 16%, var(--surface))`);
+    style.setProperty('--accent-ink', 0.2126 * red + 0.7152 * green + 0.0722 * blue >= 0.179 ? '#0b0d0e' : '#f7f4f0');
+}
+function applyUiTheme(index) {
+    const t = THEMES[Number(index)] || THEMES[0];
+    const root = document.documentElement.style;
+    root.setProperty('--bg', t[0]); root.setProperty('--surface', t[1]);
+    root.setProperty('--raised', t[2]); root.setProperty('--border', t[3]);
+    root.setProperty('--text', t[4]); root.setProperty('--text-muted', t[5]);
+    root.setProperty('--bg-dark', t[0]); root.setProperty('--bg-darker', t[1]);
+    root.setProperty('--bg-hover', t[2]);
+    applyAccent(t[6]);
+    try { localStorage.removeItem('belka:accent'); } catch (_) {}
+    document.querySelectorAll('.theme-swatch').forEach((b) =>
+        b.classList.toggle('selected', Number(b.dataset.theme) === Number(index)));
+    try { localStorage.setItem('belka:theme', String(index)); } catch (_) {}
+}
+function applySquare(enabled) {
+    document.body.classList.toggle('square-ui', Boolean(enabled));
+    const box = $('#settings-square');
+    if (box) box.checked = Boolean(enabled);
+    try { localStorage.setItem('belka:square', enabled ? '1' : '0'); } catch (_) {}
+}
+document.querySelectorAll('.theme-swatch').forEach((b) => {
+    b.onclick = () => applyUiTheme(b.dataset.theme);
+});
+const squareBox = $('#settings-square');
+if (squareBox) squareBox.onchange = () => applySquare(squareBox.checked);
+applyUiTheme((() => { try { return localStorage.getItem('belka:theme') || '0'; } catch (_) { return '0'; } })());
+applySquare((() => { try { return localStorage.getItem('belka:square') === '1'; } catch (_) { return false; } })());
+
 function renderSettings() {
     if (!myProfile) return;
     const identity = $('#settings-identity');
@@ -3460,46 +3520,6 @@ function renderSettings() {
     if (policy) policy.value = myProfile.dm_policy || 'all';
     const presence = $('#settings-presence');
     if (presence) presence.value = myProfile.presence_status || 'online';
-    // Тема и геометрия интерфейса — те же настройки, что и в Android.
-    const THEMES = [
-        ['#110e0d', '#1a1513', '#241d1a', '#392f2a', '#f6efeb', '#c2b1a7'],
-        ['#101214', '#191c1f', '#22262a', '#363c42', '#f0f2f4', '#b6bcc4'],
-        ['#0c1220', '#131c2e', '#1b2740', '#2b3d5e', '#eef3ff', '#b2c0dc'],
-        ['#171f1b', '#1e2923', '#27352d', '#3a4a40', '#eef3ee', '#b3c3b6'],
-        ['#160e17', '#201722', '#2b1f2e', '#432f47', '#f8f0fa', '#cbb6d0'],
-        ['#141414', '#1c1c1c', '#262626', '#3a3a3a', '#f5f5f5', '#bdbdbd'],
-        ['#100f18', '#181722', '#222133', '#36344d', '#f2f0ff', '#b9b4d6'],
-        ['#0e1414', '#161f1f', '#1f2c2c', '#314545', '#eefafa', '#aecaca'],
-        ['#17100c', '#201710', '#2a2018', '#443327', '#fff3e9', '#d3b9a6'],
-        ['#150d12', '#1e131b', '#291b25', '#422b3b', '#fdf0f8', '#d1b2c6'],
-        ['#0d1318', '#151f27', '#1e2c37', '#304656', '#eef7ff', '#acc4d6'],
-        ['#120f14', '#1b1620', '#251e2b', '#3d3146', '#f7f0fa', '#c3b0ce'],
-    ];
-    function applyUiTheme(index) {
-        const t = THEMES[Number(index)] || THEMES[0];
-        const root = document.documentElement.style;
-        root.setProperty('--bg', t[0]); root.setProperty('--surface', t[1]);
-        root.setProperty('--raised', t[2]); root.setProperty('--border', t[3]);
-        root.setProperty('--text', t[4]); root.setProperty('--text-muted', t[5]);
-        root.setProperty('--bg-dark', t[0]); root.setProperty('--bg-darker', t[1]);
-        root.setProperty('--bg-hover', t[2]);
-        document.querySelectorAll('.theme-swatch').forEach((b) =>
-            b.classList.toggle('selected', Number(b.dataset.theme) === Number(index)));
-        try { localStorage.setItem('belka:theme', String(index)); } catch (_) {}
-    }
-    function applySquare(enabled) {
-        document.body.classList.toggle('square-ui', Boolean(enabled));
-        const box = $('#settings-square');
-        if (box) box.checked = Boolean(enabled);
-        try { localStorage.setItem('belka:square', enabled ? '1' : '0'); } catch (_) {}
-    }
-    document.querySelectorAll('.theme-swatch').forEach((b) => {
-        b.onclick = () => applyUiTheme(b.dataset.theme);
-    });
-    const squareBox = $('#settings-square');
-    if (squareBox) squareBox.onchange = () => applySquare(squareBox.checked);
-    applyUiTheme((() => { try { return localStorage.getItem('belka:theme') || '0'; } catch (_) { return '0'; } })());
-    applySquare((() => { try { return localStorage.getItem('belka:square') === '1'; } catch (_) { return false; } })());
 
     const notifyPerm = $('#settings-notify-permission');
     if (notifyPerm) notifyPerm.onclick = async () => {

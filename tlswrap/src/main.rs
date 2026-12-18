@@ -227,6 +227,49 @@ fn normalize_listen(raw: &str) -> io::Result<SocketAddr> {
     Ok(SocketAddr::from(([0u16; 8], port)))
 }
 
+/// Первый HTTP-запрос читаем целиком до конца заголовков и подменяем
+/// X-Forwarded-For на реальный IP пира (Ygg-адрес). Иначе бэкенд слышит только
+/// loopback, а клиент может подсунуть свой заголовок.
+async fn forward_http<S>(
+    client: &mut S, backend: &mut tokio::net::TcpStream, first: u8, peer: std::net::IpAddr,
+) -> std::io::Result<()>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut buf = Vec::with_capacity(4096);
+    buf.push(first);
+    let end = loop {
+        let mut chunk = [0u8; 4096];
+        let n = timeout(CONNECT_TIMEOUT, client.read(&mut chunk)).await??;
+        if n == 0 { break None; }
+        buf.extend_from_slice(&chunk[..n]);
+        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break Some(pos + 4);
+        }
+        if buf.len() > 64 * 1024 { break None; }
+    };
+    let Some(header_end) = end else {
+        backend.write_all(&buf).await?;
+        return copy_bidirectional(client, backend).await;
+    };
+    let mut out = Vec::with_capacity(buf.len() + 64);
+    let headers = String::from_utf8_lossy(&buf[..header_end]);
+    for line in headers.split("\r\n") {
+        let lower = line.to_ascii_lowercase();
+        if line.is_empty() || lower.starts_with("x-forwarded-for:") || lower.starts_with("x-real-ip:") {
+            continue;
+        }
+        out.extend_from_slice(line.as_bytes());
+        out.extend_from_slice(b"\r\n");
+    }
+    out.extend_from_slice(format!("X-Forwarded-For: {peer}\r\n").as_bytes());
+    out.extend_from_slice(b"\r\n");
+    out.extend_from_slice(&buf[header_end..]);
+    backend.write_all(&out).await?;
+    copy_bidirectional(client, backend).await
+}
+
 async fn handle(
     acceptor: TlsAcceptor,
     mut stream: TcpStream,
@@ -290,8 +333,7 @@ async fn handle(
         }
     };
     let _ = backend.set_nodelay(true);
-    backend.write_all(&prefix[..prefix_len]).await?;
-    copy_bidirectional(&mut client, &mut backend).await?;
+    forward_http(&mut client, &mut backend, prefix[0], peer.ip()).await?;
     Ok(())
 }
 

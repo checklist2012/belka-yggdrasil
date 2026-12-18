@@ -2426,3 +2426,23 @@ button:disabled {
 .voice-tile.zoomed { flex: 0 0 100%; width: 100%; aspect-ratio: 16/9; z-index: 2; }
 .voice-tiles:has(.voice-tile.zoomed) .voice-tile:not(.zoomed) { display: none; }
 .voice-camera-expand.zoomed { cursor: zoom-out; }
+/* Перископ-реакции в звонке */
+.voice-reactions { position: absolute; z-index: 4; right: 12px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 8px; }
+.voice-reaction-button { width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 22px; cursor: pointer; box-shadow: 0 4px 14px #0007; }
+.voice-reaction-button:hover { border-color: var(--accent); }
+.voice-reaction-fx { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 4; }
+.voice-reaction-fly { position: absolute; bottom: 12%; left: var(--x, 50%); font-size: 28px; animation: voice-reaction-fly 1.5s ease-out forwards; }
+@keyframes voice-reaction-fly { from { transform: translate(0, 0) scale(.7); opacity: 0; } 15% { opacity: 1; } to { transform: translate(var(--dx, 0), -60vh) scale(1.4) rotate(var(--spin, 0deg)); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .voice-reaction-fly { animation-duration: .4s; } }
+
+/* Чат внутри звонка */
+.call-chat { display: flex; flex-direction: column; flex: 1; min-height: 0; border-top: 1px solid var(--border); background: var(--bg); }
+.call-chat.hidden { display: none; }
+.call-chat header { padding: 8px 14px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); }
+.call-messages { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px clamp(12px, 3vw, 32px); }
+.call-composer { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); }
+.call-composer input { flex: 1; min-width: 0; padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; color: var(--text); font: inherit; }
+.call-composer button { min-height: 40px; }
+.chat.voice-room-open .video-panel:has(+ .call-chat:not(.hidden)) { flex: 0 1 45%; }
+.chat:has(.call-chat:not(.hidden)) { overflow-y: auto; }
+.call-chat { flex: 0 0 auto; min-height: 190px; max-height: 55%; }

@@ -218,6 +218,16 @@ async fn main() {
     .await
     .unwrap();
 
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS registration_ips (
+            ip TEXT PRIMARY KEY, count INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+        )",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
     sqlx::query("CREATE TABLE IF NOT EXISTS revoked_sessions (digest BLOB PRIMARY KEY, expires_at INTEGER NOT NULL)")
         .execute(&pool)
         .await
@@ -1168,6 +1178,18 @@ async fn register(
     Json(req): Json<RegisterRequest>,
 ) -> Result<(StatusCode, HeaderMap, Json<AuthResponse>), (StatusCode, String)> {
     rate_guard("auth", &headers, peer, 8).await?;
+    // Реальный Ygg/IP-адрес приходит от tlswrap в доверенном X-Forwarded-For.
+    let client_ip = if peer.ip().is_loopback() {
+        headers
+            .get("x-forwarded-for")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split(',').next())
+            .and_then(|value| value.trim().parse::<std::net::IpAddr>().ok())
+            .unwrap_or_else(|| peer.ip())
+    } else {
+        peer.ip()
+    };
+    let ip_key = client_ip.to_string();
     let username = req.username.trim();
     if !valid_nickname(username) {
         return Err((
@@ -1226,6 +1248,15 @@ async fn register(
             return Err(forbidden("Для первого аккаунта нужен код администратора"));
         }
     }
+    // Не более двух аккаунтов с одного адреса (первый админ не считается).
+    if !bootstrap_admin {
+        let registered: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM registration_ips WHERE ip = ?")
+            .bind(&ip_key).fetch_one(&mut *tx).await.map_err(db_err)?;
+        if registered >= 2 {
+            return Err((StatusCode::TOO_MANY_REQUESTS,
+                "С этого адреса уже создано 2 аккаунта".to_string()));
+        }
+    }
     let avatar = unique_avatar(&mut tx).await?;
     let result = sqlx::query(
         "INSERT INTO users (
@@ -1247,6 +1278,15 @@ async fn register(
 
     match result {
         Ok(res) => {
+            if !bootstrap_admin {
+                let now = now_ts();
+                sqlx::query(
+                    "INSERT INTO registration_ips (ip, count, created_at, updated_at) VALUES (?, 1, ?, ?)
+                     ON CONFLICT(ip) DO UPDATE SET count = count + 1, updated_at = excluded.updated_at",
+                )
+                .bind(&ip_key).bind(now).bind(now)
+                .execute(&mut *tx).await.map_err(db_err)?;
+            }
             tx.commit().await.map_err(db_err)?;
             let id = res.last_insert_rowid();
             let token = make_token(id, username, 0);
@@ -6672,6 +6712,25 @@ async fn handle_ws_command(
                 if muted || deafened { seat.speaking = false; }
             }
             publish_voice(state, conversation_id).await;
+        }
+        // Перископ-реакции: одно крошечное событие без БД и без WebRTC.
+        "voice_reaction" if joined_voice.contains(&conversation_id) => {
+            let Some(emoji) = command.get("emoji").and_then(|value| value.as_str()) else { return };
+            if emoji.chars().count() > 4 || emoji.chars().any(|ch| ch.is_control()) { return; }
+            let live = {
+                let rooms = state.voice_users.lock().await;
+                rooms.get(&conversation_id).is_some_and(|room|
+                    room.get(&user_id).is_some_and(|seat| seat.socket == socket_id && !seat.reconnecting))
+            };
+            if !live { return; }
+            broadcast(
+                &state.tx,
+                voice_audience(state, conversation_id).await,
+                serde_json::json!({
+                    "type": "voice_reaction",
+                    "data": { "conversation_id": conversation_id, "from_user": user_id, "emoji": emoji }
+                }),
+            );
         }
         "voice_activity" if joined_voice.contains(&conversation_id) => {
             let Some(speaking) = command["speaking"].as_bool() else { return };

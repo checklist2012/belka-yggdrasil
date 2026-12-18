@@ -249,6 +249,42 @@ const BelkaVoice = (() => {
         return key;
     }
 
+    function launchReaction(emoji) {
+        const layer = document.getElementById('voice-reaction-fx');
+        if (!layer || !emoji) return;
+        const span = document.createElement('span');
+        span.className = 'voice-reaction-fly';
+        span.textContent = emoji;
+        span.style.setProperty('--x', `${8 + Math.random() * 84}%`);
+        span.style.setProperty('--dx', `${Math.round((Math.random() - .5) * 120)}px`);
+        span.style.setProperty('--spin', `${Math.round((Math.random() - .5) * 90)}deg`);
+        layer.append(span);
+        const remove = () => span.remove();
+        span.addEventListener('animationend', remove, { once: true });
+        setTimeout(remove, 2200);
+        while (layer.childElementCount > 40) layer.firstElementChild.remove();
+    }
+
+    function react(emoji) {
+        launchReaction(emoji);
+        if (typeof sendWsCommand === 'function') {
+            sendWsCommand({ type: 'voice_reaction', conversation_id: voiceConversationId, emoji });
+        }
+    }
+
+    function receiveReaction(emoji) {
+        launchReaction(emoji);
+    }
+
+    function initReactions() {
+        const root = document.getElementById('voice-reactions');
+        if (!root) return;
+        root.querySelectorAll('[data-emoji]').forEach((button) => {
+            button.onclick = () => react(button.dataset.emoji);
+        });
+    }
+    initReactions();
+
     function render() {
         const inCall = callState === 'active' && voiceConversationId === callConversationId
             && activeConversationId === callConversationId;
@@ -260,6 +296,21 @@ const BelkaVoice = (() => {
         const spotlight = $('#voice-focus');
         $('.chat').classList.toggle('voice-room-open', room);
         panel.classList.toggle('hidden', !room && !inCall && !preview);
+    const stageReactions = Boolean(stage) && (room || inCall);
+    document.getElementById('voice-reactions')?.classList.toggle('hidden', !stageReactions);
+    const callChat = document.getElementById('call-chat');
+    const showCallChat = room || inCall;
+    callChat?.classList.toggle('hidden', !showCallChat);
+    if (showCallChat && typeof loadCallChat === 'function' && callChat.dataset.loaded !== String(voiceConversationId)) {
+        callChat.dataset.loaded = String(voiceConversationId);
+        void loadCallChat();
+    }
+    const chatTitle = document.getElementById('call-chat-title');
+    if (chatTitle && showCallChat) {
+        const group = Boolean(availableCalls.get(voiceConversationId)?.group)
+            || (inCall && activeConversationKind === 'group');
+        chatTitle.textContent = group ? 'Чат группы' : 'Личный чат';
+    }
         panel.classList.toggle('voice-dm', inCall || preview);
         panel.classList.toggle('voice-preview', preview);
         $('#voice-join-group').classList.toggle('hidden', !preview);
@@ -416,5 +467,5 @@ const BelkaVoice = (() => {
         render();
     }
 
-    return { monitor, presence, speaking, render, reset, resetActivity, voiceMember, muteIcon, participantMenu, setRtcMuted };
+    return { monitor, presence, speaking, render, reset, resetActivity, voiceMember, muteIcon, participantMenu, setRtcMuted, react, receiveReaction };
 })();

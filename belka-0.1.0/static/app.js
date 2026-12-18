@@ -349,6 +349,12 @@ function handleEvent(ev) {
             }
             BelkaVoice.presence(ev.data);
             break;
+        case 'voice_reaction':
+            if (ev.data.conversation_id === voiceConversationId && ev.data.user_id !== myId) {
+                BelkaVoice.receiveReaction(ev.data.emoji);
+            }
+            break;
+
         case 'voice_speaking':
             // Лёгкое событие говорящего вместо полного ростера на каждый чих.
             BelkaVoice.speaking(ev.data.conversation_id, ev.data.user_id, ev.data.speaking === true);
@@ -365,7 +371,27 @@ function handleEvent(ev) {
             } else {
                 void loadConversations();
             }
+            const callBox = document.getElementById('call-messages');
+            if (ev.data.conversation_id === callChatId() && callBox && !document.getElementById('call-chat').classList.contains('hidden')) {
+                callBox.append(messageElement(ev.data));
+                applyMessageAuthorGrouping(callBox);
+                callBox.scrollTop = callBox.scrollHeight;
+            }
             break;
+
+        case 'nickname_changed': {
+            // Ник обновляется у всех сразу: сервер рассылает событие.
+            const uid = Number(ev.data.user_id);
+            if (uid === Number(myId) && myProfile) myProfile.display_name = ev.data.nickname;
+            for (const message of liveMessages.values()) {
+                if (Number(message.user_id) === uid) message.display_name = ev.data.nickname;
+            }
+            conversationsSig = '';
+            void loadConversations();
+            void loadFriends();
+            void loadProfile?.();
+            break;
+        }
 
         case 'message_deleted':
             // Голосовое дослушано (или отменено автором): сервер удалил само
@@ -2913,6 +2939,44 @@ async function postEncryptedMessage(session, conversationId, text, voiceId = nul
     return res.json();
 }
 
+function callChatId() {
+    return voiceConversationId ?? callConversationId ?? null;
+}
+
+async function loadCallChat() {
+    const id = callChatId();
+    const box = document.getElementById('call-messages');
+    if (!id || !box || !cryptoSession) return;
+    try {
+        const res = await api(`/conversations/${id}/messages`);
+        if (!res.ok) return;
+        const rows = await res.json();
+        const messages = await Promise.all(rows.map((row) => readMessage(cryptoSession, row)));
+        box.replaceChildren(...messages.map((message) => messageElement(message)));
+        applyMessageAuthorGrouping(box);
+        box.scrollTop = box.scrollHeight;
+    } catch (_) {}
+}
+
+async function sendCallMessage() {
+    const id = callChatId();
+    const input = document.getElementById('call-message-input');
+    const text = input?.value.trim();
+    if (!id || !text || !cryptoSession) return;
+    input.value = '';
+    try {
+        await postEncryptedMessage(cryptoSession, id, text);
+        const box = document.getElementById('call-messages');
+        if (box) {
+            box.append(messageElement({ id: Date.now(), text, user_id: myId, username: myProfile?.display_name || myProfile?.username, avatar_emoji: myProfile?.avatar_emoji, created_at: Math.floor(Date.now() / 1000) }));
+            applyMessageAuthorGrouping(box);
+            box.scrollTop = box.scrollHeight;
+        }
+    } catch (error) {
+        toast(error.message, 'error');
+    }
+}
+
 async function sendEncryptedText(text, voiceId = null) {
     if (activeConversationId === null || textMuteUntil > Date.now()) return;
     const conversationId = activeConversationId;
@@ -3127,6 +3191,10 @@ $('#totp-dialog').onclose = () => {
     $('#totp-seed').textContent = '';
 };
 $('#btn-send').onclick = sendMessage;
+$('#call-send').onclick = sendCallMessage;
+$('#call-message-input').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') { event.preventDefault(); void sendCallMessage(); }
+});
 // На Yggdrasil-сборке кнопка файла вырезана из разметки: там файлообмен
 // недоступен по сети, и привязки не должны падать на её отсутствии.
 const attachButton = $('#btn-attach');

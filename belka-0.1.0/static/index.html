@@ -183,6 +183,11 @@
 
             <section id="video-panel" class="video-panel hidden" aria-label="Участники звонка">
                 <div id="voice-focus" class="voice-focus hidden"></div>
+                <div id="voice-reaction-fx" class="voice-reaction-fx" aria-hidden="true"></div>
+                <div id="voice-reactions" class="voice-reactions hidden" role="group" aria-label="Реакции звонка">
+                    <button type="button" class="voice-reaction-button" data-emoji="❤️" aria-label="Сердце">❤️</button>
+                    <button type="button" class="voice-reaction-button" data-emoji="😂" aria-label="Угар">😂</button>
+                </div>
                 <div id="voice-tiles" class="voice-tiles"></div>
                 <button id="voice-play-audio" class="voice-button voice-enable-audio hidden" type="button">Включить звук звонка</button>
                 <p id="screen-share-status" role="status"></p>
@@ -217,6 +222,14 @@
                     <button id="voice-invite" class="voice-button hidden" type="button" aria-label="Добавить друга в звонок" title="Добавить друга в звонок">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M20 6v8m-4-4h8"/></svg>
                     </button>
+                </div>
+            </section>
+            <section id="call-chat" class="call-chat hidden">
+                <header><strong id="call-chat-title">Чат звонка</strong></header>
+                <div id="call-messages" class="call-messages"></div>
+                <div class="call-composer">
+                    <input id="call-message-input" type="text" maxlength="500" placeholder="Написать сообщение…">
+                    <button id="call-send" class="primary" type="button">Отправить</button>
                 </div>
             </section>
             <!-- belka-watch:start -->

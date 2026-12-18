@@ -21,9 +21,19 @@ let servers = [];
 // не пересобирает DOM, если данные не менялись (меньше GC и лишних замыканий).
 let serversSig = '';
 let conversationsSig = '';
+const conversationActivity = new Map();
 let friendsSig = '';
 let requestsSig = '';
+let voiceAutoPlay = true;
 let replyingTo = null;
+try { voiceAutoPlay = localStorage.getItem('belka:voice-autoplay') !== '0'; } catch (_) {}
+function playNextVoiceAfter(currentId) {
+    if (!voiceAutoPlay) return;
+    const next = [...document.querySelectorAll('#messages .message[data-id]')]
+        .filter((row) => Number(row.dataset.id) > Number(currentId))
+        .find((row) => row.querySelector('.voice-card:not(.voice-played) .voice-play:not(:disabled)'));
+    next?.querySelector('.voice-play')?.click();
+}
 let groupMembers = [];
 let groupMembersFor = null;
 let bulkRendering = false;
@@ -344,10 +354,16 @@ function handleEvent(ev) {
             BelkaVoice.speaking(ev.data.conversation_id, ev.data.user_id, ev.data.speaking === true);
             break;
         case 'message':
-            if (ev.data.user_id !== myId) BelkaSounds.notify();
+            conversationActivity.set(ev.data.conversation_id, ev.data.created_at || Date.now() / 1000);
+            if (ev.data.user_id !== myId) {
+                BelkaSounds.notify();
+                showMessageNotification(ev.data);
+            }
             // Новое сообщение — показываем, если его беседа открыта.
             if (ev.data.conversation_id === activeConversationId) {
                 appendLiveMessage(ev.data);
+            } else {
+                void loadConversations();
             }
             break;
 
@@ -1885,11 +1901,14 @@ async function loadConversations() {
     const res = await api('/conversations');
     if (!res.ok) return;
 
-    const conversations = await res.json();
+    const conversations = (await res.json()).slice().sort((a, b) =>
+        Math.max(conversationActivity.get(b.id) || 0, b.updated_at || 0)
+        - Math.max(conversationActivity.get(a.id) || 0, a.updated_at || 0));
     const sig = `${activeConversationId}|${JSON.stringify(conversations)}`;
     if (sig === conversationsSig) return;
     conversationsSig = sig;
     const list = $('#conversation-list');
+    const scroll = list.scrollTop;
     list.innerHTML = '';
 
     for (const c of conversations) {
@@ -1903,6 +1922,7 @@ async function loadConversations() {
         item.innerHTML = `
             <span class="avatar">${escapeHtml(icon)}</span>
             <span class="label">${escapeHtml(label)}</span>
+            ${Number(c.unread) > 0 ? `<span class="unread-badge">${Number(c.unread) > 99 ? '99+' : Number(c.unread)}</span>` : ''}
         `;
         item.dataset.conversationId = c.id;
         item.onclick = () => openConversation(c.id, label, c.kind);
@@ -1916,6 +1936,20 @@ async function loadConversations() {
     if (conversations.length === 0) {
         list.innerHTML = '<div class="placeholder" style="padding:12px">Пока нет бесед</div>';
     }
+    list.scrollTop = scroll;
+}
+
+function showMessageNotification(data) {
+    if (!('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
+    const name = data.display_name || data.username || 'Belka';
+    const note = new Notification(`${name}: новое сообщение`, {
+        tag: `belka-msg-${data.conversation_id}`,
+    });
+    note.onclick = () => {
+        window.focus();
+        note.close();
+        void openConversation(data.conversation_id, data.name || name, data.kind || 'dm');
+    };
 }
 
 // ============================================================
@@ -2143,6 +2177,11 @@ async function openConversation(id, label, kind = 'dm') {
     }
     activeConversationId = id;
     activeConversationKind = kind;
+    if (id !== null) api(`/conversations/${id}/read`, 'POST', {}).then(() => {
+        conversationActivity.set(id, Date.now() / 1000);
+        conversationsSig = '';
+        void loadConversations();
+    }).catch(() => {});
     if (kind !== 'server' && activeServerId !== null) {
         activeServerId = null;
         renderServers();
@@ -2634,11 +2673,13 @@ function appendVoiceCards(message, text, own = false) {
                     card.classList.add('voice-played');
                     // Дослушал до конца: подтверждаем серверу — он удалит файл,
                     // голосовое и само сообщение (придёт message_deleted).
+                    const currentId = Number(message.dataset.id) || 0;
                     fetch(`/voice-messages/${info.id}/listened`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ message_id: Number(message.dataset.id) || null }),
+                        body: JSON.stringify({ message_id: currentId || null }),
                     }).catch(() => {});
+                    playNextVoiceAfter(currentId);
                 };
                 audio.onpause = () => { if (audio && !audio.ended) play.textContent = '▶'; };
                 audio.onplay = () => { play.textContent = '⏸'; };
@@ -3376,6 +3417,20 @@ function renderSettings() {
     if (policy) policy.value = myProfile.dm_policy || 'all';
     const presence = $('#settings-presence');
     if (presence) presence.value = myProfile.presence_status || 'online';
+    const notifyPerm = $('#settings-notify-permission');
+    if (notifyPerm) notifyPerm.onclick = async () => {
+        if (!('Notification' in window)) return;
+        await Notification.requestPermission();
+        toast(Notification.permission === 'granted' ? 'Уведомления включены' : 'Уведомления запрещены');
+    };
+    const voiceAuto = $('#settings-voice-autoplay');
+    if (voiceAuto) {
+        voiceAuto.checked = voiceAutoPlay;
+        voiceAuto.onchange = () => {
+            voiceAutoPlay = voiceAuto.checked;
+            try { localStorage.setItem('belka:voice-autoplay', voiceAutoPlay ? '1' : '0'); } catch (_) {}
+        };
+    }
     const nicknameInput = $('#settings-nickname');
     if (nicknameInput) nicknameInput.value = myProfile.display_name || myProfile.username;
     const nicknameSave = $('#settings-nickname-save');

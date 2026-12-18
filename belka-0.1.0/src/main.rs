@@ -561,6 +561,18 @@ async fn main() {
     // Индексы под горячие запросы: списки бесед/серверов и составы ходят по
     // user_id, а PK у таблиц-связок стоит на паре с conversation/server —
     // без этих индексов SQLite каждый раз сканировал таблицу целиком.
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS conversation_unreads (
+            user_id INTEGER NOT NULL,
+            conversation_id INTEGER NOT NULL,
+            count INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (user_id, conversation_id)
+        )",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
     for index in [
         "CREATE INDEX IF NOT EXISTS conversation_members_user ON conversation_members (user_id, conversation_id)",
         "CREATE INDEX IF NOT EXISTS server_members_user ON server_members (user_id, server_id)",
@@ -927,6 +939,7 @@ async fn main() {
         .route("/dm", post(start_dm))
         .route("/conversations", get(list_conversations))
         .route("/conversations/{id}/members", get(list_conversation_members))
+        .route("/conversations/{id}/read", post(mark_conversation_read))
         .route(
             "/conversations/{id}/messages",
             get(list_messages).post(send_message),
@@ -4347,21 +4360,26 @@ async fn list_conversations(
 ) -> Result<Json<Vec<serde_json::Value>>, (StatusCode, String)> {
     let (user_id, _) = current_user(&headers, &state.pool).await?;
 
-    let rows: Vec<(i64, Option<String>, String)> = sqlx::query_as(
-        "SELECT c.id, c.name, c.kind
+    let rows: Vec<(i64, Option<String>, String, i64, i64)> = sqlx::query_as(
+        "SELECT c.id, c.name, c.kind,
+                COALESCE(MAX(msg.created_at), 0),
+                COALESCE(un.count, 0)
          FROM conversations c
-         JOIN conversation_members m ON m.conversation_id = c.id
-         WHERE m.user_id = ? AND c.server_id IS NULL
-         ORDER BY c.id DESC",
+         JOIN conversation_members m ON m.conversation_id = c.id AND m.user_id = ?
+         LEFT JOIN messages msg ON msg.conversation_id = c.id
+         LEFT JOIN conversation_unreads un ON un.conversation_id = c.id AND un.user_id = ?
+         WHERE c.server_id IS NULL
+         GROUP BY c.id
+         ORDER BY COALESCE(MAX(msg.created_at), 0) DESC, c.id DESC",
     )
-    .bind(user_id)
+    .bind(user_id).bind(user_id)
     .fetch_all(&state.pool)
     .await
     .map_err(db_err)?;
 
     let mut conversations = Vec::new();
 
-    for (id, name, kind) in rows {
+    for (id, name, kind, updated_at, unread) in rows {
         let display_name = if kind == "dm" {
             let other: Option<(String,)> = sqlx::query_as(
                 "SELECT u.username
@@ -4394,11 +4412,27 @@ async fn list_conversations(
             Vec::new()
         };
         conversations.push(serde_json::json!({
-            "id": id, "name": display_name, "kind": kind, "participants": participants
+            "id": id, "name": display_name, "kind": kind, "participants": participants,
+            "updated_at": updated_at, "unread": unread
         }));
     }
 
     Ok(Json(conversations))
+}
+
+async fn mark_conversation_read(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(conversation_id): Path<i64>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let (user_id, _) = current_user(&headers, &state.pool).await?;
+    let member: Option<(i64,)> = sqlx::query_as(
+        "SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
+    ).bind(conversation_id).bind(user_id).fetch_optional(&state.pool).await.map_err(db_err)?;
+    if member.is_none() { return Err(forbidden("Вы не участник этой беседы")); }
+    sqlx::query("UPDATE conversation_unreads SET count = 0 WHERE user_id = ? AND conversation_id = ?")
+        .bind(user_id).bind(conversation_id).execute(&state.pool).await.map_err(db_err)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn list_conversation_members(
@@ -5810,6 +5844,17 @@ async fn send_message(
     .await
     .map_err(db_err)?;
     let id = result.last_insert_rowid();
+    // Непрочитанные для всех остальных участников беседы.
+    for (member_id,) in &recipients {
+        if *member_id != user_id {
+            sqlx::query(
+                "INSERT INTO conversation_unreads (user_id, conversation_id, count) VALUES (?, ?, 1)
+                 ON CONFLICT(user_id, conversation_id) DO UPDATE SET count = count + 1",
+            )
+            .bind(member_id).bind(conversation_id)
+            .execute(&mut *tx).await.map_err(db_err)?;
+        }
+    }
     if let Some(voice_id) = req.voice_id {
         // Привязка голосового к этому сообщению — в той же транзакции.
         // Чужие/несуществующие id просто не обновятся (строк не тронем).

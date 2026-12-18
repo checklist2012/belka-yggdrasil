@@ -5044,7 +5044,7 @@ fn android_apk_path(state: &AppState) -> Option<PathBuf> {
         };
         if !candidate.is_file() { continue; }
         let code = compute_android_update_info(candidate.clone(), None)
-            .and_then(|info| info.version_code)
+            .map(|info| info.version_code)
             .unwrap_or(0);
         if best.as_ref().map(|(current, _)| code > *current).unwrap_or(true) {
             best = Some((code, candidate));

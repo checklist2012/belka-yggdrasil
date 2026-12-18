@@ -390,6 +390,8 @@ function handleEvent(ev) {
                 if (Number(message.user_id) === uid) message.display_name = ev.data.nickname;
             }
             conversationsSig = '';
+            friendsSig = '';
+            requestsSig = '';
             void loadConversations();
             void loadFriends();
             void loadProfile?.();
@@ -1822,7 +1824,7 @@ async function inviteFriend() {
         select.className = 'ui-input';
         select.setAttribute('aria-label', 'Друг');
         for (const friend of friends) {
-            const option = new Option(`${friend.avatar_emoji} ${friend.username}`, friend.username);
+            const option = new Option(`${friend.avatar_emoji} ${friend.display_name || friend.username}`, friend.username);
             select.add(option);
         }
         const confirmed = await BelkaUI.modal({
@@ -2014,7 +2016,7 @@ async function loadFriends() {
             <span class="avatar">${escapeHtml(f.avatar_emoji)}</span>
             <span class="actions"><button class="btn-decline" title="Удалить">×</button></span>
         `;
-        const label = BelkaDirectory.link(f.id, f.username, null);
+        const label = BelkaDirectory.link(f.id, f.display_name || f.username, null);
         label.classList.add('label');
         item.querySelector('.avatar').after(label, BelkaDirectory.status(f.presence_status === 'dnd' && f.online ? 'dnd' : f.online));
         item.onclick = () => startDm(f.username);

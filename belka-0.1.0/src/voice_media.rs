@@ -143,8 +143,12 @@ async fn handle(mut socket: WebSocket, state: AppState, room: i64, user: i64, to
                                 window = Instant::now();
                                 bytes = 0;
                             }
-                            bytes += packet.len();
-                            if bytes <= MAX_BYTES_PER_SECOND {
+                            // Микрофон и звук демонстрации никогда не режем общим
+                            // лимитом: перегруженная камера не должна глушить голос.
+                            let kind = packet.get(8).copied().unwrap_or(255);
+                            let audio = kind == 0 || kind == 3;
+                            if !audio { bytes += packet.len(); }
+                            if audio || bytes <= MAX_BYTES_PER_SECOND {
                                 forward(&state, room, user, seat.ticket, packet).await;
                             }
                         }

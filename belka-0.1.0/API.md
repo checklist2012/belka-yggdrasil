@@ -125,13 +125,6 @@ updates. Event payloads are implementation-defined; clients should ignore
 unrecognized event types. WebRTC signaling/media uses the call and voice-media
 routes alongside the configured ICE servers.
 
-## Verify against source
-
-The route table is defined in `src/main.rs` near `Router::new()`. Request structs,
-authorization checks, response schemas and event names are defined next to each
-handler. This document intentionally avoids promising stable field-level schemas
-where the implementation does not declare a versioned API contract.
-
 ## Deletion and accounts
 
 - Public account numbers are gap-free (`account_no` in `/me` and `/users/{id}/profile`);
@@ -144,3 +137,10 @@ where the implementation does not declare a versioned API contract.
   are hard-deleted. Orphan voice files are swept at startup.
 - `DELETE /voice-messages/{id}` (sender only) recalls a voice message.
 - `DELETE /patch-notes/{id}` (admin) removes a patch note.
+
+## Verify against source
+
+The route table is defined in `src/main.rs` near `Router::new()`. Request structs,
+authorization checks, response schemas and event names are defined next to each
+handler. This document intentionally avoids promising stable field-level schemas
+where the implementation does not declare a versioned API contract.

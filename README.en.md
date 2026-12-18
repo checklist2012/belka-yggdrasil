@@ -69,21 +69,6 @@ first, then the architecture and the self-deploying installer.
 - **No public IP and no domain**: the server's address is its Yggdrasil address,
   certificates are issued by the installer itself; nothing sticks out into the internet.
 
-## Screenshots
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/web-login.png" alt="Belka login screen"><br><sub>Login screen: nickname and password only, no e-mail or phone</sub></td>
-    <td width="50%"><img src="docs/screenshots/web-chat.png" alt="Belka chat"><br><sub>End-to-end encrypted direct chat</sub></td>
-  </tr>
-  <tr>
-    <td width="50%" colspan="2" align="center"><img src="docs/screenshots/web-call.png" alt="Belka video call" width="65%"><br><sub>Video call: voice, camera, screen sharing with sound — media is relayed through the server, so it works inside the mesh without port forwarding</sub></td>
-  </tr>
-</table>
-
-Screenshots of a live Ygg build (without watch-together: it exists only in the
-Clearnet build): two users in two browsers, a real call between them.
-
 ## How it works
 
 ```

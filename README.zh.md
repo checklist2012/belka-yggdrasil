@@ -61,21 +61,6 @@ Belka 是一款与 Discord 相当的即时通讯与语音聊天软件，但完�
 - **无需公网 IP 和域名**：服务器的地址就是它的 Ygg 地址，
   证书由安装脚本自行签发；对外没有任何东西暴露在互联网上。
 
-## 截图
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/web-login.png" alt="Belka 登录界面"><br><sub>登录界面：只需要昵称和密码，不需要邮箱或手机号</sub></td>
-    <td width="50%"><img src="docs/screenshots/web-chat.png" alt="Belka 聊天"><br><sub>端到端加密私聊</sub></td>
-  </tr>
-  <tr>
-    <td width="50%" colspan="2" align="center"><img src="docs/screenshots/web-call.png" alt="Belka 视频通话" width="65%"><br><sub>视频通话：语音、摄像头、带声音的屏幕共享——媒体由服务器中继，因此在网状网络内无需端口转发即可工作</sub></td>
-  </tr>
-</table>
-
-截图来自真实的 Ygg 构建（没有共同观看功能：它只存在于 Clearnet 构建）：
-两个用户、两个浏览器、一次真实通话。
-
 ## 工作原理
 
 ```

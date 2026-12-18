@@ -2519,4 +2519,4 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent); outline
 body.square-ui input[type="checkbox"] { border-radius: 0; }
 
 /* Кнопка «Все серверы Belka» — спокойный вес, без жирного текста. */
-.public-servers-button { font-weight: 500 !important; letter-spacing: .01em; }
+.public-servers-button { font-family: var(--font-ui); font-size: 13px; font-weight: 500 !important; letter-spacing: .015em; }

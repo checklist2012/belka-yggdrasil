@@ -148,7 +148,7 @@ const BelkaConsole = (() => {
                 const row = node('div', 'voice-person');
                 const avatar = node('span', 'voice-avatar', member.avatar_emoji || '👤');
                 avatar.classList.toggle('speaking', member.speaking);
-                const nick = BelkaDirectory.link(member.user_id, member.username, server.id);
+                const nick = BelkaDirectory.link(member.user_id, member.display_name || member.username, server.id);
                 nick.classList.add('voice-person-name');
                 row.append(avatar, nick);
                 const indicator = BelkaVoice.muteIcon(member);
@@ -407,7 +407,7 @@ const BelkaConsole = (() => {
         for (const member of members) {
             const row = node('li', 'console-row');
             const who = node('div', 'member-who');
-            const nick = BelkaDirectory.link(member.user_id, `${member.avatar_emoji} ${member.username}`, server.id, member.role_color);
+            const nick = BelkaDirectory.link(member.user_id, `${member.avatar_emoji} ${member.display_name || member.username}`, server.id, member.role_color);
             nick.classList.add('member-name');
             // Ник красим цветом роли — тем же, что и в сообщениях. Так
             // настройка перестаёт быть абстрактной: видно, кого как видно.
@@ -424,7 +424,7 @@ const BelkaConsole = (() => {
             if (perms.manage_roles && !locked && member.user_id !== myId && member.role !== 'banned') {
                 const select = document.createElement('select');
                 select.className = 'role-select';
-                select.setAttribute('aria-label', `Роль ${member.username}`);
+                select.setAttribute('aria-label', `Роль ${member.display_name || member.username}`);
                 const none = document.createElement('option');
                 none.value = '';
                 none.textContent = 'Без роли';
@@ -446,7 +446,7 @@ const BelkaConsole = (() => {
                             { role_id: select.value ? Number(select.value) : null },
                         );
                         if (!res.ok) throw new Error(await errorText(res));
-                        toast(`${member.username}: роль обновлена`);
+                        toast(`${member.display_name || member.username}: роль обновлена`);
                         await loadServers();
                         await drawMembers(pane, server);
                     } catch (error) {
@@ -463,7 +463,7 @@ const BelkaConsole = (() => {
                 const button = node('button', 'mini' + (kind ? ' ' + kind : ''), label);
                 button.type = 'button';
                 button.onclick = async () => {
-                    if (!(await BelkaUI.confirm(`${label}: ${member.username}?`, { danger: true }))) return;
+                    if (!(await BelkaUI.confirm(`${label}: ${member.display_name || member.username}?`, { danger: true }))) return;
                     button.disabled = true;
                     try {
                         const res = await api(

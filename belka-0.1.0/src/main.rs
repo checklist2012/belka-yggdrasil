@@ -1101,6 +1101,7 @@ struct RegisterRequest {
 struct AuthResponse {
     id: i64,
     username: String,
+    display_name: String,
     token: String,
     avatar_emoji: String,
     crypto_public_key: String,
@@ -1303,6 +1304,7 @@ async fn register(
                 Json(AuthResponse {
                     id,
                     username: username.to_owned(),
+                    display_name: username.to_owned(),
                     token,
                     avatar_emoji: avatar,
                     crypto_public_key: req.crypto_public_key,
@@ -1393,6 +1395,7 @@ struct LoginRequest {
 struct LoginAccount {
     id: i64,
     username: String,
+    display_name: String,
     password_hash: String,
     avatar_emoji: String,
     crypto_public_key: String,
@@ -1415,7 +1418,7 @@ async fn login(
         return Err((StatusCode::UNAUTHORIZED, "Неверное имя или пароль".into()));
     }
     let row: Option<LoginAccount> = sqlx::query_as(
-        "SELECT id, username, password_hash, avatar_emoji, crypto_public_key,
+        "SELECT id, username, COALESCE(NULLIF(display_name, ''), username), password_hash, avatar_emoji, crypto_public_key,
                 private_key_wrapped, key_salt, key_iv, totp_secret, totp_enabled, auth_version
          FROM users WHERE username = ?",
     )
@@ -1449,7 +1452,8 @@ async fn login(
     let token = make_token(account.id, &account.username, account.auth_version);
     Ok((session_cookie(&token), Json(AuthResponse {
         id: account.id,
-        username: account.username,
+        username: account.username.clone(),
+        display_name: account.display_name,
         token,
         avatar_emoji: account.avatar_emoji,
         crypto_public_key: account.crypto_public_key,
@@ -2351,6 +2355,7 @@ struct ChannelSummary {
 struct VoiceMember {
     user_id: i64,
     username: String,
+    display_name: String,
     avatar_emoji: String,
     badge: Option<String>,
     admin_muted: bool,
@@ -2369,7 +2374,8 @@ async fn voice_members(state: &AppState, id: i64) -> Result<Vec<VoiceMember>, (S
     if seats.is_empty() { return Ok(Vec::new()); }
     let ids = serde_json::json!(seats.keys().copied().collect::<Vec<_>>()).to_string();
     let mut members = sqlx::query_as::<_, VoiceMember>(
-        "SELECT id AS user_id, username, avatar_emoji, badge,
+        "SELECT id AS user_id, username,
+                COALESCE(NULLIF(display_name, ''), username) AS display_name, avatar_emoji, badge,
                 EXISTS(SELECT 1 FROM voice_mutes WHERE conversation_id = ? AND user_id = users.id) AS admin_muted
          FROM users WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id",
     ).bind(id).bind(ids).fetch_all(&state.pool).await.map_err(db_err)?;
@@ -3129,6 +3135,7 @@ async fn list_servers(
 struct ServerMember {
     user_id: i64,
     username: String,
+    display_name: String,
     avatar_emoji: String,
     role: String,
     // Роль как запись, а не как текстовый ярлык. Интерфейсу нужно ровно это:
@@ -3156,7 +3163,8 @@ async fn list_server_members(
         .await?
         .ok_or_else(|| forbidden("Нет доступа к серверу"))?;
     let mut members = sqlx::query_as::<_, ServerMember>(
-        "SELECT u.id AS user_id, u.username, u.avatar_emoji, m.role,
+        "SELECT u.id AS user_id, u.username,
+                COALESCE(NULLIF(u.display_name, ''), u.username) AS display_name, u.avatar_emoji, m.role,
                 m.role_id, r.name AS role_name, NULLIF(r.color, '') AS role_color,
                 CASE WHEN u.id = s.owner_id THEN 1000 ELSE COALESCE(r.rank, 0) END AS rank, u.badge,
                 CASE WHEN u.presence_status = 'invisible' THEN 'offline'
@@ -3167,7 +3175,8 @@ async fn list_server_members(
          LEFT JOIN server_roles r ON r.id = m.role_id AND r.server_id = m.server_id
          WHERE m.server_id = ?1
          UNION ALL
-          SELECT u.id, u.username, u.avatar_emoji, 'banned', NULL, NULL, NULL, 0, u.badge,
+          SELECT u.id, u.username,
+                 COALESCE(NULLIF(u.display_name, ''), u.username), u.avatar_emoji, 'banned', NULL, NULL, NULL, 0, u.badge,
                  CASE WHEN u.presence_status = 'invisible' THEN 'offline'
                       ELSE u.presence_status END
          FROM server_bans b JOIN users u ON u.id = b.user_id
@@ -3586,10 +3595,10 @@ async fn list_users(
     let rows: Vec<(i64, String, String, String, Option<String>)> = match query {
         Some(query) => sqlx::query_as(
             "SELECT id, username, COALESCE(NULLIF(display_name, ''), username), avatar_emoji, badge FROM users
-                 WHERE instr(username, ?) > 0 AND id != ?
+                 WHERE (instr(username, ?) > 0 OR instr(COALESCE(NULLIF(display_name, ''), username), ?) > 0) AND id != ?
                  ORDER BY username",
         )
-        .bind(query)
+        .bind(query).bind(query)
         .bind(me_id)
         .fetch_all(&state.pool)
         .await
@@ -3637,6 +3646,7 @@ struct FriendRequestSummary {
     id: i64,
     from_user: i64,
     username: String,
+    display_name: String,
     avatar_emoji: String,
 }
 
@@ -3697,8 +3707,8 @@ async fn list_friend_requests(
 ) -> Result<Json<Vec<FriendRequestSummary>>, (StatusCode, String)> {
     let (me_id, _) = current_user(&headers, &state.pool).await?;
 
-    let rows: Vec<(i64, i64, String, String)> = sqlx::query_as(
-        "SELECT r.id, r.from_user, u.username, u.avatar_emoji
+    let rows: Vec<(i64, i64, String, String, String)> = sqlx::query_as(
+        "SELECT r.id, r.from_user, u.username, COALESCE(NULLIF(u.display_name, ''), u.username), u.avatar_emoji
          FROM friend_requests r
          JOIN users u ON u.id = r.from_user
          WHERE r.to_user = ? AND r.status = 'pending'
@@ -3712,10 +3722,11 @@ async fn list_friend_requests(
     let requests = rows
         .into_iter()
         .map(
-            |(id, from_user, username, avatar_emoji)| FriendRequestSummary {
+            |(id, from_user, username, display_name, avatar_emoji)| FriendRequestSummary {
                 id,
                 from_user,
                 username,
+                display_name,
                 avatar_emoji,
             },
         )
@@ -4202,7 +4213,7 @@ async fn list_room_invites(
 ) -> Result<Json<Vec<RoomInvite>>, (StatusCode, String)> {
     let (user_id, _) = current_user(&headers, &state.pool).await?;
     let rows = sqlx::query_as::<_, (i64, i64, String, String, i64)>(
-        "SELECT i.id, i.conversation_id, c.name, u.username, i.created_at
+        "SELECT i.id, i.conversation_id, c.name, COALESCE(NULLIF(u.display_name, ''), u.username), i.created_at
          FROM conversation_invites i
          JOIN conversations c ON c.id = i.conversation_id
          JOIN users u ON u.id = i.inviter_id
@@ -4455,7 +4466,7 @@ async fn list_conversations(
 
         let participants: Vec<String> = if kind == "group" {
             sqlx::query_scalar(
-                "SELECT u.username FROM conversation_members m
+                "SELECT COALESCE(NULLIF(u.display_name, ''), u.username) FROM conversation_members m
                  JOIN users u ON u.id = m.user_id
                  WHERE m.conversation_id = ? ORDER BY u.username",
             )
@@ -5920,8 +5931,8 @@ async fn send_message(
         .execute(&mut *tx)
         .await;
     }
-    let (avatar_emoji, crypto_public_key, badge): (String, String, Option<String>) =
-        sqlx::query_as("SELECT avatar_emoji, crypto_public_key, badge FROM users WHERE id = ?")
+    let (avatar_emoji, crypto_public_key, badge, sender_display): (String, String, Option<String>, String) =
+        sqlx::query_as("SELECT avatar_emoji, crypto_public_key, badge, COALESCE(NULLIF(display_name, ''), username) FROM users WHERE id = ?")
             .bind(user_id)
             .fetch_one(&mut *tx)
             .await
@@ -5946,7 +5957,7 @@ async fn send_message(
         id,
         conversation_id,
         user_id,
-        display_name: username.clone(),
+        display_name: sender_display,
         username,
         avatar_emoji,
         badge,
@@ -7932,7 +7943,7 @@ async fn list_public_servers(
 ) -> Result<Json<Vec<PublicServer>>, (StatusCode, String)> {
     let (me_id, _) = current_user(&headers, &state.pool).await?;
     let rows: Vec<(i64, String, i64, String, i64, i64, i64)> = sqlx::query_as(
-        "SELECT s.id, s.name, s.owner_id, COALESCE(o.username, '—'),
+        "SELECT s.id, s.name, s.owner_id, COALESCE(NULLIF(o.display_name, ''), o.username, '—'),
                 (SELECT COUNT(*) FROM server_members m WHERE m.server_id = s.id),
                 s.created_at,
                 EXISTS(SELECT 1 FROM server_members m WHERE m.server_id = s.id AND m.user_id = ?)

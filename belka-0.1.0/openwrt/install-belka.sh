@@ -18,6 +18,9 @@ INIT="$PREFIX/etc/init.d/belka"
 CONFIG="$PREFIX/etc/config/belka"
 CLEAN="${1:-}"
 . "$HERE/openwrt-tls.sh"
+# Трап ставим до stage_tls: иначе ошибка выпуска сертификата оставляет
+# временный каталог .tls.XXXXXX.
+trap 'if [ -n "${TLS_STAGE:-}" ]; then discard_tls_stage || true; fi' EXIT
 
 umask 077
 mkdir -p "$SBIN" "$PREFIX/etc/init.d" "$PREFIX/etc/config"

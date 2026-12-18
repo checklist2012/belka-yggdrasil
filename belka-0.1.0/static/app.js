@@ -392,6 +392,9 @@ function handleEvent(ev) {
             conversationsSig = '';
             friendsSig = '';
             requestsSig = '';
+            serversSig = '';
+            groupMembersFor = null;
+            groupMembers = [];
             void loadConversations();
             void loadFriends();
             void loadProfile?.();
@@ -1673,7 +1676,7 @@ async function submitTotp(event) {
 
 async function enterChat(account) {
     myId = account.id;
-    $('#current-user').textContent = `${account.avatar_emoji} ${account.username}`;
+    $('#current-user').textContent = `${account.avatar_emoji} ${account.display_name || account.username}`;
     $('#login-screen').classList.add('hidden');
     $('#chat-screen').classList.remove('hidden');
 
@@ -2050,7 +2053,7 @@ async function loadRequests() {
         item.className = 'list-item';
         item.innerHTML = `
             <span class="avatar">${escapeHtml(r.avatar_emoji)}</span>
-            <span class="label">${escapeHtml(r.username)}</span>
+            <span class="label">${escapeHtml(r.display_name || r.username)}</span>
             <span class="actions">
                 <button class="btn-accept" title="Принять">✓</button>
                 <button class="btn-decline" title="Отклонить">✗</button>
@@ -2130,11 +2133,11 @@ async function searchUsers(query) {
         item.className = 'list-item';
         item.innerHTML = `
             <span class="avatar">${escapeHtml(u.avatar_emoji)}</span>
-            <span class="label">${escapeHtml(u.username)}</span>
+            <span class="label">${escapeHtml(u.display_name || u.username)}</span>
             <span class="actions"><button class="btn-accept" title="Добавить в друзья">+</button></span>
         `;
         item.querySelector('.btn-accept').onclick = () => sendFriendRequest(u.username);
-        const label = BelkaDirectory.link(u.id, u.username, null);
+        const label = BelkaDirectory.link(u.id, u.display_name || u.username, null);
         label.classList.add('label');
         item.querySelector('.label').replaceWith(label);
         list.appendChild(item);
@@ -2185,7 +2188,7 @@ function renderChatSubtitle() {
     // загрузка истории, выход из звонка или повторное открытие чата.
     if (activeConversationKind === 'group' && groupMembersFor === activeConversationId && groupMembers.length) {
         el.textContent = BelkaI18n.t('Участники') + ': ' + groupMembers.map((member) =>
-            `${member.avatar_emoji || ''} ${member.username}`.trim()).join(' · ');
+            `${member.avatar_emoji || ''} ${member.display_name || member.username}`.trim()).join(' · ');
         return;
     }
     el.textContent = 'Сквозное шифрование';
@@ -3436,7 +3439,7 @@ function identityHtml(name, emoji, badge, { escape = true } = {}) {
 function renderIdentity() {
     if (!myProfile) return;
     const node = $('#current-user');
-    node.innerHTML = identityHtml(myProfile.username, myProfile.avatar_emoji, myProfile.badge);
+    node.innerHTML = identityHtml(myProfile.display_name || myProfile.username, myProfile.avatar_emoji, myProfile.badge);
     node.title = myProfile.bio || 'Открыть профиль';
 }
 
@@ -3444,7 +3447,7 @@ function renderSettings() {
     if (!myProfile) return;
     const identity = $('#settings-identity');
     if (identity) {
-        identity.innerHTML = `${escapeHtml(myProfile.avatar_emoji)} <strong>${escapeHtml(myProfile.username)}</strong>`
+        identity.innerHTML = `${escapeHtml(myProfile.avatar_emoji)} <strong>${escapeHtml(myProfile.display_name || myProfile.username)}</strong>`
             + ` <small class="settings-id">#${myProfile.account_no ?? myProfile.id}</small>`;
     }
     const bio = $('#settings-bio');
@@ -3694,7 +3697,7 @@ async function loadBadgeRequests(host) {
         row.className = 'badge-request';
         row.innerHTML = `
             <div class="badge-request-head">
-                <span>${escapeHtml(item.avatar_emoji)} ${escapeHtml(item.username)}</span>
+                <span>${escapeHtml(item.avatar_emoji)} ${escapeHtml(item.display_name || item.username)}</span>
                 <span class="badge-request-status">${({pending:'На проверке',approved:'Одобрена',declined:'Отклонена'})[item.status] || ''}</span>
             </div>
             ${item.kind === 'sponsor'

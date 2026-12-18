@@ -1622,9 +1622,9 @@ body.ui-blocked { overflow: hidden; }
 .ui-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 12px;
     justify-content: flex-end;
-    margin-top: 16px;
+    margin-top: 20px;
 }
 .ui-actions .ui-button {
     min-width: 0;
@@ -2482,3 +2482,7 @@ body.square-ui :is(#btn-workshop, #btn-donation, .workshop-page, .donation-page,
 button:hover, .ui-button:hover, .list-item:hover, .invite-button:hover,
 .account-controls button:hover, .secondary:hover { background: color-mix(in srgb, var(--accent) 14%, var(--bg-hover)); border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); }
 .voice-reaction-button svg { width: 22px; height: 22px; display: block; fill: currentColor; stroke: currentColor; }
+/* Зазоры в модалках: кнопки и поля не сливаются с текстом */
+.ui-dialog .ui-body, dialog .ui-body { margin-bottom: 12px; }
+dialog button, .ui-dialog button { margin: 4px; }
+.ui-reaction-dialog .ui-actions { gap: 10px; }

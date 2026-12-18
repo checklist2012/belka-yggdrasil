@@ -60,7 +60,7 @@ const BelkaVoice = (() => {
         if (channel === voiceChannelView && servers.find(({ id }) => id === activeServerId)?.permissions?.kick) {
             actions.push({ label: member.admin_muted ? 'Снять мут в канале' : 'Выключить микрофон в канале', value: 'admin' });
         }
-        BelkaUI.modal({ title: member.username, body, actions }).then(async (action) => {
+        BelkaUI.modal({ title: member.display_name || member.username, body, actions }).then(async (action) => {
             if (action === 'local') { mix.muted = !mix.muted; renderVoiceUi(); }
             if (action !== 'admin' || voiceConversationId !== channel) return;
             try {
@@ -190,7 +190,7 @@ const BelkaVoice = (() => {
             video.classList.add('awaiting-frame');
             const name = document.createElement('span');
             name.className = 'voice-tile-name';
-            const nick = screen ? document.createElement('span') : BelkaDirectory.link(member.user_id, member.username);
+            const nick = screen ? document.createElement('span') : BelkaDirectory.link(member.user_id, member.display_name || member.username);
             nick.classList.add('voice-tile-nick');
             name.append(nick);
             tile.append(photo, video, name);
@@ -205,7 +205,7 @@ const BelkaVoice = (() => {
                 const expand = document.createElement('button');
                 expand.type = 'button';
                 expand.className = 'voice-camera-expand hidden';
-                expand.setAttribute('aria-label', `Развернуть камеру: ${member.username}`);
+                expand.setAttribute('aria-label', `Развернуть камеру: ${member.display_name || member.username}`);
                 expand.onclick = () => {
                     if (zoomedCameras.has(member.user_id)) {
                         zoomedCameras.delete(member.user_id);
@@ -215,7 +215,7 @@ const BelkaVoice = (() => {
                     const zoomed = zoomedCameras.has(member.user_id);
                     tile.classList.toggle('zoomed', zoomed);
                     expand.classList.toggle('zoomed', zoomed);
-                    expand.setAttribute('aria-label', (zoomed ? 'Уменьшить камеру: ' : 'Развернуть камеру: ') + member.username);
+                    expand.setAttribute('aria-label', (zoomed ? 'Уменьшить камеру: ' : 'Развернуть камеру: ') + member.display_name || member.username);
                 };
                 tile.insertBefore(expand, name);
             }
@@ -229,7 +229,7 @@ const BelkaVoice = (() => {
         tile.setAttribute('aria-busy', String(reconnecting));
         const tag = tile.querySelector('.voice-tile-name');
         const nick = tag.querySelector('.voice-tile-nick');
-        const label = screen ? `Смотреть экран · ${member.username}` : member.username;
+        const label = screen ? `Смотреть экран · ${member.display_name || member.username}` : member.display_name || member.username;
         if (nick.dataset.label !== label) {
             nick.textContent = label;
             nick.dataset.label = label;

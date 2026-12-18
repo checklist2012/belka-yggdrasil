@@ -337,7 +337,7 @@ const BelkaDirectory = (() => {
         list.replaceChildren(...rows.map((member) => {
             const row = document.createElement('div');
             row.className = 'server-roster-person';
-            const button = link(member.user_id, `${member.avatar_emoji} ${member.username}`, active, member.role_color);
+            const button = link(member.user_id, `${member.avatar_emoji} ${member.display_name || member.username}`, active, member.role_color);
             row.append(status(member.online && member.presence_status === 'dnd' ? 'dnd' : member.online), button);
             return row;
         }));

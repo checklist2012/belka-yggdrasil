@@ -1,13 +1,13 @@
 #!/bin/sh
 # Belka на голый OpenWrt-роутер одной командой (стиль Zapret-Manager):
 #
-#   curl -fsSL https://raw.githubusercontent.com/<checklist2012>/belka-yggdrasil/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/checklist2012/belka-yggdrasil/main/install.sh | sh
 #
 # Пакеты ставит сам (curl/ca-certificates, если есть apk/opkg), бинари
 # статические (musl) — больше от роутера ничего не нужно.
 #
 # Настройка без правок файла: BELKA_REPO=owner/belka-yggdrasil,
-# BELKA_RELEASE=v1.2.3 (по умолчанию latest).
+# BELKA_RELEASE=v2.46 (по умолчанию latest).
 set -eu
 
 # Владелец репозитория: замени checklist2012 на свой GitHub-аккаунт при первом запуске.

@@ -31,7 +31,7 @@ first, then the architecture and the self-deploying installer.
 
 ## Features
 - **Badges**: artist, sponsor and tester; admins grant/revoke them in profiles.
-- **Appearance**: 12 muted monochrome themes in three rows (brown, graphite, blue, forest, plum, black, violet, teal, sand, dusty rose, steel, charcoal); background and a soft accent are baked into each theme, no separate color picker. Square geometry covers buttons, cards, badges and dialogs, with a system Helvetica-like font and no synthetic bold in controls.
+- **Appearance**: three themes — OLED (pure black with white accent), Steam 2004 (green) and icy blue. Background and accent are baked into each theme, no separate colour picker. Square geometry applies everywhere including the user panel; Belka-style checkboxes and Discord-like font.
 - **New logo and checkboxes (2.50)**: a soft apple-style squirrel with a round face, big eyes with highlights and a small mouth — one SVG on the web, in notifications and in the Android icon; settings and admin toggles use Belka-styled checkboxes.
 
 - **Messages and reactions**: consecutive messages from one author stack without repeating the nickname; emoji avatar is a micro-bubble beside the message, time sits inside the bubble. Up to 10 reactions including 👎; reply quotes jump to the original.

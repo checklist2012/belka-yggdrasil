@@ -1198,8 +1198,9 @@ async fn rate_says_ok(bucket: &str, ip: std::net::IpAddr, limit: usize, window: 
         use std::sync::atomic::Ordering;
         static CLEAN_LAST: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
         let secs = now_ts();
-        if secs - CLEAN_LAST.load(Ordering::Relaxed) >= 60
-            && CLEAN_LAST.compare_exchange(secs - 60, secs, Ordering::Relaxed, Ordering::Relaxed).is_ok()
+        let last = CLEAN_LAST.load(Ordering::Relaxed);
+        if secs - last >= 60
+            && CLEAN_LAST.compare_exchange(last, secs, Ordering::Relaxed, Ordering::Relaxed).is_ok()
         {
             map.retain(|_, (_, last)| now.duration_since(*last) < Duration::from_secs(600));
         }
@@ -6558,8 +6559,9 @@ async fn handle_socket(
                             use std::sync::atomic::Ordering;
                             static LAG_LOG: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
                             let now = now_ts();
-                            if now - LAG_LOG.load(Ordering::Relaxed) >= 60
-                                && LAG_LOG.compare_exchange(now - 60, now, Ordering::Relaxed, Ordering::Relaxed).is_ok()
+                            let last = LAG_LOG.load(Ordering::Relaxed);
+                            if now - last >= 60
+                                && LAG_LOG.compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed).is_ok()
                             {
                                 eprintln!("Belka: WebSocket lag, skipped {skipped} events");
                             }

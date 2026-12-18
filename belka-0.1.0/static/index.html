@@ -10,6 +10,7 @@
     try {
         var a = localStorage.getItem('belka:accent-v2');
         if (/^#[0-9a-f]{6}$/i.test(a || '')) document.documentElement.style.setProperty('--accent', a);
+        if (localStorage.getItem('belka:square') === '1') document.body.classList.add('square-ui');
     } catch (_) {}
     </script>
 </head>

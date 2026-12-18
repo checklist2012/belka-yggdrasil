@@ -617,8 +617,7 @@ pub async fn reap_stale(state: &AppState, ttl: Duration) {
         });
     }
     for (id, owner, audience) in expired {
-        event(state, audience, "call_cancelled", json!({
-            "conversation_id": id, "from_user": owner,
-        }));
+        event(state, audience.into_iter().filter(|user| *user != owner),
+            "call_cancelled", json!({ "conversation_id": id, "from_user": owner }));
     }
 }

@@ -200,7 +200,7 @@ async fn forward(state: &AppState, room: i64, user: i64, ticket: [u8; 16], packe
         else {
             return;
         };
-        if packet[8] == 0 && sender.admin_muted {
+        if (packet[8] == 0 || packet[8] == 3) && sender.admin_muted {
             return;
         }
         let Some(recipient) = seats.get(&target).filter(|seat| !seat.reconnecting) else {

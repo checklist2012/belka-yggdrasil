@@ -1,8 +1,7 @@
 #!/bin/sh
 # usb-flash.sh — любое USB-хранилище роутера автоматически живёт в /mnt/flash.
 #
-# Зачем: Belka держит APK в data/updates, а на флешке — необязательную копию
-# (/mnt/flash/belka.apk),
+# Зачем: Belka хранит на флешке APK для самообновления (/mnt/flash/belka.apk),
 # а SMB-шара раздаёт те же файлы по сети. Всё живёт по одному пути — /mnt/flash:
 # что воткнули в USB (флешку, 2,5" HDD, M.2 SSD в корпусе), то и смонтировалось
 # туда же, без ручных правок конфигов.
@@ -155,27 +154,6 @@ write_test() {
 	return 1
 }
 
-sync_belka_apk() {
-	data_dir="$(uci -q get belka.main.data 2>/dev/null || echo /etc/belka/data)"
-	src="$data_dir/updates/belka.apk"
-	[ -s "$src" ] || return 0
-	[ "$DRY" = 1 ] && { say "DRY: sync Belka APK from $src to $MNT"; return 0; }
-	if cp "$src" "$MNT/.belka.apk.new" && mv -f "$MNT/.belka.apk.new" "$MNT/belka.apk"; then
-		sidecar="$data_dir/updates/android-latest.json"
-		if [ -f "$sidecar" ]; then
-			cp "$sidecar" "$MNT/.android-latest.json.new" \
-				&& mv -f "$MNT/.android-latest.json.new" "$MNT/android-latest.json" \
-				|| { rm -f "$MNT/android-latest.json" "$MNT/.android-latest.json.new"; }
-		else
-			rm -f "$MNT/android-latest.json"
-		fi
-		say "usb-flash: синхронизирован Belka APK из каталога обновлений"
-	else
-		rm -f "$MNT/.belka.apk.new"
-		say "ВНИМАНИЕ: не удалось скопировать APK Belka на флешку"
-	fi
-}
-
 ensure_samba() {
 	[ -f /etc/config/samba4 ] || return 0
 	command -v uci >/dev/null 2>&1 || return 0
@@ -225,7 +203,6 @@ do_mount() {
 	autosuspend_off
 	if is_mounted; then
 		say "usb-flash: уже смонтировано: $(mounted_dev) -> $MNT"
-		write_test && sync_belka_apk
 		ensure_samba
 		return 0
 	fi
@@ -243,7 +220,6 @@ do_mount() {
 						;;
 					esac
 					write_test || say "ВНИМАНИЕ: в $MNT нельзя писать — Belka не сможет обновлять APK для клиентов"
-					write_test && sync_belka_apk
 					ensure_samba
 					return 0
 				fi

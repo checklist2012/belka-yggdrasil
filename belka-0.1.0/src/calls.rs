@@ -2,12 +2,9 @@ use super::*;
 use serde_json::{Value, json};
 
 pub const GROUP_CAPACITY: i64 = 20;
-/// Слишком долгий grace заставлял web-script ждать минуту после обрыва,
-/// пока voice_signal и медиа молча отбрасывались для reconnecting-пира.
-pub const RECONNECT_GRACE: Duration = Duration::from_secs(12);
+pub const RECONNECT_GRACE: Duration = Duration::from_secs(60);
 
 struct Call {
-    since: tokio::time::Instant,
     owner: i64,
     group: bool,
     active: bool,
@@ -139,9 +136,6 @@ async fn invite(
     socket: u64,
 ) -> Result<(), (StatusCode, String)> {
     let (group, title) = room(state, id, user).await?;
-    if !group {
-        direct_call_allowed(state, id, user).await?;
-    }
     let audience = conversation_members(&state.pool, id)
         .await
         .into_iter()
@@ -167,7 +161,6 @@ async fn invite(
     calls.insert(
         id,
         Call {
-            since: tokio::time::Instant::now(),
             owner: user,
             group,
             active: group,
@@ -191,23 +184,12 @@ async fn invite(
     }
     event(
         state,
-        audience.clone().into_iter().filter(|id| *id != user),
+        audience.into_iter().filter(|id| *id != user),
         "call_incoming",
         json!({
             "conversation_id": id, "caller_id": user, "caller_name": username, "group": group, "title": title
         }),
     );
-    // Звоним всем, но предупреждаем инициатора, если кто-то уже в звонке.
-    // Это не ошибка: набор продолжается, кнопки принять/отклонить работают.
-    let busy: Vec<i64> = audience.iter().copied()
-        .filter(|member| *member != user && calls.values().any(|call| call.participants.contains_key(member)))
-        .collect();
-    if !busy.is_empty() {
-        event(state, [user], "call_busy", json!({
-            "conversation_id": id,
-            "message": "Пользователь уже в звонке — скорее всего, не ответит"
-        }));
-    }
     Ok(())
 }
 
@@ -218,14 +200,12 @@ async fn accept(
     socket: u64,
     resume: bool,
 ) -> Result<(), (StatusCode, String)> {
-    let (group, _) = room(state, id, user).await?;
-    if !group {
-        direct_call_allowed(state, id, user).await?;
-    }
+    room(state, id, user).await?;
     let mut calls = state.calls.0.lock().await;
-    // Не выдёргиваем человека из идущего звонка: новый звонок просто
-    // не принимается, текущий разговор продолжается.
-    if calls.iter().any(|(other, call)| *other != id && call.participants.contains_key(&user)) {
+    if calls
+        .iter()
+        .any(|(other, call)| *other != id && call.participants.contains_key(&user))
+    {
         return Err(bad_request("Сначала выйдите из текущего звонка"));
     }
     let call = calls
@@ -269,41 +249,6 @@ async fn accept(
             "call_available",
             json!({ "conversation_id": id, "group": false }),
         );
-    }
-    Ok(())
-}
-
-async fn direct_call_allowed(
-    state: &AppState,
-    conversation_id: i64,
-    user: i64,
-) -> Result<(), (StatusCode, String)> {
-    let peer: Option<i64> = sqlx::query_scalar(
-        "SELECT other.user_id FROM conversation_members other
-         JOIN conversations c ON c.id = other.conversation_id
-         WHERE other.conversation_id = ? AND other.user_id != ?
-           AND c.kind = 'dm' AND c.server_id IS NULL LIMIT 1",
-    )
-    .bind(conversation_id)
-    .bind(user)
-    .fetch_optional(&state.pool)
-    .await
-    .map_err(db_err)?;
-    if let Some(peer) = peer {
-        let blocked: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM user_blocks WHERE
-             (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?))",
-        )
-        .bind(user)
-        .bind(peer)
-        .bind(peer)
-        .bind(user)
-        .fetch_one(&state.pool)
-        .await
-        .map_err(db_err)?;
-        if blocked {
-            return Err(forbidden("Звонки между этими пользователями отключены"));
-        }
     }
     Ok(())
 }
@@ -472,27 +417,8 @@ async fn add(
     .await
     .map_err(db_err)?
     .ok_or_else(|| bad_request("Приглашать в звонок можно друзей"))?;
-    // Проверяем состояние звонка ДО записи в БД: иначе при ошибке
-    // останутся осиротевшие группы и лишние строки участников.
-    {
-        let calls = state.calls.0.lock().await;
-        let call = calls
-            .get(&id)
-            .filter(|c| c.active && c.participants.get(&user) == Some(&socket))
-            .ok_or_else(|| forbidden("Сначала подключитесь к звонку"))?;
-        if friend == user || call.participants.contains_key(&friend) {
-            return Err(bad_request("Этот пользователь уже в звонке"));
-        }
-        let room_limit = state.limits.read().await.voice_room_limit.max(1) as usize;
-        if call.participants.len() >= room_limit {
-            return Err(bad_request(&format!("В звонке уже {room_limit} участников")));
-        }
-    }
     // Не держим глобальный лок звонков на время SQLite-транзакции:
     // иначе все остальные команды звонка встают в очередь записью.
-    // Читаем лимит до BEGIN IMMEDIATE: чтение конфига внутри транзакции
-    // держит WRITE-блокировку дольше, чем нужно, и парализует весь пул.
-    let group_limit = state.limits.read().await.group_limit as usize;
     let mut tx = state
         .pool
         .begin_with("BEGIN IMMEDIATE")
@@ -504,13 +430,10 @@ async fn add(
             .fetch_all(&mut *tx)
             .await
             .map_err(db_err)?;
-    // Участник беседы, которого добавляют в звонок, НЕ должен блокироваться:
-    // ему нужно позвонить. Запрещаем только реальный лимит группы и случай,
-    // когда его уже нет смысла добавлять в беседу (credits ниже).
-    let already_member = members.contains(&friend);
-    if !already_member && members.len() >= group_limit {
+    let group_limit = state.limits.read().await.group_limit as usize;
+    if members.contains(&friend) || members.len() >= group_limit {
         return Err(bad_request(&format!(
-            "Достигнут лимит участников беседы в {group_limit} человек"
+            "Друг уже в группе или достигнут лимит в {group_limit} человек"
         )));
     }
     let title = name.unwrap_or_else(|| format!("Группа · {display}"));
@@ -536,14 +459,12 @@ async fn add(
         .map_err(db_err)?;
         new_id
     };
-    if !already_member {
-        sqlx::query("INSERT INTO conversation_members (conversation_id,user_id) VALUES (?,?)")
-            .bind(dest)
-            .bind(friend)
-            .execute(&mut *tx)
-            .await
-            .map_err(db_err)?;
-    }
+    sqlx::query("INSERT INTO conversation_members (conversation_id,user_id) VALUES (?,?)")
+        .bind(dest)
+        .bind(friend)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
     let mut calls = state.calls.0.lock().await;
     let call = calls
@@ -557,16 +478,7 @@ async fn add(
         calls.insert(dest, call);
     }
     drop(calls);
-    // Заголовок событий call_moved/call_incoming берём из сохранённого имени
-    // беседы, а не из «Группа · имя»: иначе переименованная группа
-    // отображается как «Группа и ник создателя».
-    let saved_title: String = sqlx::query_scalar(
-        "SELECT COALESCE(NULLIF(name, ''), ?) FROM conversations WHERE id = ?",
-    )
-    .bind(&title).bind(dest)
-    .fetch_one(&state.pool).await.unwrap_or_else(|_| title.clone());
-
-    let audience: std::collections::HashSet<i64> = members.iter().copied().chain([friend]).collect();
+    let audience = members.iter().copied().chain([friend]);
     event(
         state,
         audience,
@@ -581,7 +493,7 @@ async fn add(
             state,
             members,
             "call_moved",
-            json!({ "previous_id": id, "conversation_id": dest, "title": saved_title.clone() }),
+            json!({ "previous_id": id, "conversation_id": dest, "title": title }),
         );
     }
     event(
@@ -595,29 +507,8 @@ async fn add(
         [friend],
         "call_incoming",
         json!({
-            "conversation_id": dest, "group": true, "title": saved_title, "caller_id": user, "caller_name": display
+            "conversation_id": dest, "group": true, "title": title, "caller_id": user, "caller_name": display
         }),
     );
     Ok(())
-}
-
-/// Убираем забытые звонки: без TTL висящий входящий вызов живёт в карте
-/// вечно, а вместе с ним — весь HashSet audience.
-pub async fn reap_stale(state: &AppState, ttl: Duration) {
-    let mut expired = Vec::new();
-    {
-        let mut calls = state.calls.0.lock().await;
-        calls.retain(|id, call| {
-            if !call.active && call.since.elapsed() > ttl {
-                expired.push((*id, call.owner, call.audience.clone()));
-                false
-            } else {
-                true
-            }
-        });
-    }
-    for (id, owner, audience) in expired {
-        event(state, audience.into_iter().filter(|user| *user != owner),
-            "call_cancelled", json!({ "conversation_id": id, "from_user": owner }));
-    }
 }

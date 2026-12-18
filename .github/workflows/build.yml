@@ -25,22 +25,16 @@ jobs:
           version: 0.15.2
 
       # APK для самообновления клиентов. Порядок релизов: сначала belka-android,
-      # потом этот репозиторий. APK обязателен: релиз без него не публикуется.
-      - name: Android APK из belka-android
-        if: startsWith(github.ref, 'refs/tags/')
+      # потом этот репозиторий. Если android-релиза ещё нет — продолжаем без APK.
+      - name: Android APK из belka-android (если есть)
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.ANDROID_RELEASE_TOKEN || github.token }}
         run: |
           mkdir -p build/belka-bin
-          for i in 1 2 3 4 5 6; do
-            gh release download "$GITHUB_REF_NAME" --repo "${{ github.repository_owner }}/belka-android" \
-              --pattern belka.apk --pattern android-latest.json --clobber \
-              --dir build/belka-bin && break
-            echo "android $GITHUB_REF_NAME ещё не опубликован, попытка $i/6"
-            sleep 30
-          done
-          test -s build/belka-bin/belka.apk || { echo "::error::нет belka.apk"; exit 1; }
-          test -s build/belka-bin/android-latest.json || { echo "::error::нет android-latest.json"; exit 1; }
+          gh release download --repo "${{ github.repository_owner }}/belka-android" \
+            --pattern belka.apk --pattern android-latest.json \
+            --dir build/belka-bin
 
       - name: Кэш cargo и zig
         uses: actions/cache@v4
@@ -55,9 +49,6 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-belka-
       - name: Сборка .run
-        env:
-          # На ручном запуске ветки APK нет — проверяем только компиляцию.
-          ALLOW_NO_APK: ${{ startsWith(github.ref, 'refs/tags/') && '0' || '1' }}
         run: sh build/build.sh dist
 
       - name: Публикация в Releases (по тегу)

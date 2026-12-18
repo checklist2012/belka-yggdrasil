@@ -45,6 +45,7 @@ pub async fn asset(
         "/app.js" => script(include_str!("../static/app.js")),
         "/i18n.js" => script(include_str!("../static/i18n.js")),
         "/webrtc.js" => script(include_str!("../static/webrtc.js")),
+        "/accent.js" => script(include_str!("../static/accent.js")),
         "/console.js" => script(include_str!("../static/console.js")),
         "/voice-ui.js" => script(include_str!("../static/voice-ui.js")),
         "/voice-media.js" => script(include_str!("../static/voice-media.js")),
@@ -60,14 +61,7 @@ pub async fn asset(
         "/ui.js" => script(include_str!("../static/ui.js")),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
-    // Статика меняется только при сборке — даём браузеру кэшировать её.
-    // Долгий immutable не ставим: в index.html версии скриптов фиксированы
-    // запросом ?v=..., но не все клиенты его обновляют.
-    ([
-        (header::CONTENT_TYPE, mime),
-        (header::CACHE_CONTROL, "public, max-age=86400"),
-        (header::VARY, "Accept-Encoding"),
-    ], content).into_response()
+    ([(header::CONTENT_TYPE, mime)], content).into_response()
 }
 
 fn script(content: &'static str) -> (&'static str, &'static str) {
@@ -120,32 +114,18 @@ fn https_notice(host: &str, https_port: u16, path: &str) -> String {
     let host = html_escape(host);
     let path = html_escape(path);
     format!(
-        r##"<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#161413"><title>Belka — HTTPS</title><style>
-:root{{--bg:#110e0d;--surface:#1a1513;--raised:#241d1a;--outline:#392f2a;--ink:#f6efeb;--muted:#c2b1a7;--accent:#ffffff;--accent-hover:#ffffff;--accent-ink:#0b0d0e;--radius:12px;--font-ui:"Helvetica Neue",Helvetica,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}}
-*{{box-sizing:border-box}}body{{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:#000000;color:var(--ink);font:15px/1.6 var(--font-ui)}}
-main{{width:min(100%,520px);padding:30px;background:var(--surface);border:1px solid var(--outline);border-radius:var(--radius);}}
-.brand{{color:var(--accent)}}.brand svg{{width:92px;height:92px;display:block;margin:0 auto 10px;}}h1{{font-size:24px;font-weight:500;letter-spacing:-.4px;margin:0 0 8px}}p{{color:var(--muted);margin:8px 0 18px}}
-.langs{{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}}button,a{{font:inherit;border-radius:10px}}.langs button{{background:var(--raised);color:var(--ink);border:1px solid var(--outline);padding:8px 12px;cursor:pointer;transition:background .15s,border-color .15s}}
-.langs button:hover{{border-color:var(--accent)}}.langs button[aria-pressed=true]{{border-color:var(--accent);color:var(--accent);background:var(--raised)}}.primary{{display:block;text-align:center;background:var(--accent);color:var(--accent-ink);text-decoration:none;font-weight:500;letter-spacing:.01em;padding:12px 16px;;transition:background .15s,transform .15s}}
-.primary:hover{{background:var(--accent);transform:translateY(-1px)}}.source{{font-size:13px;margin-top:20px}}.source a{{color:var(--accent)}}
-.extra{{font-size:13px;margin-top:12px;padding-top:12px;border-top:1px solid var(--outline)}}.extra a{{color:var(--accent)}}
-</style></head><body><main><div class="brand"><svg viewBox="20 30 60 40" aria-label="Belka" role="img"><circle cx="35" cy="42" r="4" fill="currentColor"/>
-<circle cx="65" cy="42" r="4" fill="currentColor"/>
-<path d="M45.5 49.5 L54.5 49.5 L50 55 Z" fill="currentColor"/>
-<path d="M50 53 L50 57 L45 62 M50 57 L55 62" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-<h1 data-i18n="title">Перейдите на безопасное подключение</h1>
-<p data-i18n="description">Эта страница открыта по HTTP. В браузерах WebRTC разрешён только в защищённом контексте — HTTPS нужен для звонков, камеры и микрофона. HTTPS также необходим для защищённого WebSocket (WSS), через который приходят новые сообщения, статусы и события в реальном времени. Откройте Belka по HTTPS.</p>
-<p data-i18n="compatibility">Актуальные Chrome и Firefox поддерживают WebRTC и WebSocket. В LibreWolf и других браузерах с усиленной защитой эти функции или разрешения могут быть отключены настройками, расширениями или политиками приватности. Проверьте about:config: media.peerconnection.enabled и network.websocket.enabled должны быть включены. LibreWolf не является безусловно несовместимым — поведение зависит от конфигурации.</p>
-<div class="langs" aria-label="Language">
-<button type="button" data-lang="ru" aria-pressed="true">🇷🇺 Русский</button><button type="button" data-lang="en" aria-pressed="false">🇬🇧 English</button><button type="button" data-lang="zh" aria-pressed="false">🇨🇳 中文</button><button type="button" data-lang="hi" aria-pressed="false">🇮🇳 हिन्दी</button></div>
-<a class="primary" href="https://{host}:{https_port}{path}" data-i18n="open">Открыть Belka по HTTPS</a>
-<p class="extra"><span data-i18n="selfHost">Энтузиасты могут развернуть собственный Yggdrasil-инстанс — инструкции доступны в</span> <a href="https://github.com/checklist2012/belka-yggdrasil/blob/main/README.md" data-i18n="selfHostLink">README репозитория</a>.</p>
-<p class="source"><span data-i18n="sourceLead">Вы также можете проверить</span> <a href="https://github.com/checklist2012/belka-yggdrasil" data-i18n="source">открытый исходный код</a>.</p>
-</main><script>
-const copy={{ru:['Перейдите на защищённое подключение','Эта страница открыта по HTTP. В браузерах WebRTC разрешён только в защищённом контексте — HTTPS нужен для звонков, камеры и микрофона. HTTPS также необходим для защищённого WebSocket (WSS), через который приходят новые сообщения, статусы и события в реальном времени. Откройте Belka по HTTPS.','Актуальные Chrome и Firefox поддерживают WebRTC и WebSocket. В LibreWolf и других браузерах с усиленной защитой эти функции или разрешения могут быть отключены настройками, расширениями или политиками приватности. Проверьте about:config: media.peerconnection.enabled и network.websocket.enabled должны быть включены. LibreWolf не является безусловно несовместимым — поведение зависит от конфигурации.','Открыть Belka по HTTPS','Энтузиасты могут развернуть собственный Yggdrasil-инстанс — инструкции доступны в','README репозитория','Вы также можете проверить','открытый исходный код'],en:['Switch to a secure connection','This page is using HTTP. Browsers allow WebRTC only in a secure context, so HTTPS is required for calls, camera and microphone. HTTPS is also required for the secure WebSocket (WSS) that delivers new messages, presence and real-time events. Open Belka over HTTPS.','Current Chrome and Firefox versions support WebRTC and WebSocket. In LibreWolf and other hardened browsers, these features or permissions may be disabled by preferences, extensions or privacy policies. Check about:config: media.peerconnection.enabled and network.websocket.enabled should be enabled. LibreWolf is not categorically incompatible; behavior depends on configuration.','Open Belka over HTTPS','Enthusiasts can run their own Yggdrasil instance; setup instructions are in the','repository README','You can also review the','open source code'],zh:['切换到安全连接','当前页面使用 HTTP。浏览器仅在安全上下文中允许 WebRTC，因此通话、摄像头和麦克风需要 HTTPS。HTTPS 也用于安全 WebSocket (WSS)，以接收新消息、在线状态和实时事件。请通过 HTTPS 打开 Belka。','当前版本的 Chrome 和 Firefox 支持 WebRTC 与 WebSocket。在 LibreWolf 等强化隐私保护的浏览器中，这些功能或权限可能被设置、扩展或隐私策略关闭。请检查 about:config：media.peerconnection.enabled 和 network.websocket.enabled 应处于启用状态。LibreWolf 并非绝对不兼容，实际情况取决于配置。','通过 HTTPS 打开 Belka','爱好者可以部署自己的 Yggdrasil 实例；部署说明请参阅','仓库 README','你也可以查看','开放源代码'],hi:['सुरक्षित कनेक्शन पर जाएँ','यह पृष्ठ HTTP का उपयोग कर रहा है। ब्राउज़र WebRTC को केवल सुरक्षित संदर्भ में अनुमति देते हैं, इसलिए कॉल, कैमरा और माइक्रोफ़ोन के लिए HTTPS आवश्यक है। नए संदेश, उपस्थिति और रीयल-टाइम घटनाओं वाले सुरक्षित WebSocket (WSS) के लिए भी HTTPS चाहिए। Belka को HTTPS पर खोलें।','वर्तमान Chrome और Firefox WebRTC और WebSocket समर्थित करते हैं। LibreWolf जैसे कड़े गोपनीयता वाले ब्राउज़र में सेटिंग, एक्सटेंशन या नीतियों से ये सुविधाएँ बंद हो सकती हैं। about:config में media.peerconnection.enabled और network.websocket.enabled चालू होने की जाँच करें। LibreWolf पूरी तरह असंगत नहीं है; व्यवहार कॉन्फ़िगरेशन पर निर्भर करता है।','Belka को HTTPS पर खोलें','उत्साही लोग अपना Yggdrasil इंस्टेंस चला सकते हैं; सेटअप निर्देश','रिपॉज़िटरी README','आप यह भी देख सकते हैं','ओपन सोर्स कोड']}};
-const keys=['title','description','compatibility','open','selfHost','selfHostLink','sourceLead','source'];document.querySelectorAll('[data-lang]').forEach(b=>b.onclick=()=>{{const l=b.dataset.lang;document.documentElement.lang=l;document.querySelectorAll('[data-lang]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));keys.forEach((k,i)=>document.querySelector(`[data-i18n="${{k}}"]`).textContent=copy[l][i]);}});
-</script></body></html>"##,
+        r#"<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Belka — HTTPS</title><style>
+body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#17151b;color:#f0e9dd;font:15px/1.6 system-ui,sans-serif}}
+main{{max-width:560px;padding:28px;text-align:center}}h1{{font-size:22px;margin:0 0 12px}}
+a{{color:#9fd0ff}}p{{margin:8px 0}}
+</style><main><h1>Перейдите на HTTPS</h1>
+<p>English: open Belka over HTTPS — calls and live messages need WebRTC and WebSocket.</p>
+<p>中文：请通过 HTTPS 打开 Belka — 通话和实时消息需要 WebRTC 与 WebSocket。</p>
+<p>हिन्दी: Belka HTTPS पर खोलें — कॉल और तुरंत संदेश WebRTC और WebSocket पर निर्भर हैं।</p>
+<p><a href="https://{host}:{https_port}{path}">Открыть Belka по HTTPS</a></p>
+<p>Если HTTPS вызывает сомнения — <a href="https://github.com/checklist2012/belka-yggdrasil">исходный код belka-yggdrasil</a> открыт для проверки.</p>
+</main></html>"#,
         host = host, https_port = https_port, path = path,
     )
 }

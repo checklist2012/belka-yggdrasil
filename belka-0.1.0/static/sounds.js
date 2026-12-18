@@ -28,23 +28,14 @@ const BelkaSounds = (() => {
             const c = ensureContext();
             const ext = document.createElement('audio').canPlayType('audio/ogg; codecs=opus') ? 'ogg' : 'mp3';
             const load = async (name) => {
-                // Ogg/MP3: если выбранный формат недоступен, пробуем другой,
-                // иначе оба звука молчали из-за одного 404.
-                for (const candidate of ext === 'ogg' ? ['ogg', 'mp3'] : ['mp3', 'ogg']) {
-                    try {
-                        const res = await fetch(`/${name}.${candidate}?v=2`);
-                        if (!res.ok) continue;
-                        return await c.decodeAudioData(await res.arrayBuffer());
-                    } catch (error) {
-                        console.warn('BelkaSounds:', name, candidate, error);
-                    }
-                }
-                throw new Error(`звук ${name} недоступен`);
+                const res = await fetch(`/${name}.${ext}?v=2`);
+                if (!res.ok) throw new Error(`звук ${name}: ${res.status}`);
+                return c.decodeAudioData(await res.arrayBuffer());
             };
             ringBuffer = await load('ring');
             notifBuffer = await load('notif');
             return true;
-        })().catch((error) => { loading = null; console.warn('BelkaSounds load:', error); return false; });
+        })().catch(() => { loading = null; return false; });
         return loading;
     }
 
@@ -108,23 +99,14 @@ const BelkaSounds = (() => {
         try { localStorage.setItem('belka:sound-muted', muted ? '1' : '0'); } catch (_) {}
         if (muted) {
             stopRingSource();
-        } else {
-            void enable();
-            if (ringing) ring();
-        }
+        } else if (ringing) ring();
         render();
     };
-    /** Явное включение звука в ответе на жест пользователя. */
-    async function enable() {
-        const c = ensureContext();
-        await c.resume().catch(() => {});
-        await loadBuffers();
-        if (ringing && !ringSource) void startRingSource();
-    }
-    // Первый жест пользователя: создаём и РАЗБЛОКИРУЕМ контекст. Без resume()
-    // здесь оба звука молчали, потому что позже resume звался уже вне жеста.
+    // Первый жест пользователя: создаём контекст в частоте системы и прогреваем буферы.
     document.addEventListener('pointerdown', () => {
-        void enable();
+        ensureContext();
+        void loadBuffers();
+        if (ringing && !ringSource) ring();
     }, { capture: true });
     render();
     return { ring, stopRing, notify };

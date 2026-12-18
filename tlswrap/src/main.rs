@@ -23,32 +23,6 @@ use std::{
     time::Duration,
 };
 
-/// Мёртвые Ygg-пиры без FIN/RST иначе держат слот по 2 часа (дефолт ядра).
-fn tune_socket(stream: tokio::net::TcpStream) -> io::Result<tokio::net::TcpStream> {
-    use socket2::{SockRef, TcpKeepalive};
-    let std_stream = stream.into_std()?;
-    let socket = SockRef::from(&std_stream);
-    let keepalive = TcpKeepalive::new()
-        .with_time(Duration::from_secs(30))
-        .with_interval(Duration::from_secs(5))
-        .with_retries(3);
-    let _ = socket.set_tcp_keepalive(&keepalive);
-    tokio::net::TcpStream::from_std(std_stream)
-}
-
-fn log_throttled(slot: &std::sync::atomic::AtomicU64, period: u64, message: &str) {
-    use std::sync::atomic::Ordering;
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
-    if now.saturating_sub(slot.load(Ordering::Relaxed)) >= period {
-        slot.store(now, Ordering::Relaxed);
-        eprintln!("{message}");
-    }
-}
-
-static SLOT_LOG: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static ACCEPT_LOG: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use rustls::{
     pki_types::{CertificateDer, PrivateKeyDer},
@@ -215,17 +189,14 @@ async fn serve(args: &Args) -> io::Result<()> {
         let (stream, peer) = match listener.accept().await {
             Ok(pair) => pair,
             Err(error) => {
-                log_throttled(&ACCEPT_LOG, 5, &format!("tlswrap: accept: {error}"));
+                eprintln!("tlswrap: accept: {error}");
                 sleep(Duration::from_millis(100)).await;
                 continue;
             }
         };
         let permit = match slots.clone().try_acquire_owned() {
             Ok(permit) => permit,
-            Err(_) => { // все слоты заняты: роняем сокет, но не заливаем лог
-                log_throttled(&SLOT_LOG, 5, "tlswrap: слоты соединений исчерпаны — соединение отклонено");
-                continue;
-            }
+            Err(_) => continue, // все слоты заняты: просто роняем сокет
         };
         let acceptor = acceptor.clone();
         let upstream = upstream.clone();
@@ -256,49 +227,6 @@ fn normalize_listen(raw: &str) -> io::Result<SocketAddr> {
     Ok(SocketAddr::from(([0u16; 8], port)))
 }
 
-/// Первый HTTP-запрос читаем целиком до конца заголовков и подменяем
-/// X-Forwarded-For на реальный IP пира (Ygg-адрес). Иначе бэкенд слышит только
-/// loopback, а клиент может подсунуть свой заголовок.
-async fn forward_http<S>(
-    client: &mut S, backend: &mut tokio::net::TcpStream, first: u8, peer: std::net::IpAddr,
-) -> std::io::Result<()>
-where
-    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
-{
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let mut buf = Vec::with_capacity(4096);
-    buf.push(first);
-    let end = loop {
-        let mut chunk = [0u8; 4096];
-        let n = timeout(CONNECT_TIMEOUT, client.read(&mut chunk)).await??;
-        if n == 0 { break None; }
-        buf.extend_from_slice(&chunk[..n]);
-        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-            break Some(pos + 4);
-        }
-        if buf.len() > 64 * 1024 { break None; }
-    };
-    let Some(header_end) = end else {
-        backend.write_all(&buf).await?;
-        return copy_bidirectional(client, backend).await.map(|_| ());
-    };
-    let mut out = Vec::with_capacity(buf.len() + 64);
-    let headers = String::from_utf8_lossy(&buf[..header_end]);
-    for line in headers.split("\r\n") {
-        let lower = line.to_ascii_lowercase();
-        if line.is_empty() || lower.starts_with("x-forwarded-for:") || lower.starts_with("x-real-ip:") {
-            continue;
-        }
-        out.extend_from_slice(line.as_bytes());
-        out.extend_from_slice(b"\r\n");
-    }
-    out.extend_from_slice(format!("X-Forwarded-For: {peer}\r\n").as_bytes());
-    out.extend_from_slice(b"\r\n");
-    out.extend_from_slice(&buf[header_end..]);
-    backend.write_all(&out).await?;
-    copy_bidirectional(client, backend).await.map(|_| ())
-}
-
 async fn handle(
     acceptor: TlsAcceptor,
     mut stream: TcpStream,
@@ -306,7 +234,6 @@ async fn handle(
     turn: Option<(SocketAddr, Ipv4Addr)>,
     peer: SocketAddr,
 ) -> io::Result<()> {
-    let mut stream = tune_socket(stream)?;
     let _ = stream.set_nodelay(true);
     if let Some((target, source)) = turn {
         let mut first = [0];
@@ -333,6 +260,7 @@ async fn handle(
     // здесь не говорит никогда, поэтому паузы нет. Байт не теряется:
     // он уходит бэкенду префиксом ниже.
     timeout(CONNECT_TIMEOUT, client.read_exact(&mut prefix[..1])).await??;
+    let prefix_len = 1;
     if let Some((target, source)) = turn {
         // HTTP methods begin with an ASCII letter; the initial STUN request
         // has two zero top bits and the RFC 8489 cookie at offset four.
@@ -361,9 +289,9 @@ async fn handle(
             return Ok(());
         }
     };
-    let mut backend = tune_socket(backend)?;
     let _ = backend.set_nodelay(true);
-    forward_http(&mut client, &mut backend, prefix[0], peer.ip()).await?;
+    backend.write_all(&prefix[..prefix_len]).await?;
+    copy_bidirectional(&mut client, &mut backend).await?;
     Ok(())
 }
 

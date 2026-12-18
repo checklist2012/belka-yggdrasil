@@ -1,5 +1,4 @@
 @media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
-    #btn-sidebar { display: inline-grid; }
     .video-panel {
         flex-direction: column;
         gap: 6px;

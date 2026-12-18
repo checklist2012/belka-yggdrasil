@@ -30,14 +30,6 @@ no e-mail, no phone number. Below: what Belka can do from a user's perspective
 first, then the architecture and the self-deploying installer.
 
 ## Features
-- **Badges**: artist, sponsor and tester; admins grant/revoke them in profiles.
-- **Appearance**: three themes — OLED (pure black with white accent), Steam 2004 (green) and icy blue. Background and accent are baked into each theme, no separate colour picker. Square geometry applies everywhere including the user panel; Belka-style checkboxes and Discord-like font.
-- **Logo and checkboxes**: one SVG mark (eyes, nose, mouth) on the web, in notifications and in the Android icon; settings and admin toggles use Belka-styled checkboxes.
-
-- **Messages and reactions**: consecutive messages from one author stack without repeating the nickname; emoji avatar is a micro-bubble beside the message, time sits inside the bubble. Up to 10 reactions including 👎; reply quotes jump to the original.
-- **Calls**: voice, camera and screen sharing; Bluetooth switches on hot-plug and accept, simple emoji reactions, max two accounts per IP. adding a friend to a running call turns a 1:1 call into a group call and rings the invitee; reconnect grace is 12 seconds.
-- ****Accounts****: gap-free public numbers, nickname separate from login, full self-delete. The HTTP page on 8081 uses the OLED palette with a white accent and briefly asks you to open the site over HTTPS.
-
 - **UI in four languages** — Russian, English, Chinese and Hindi; the language follows your system locale or can be picked in settings.
 - **Admin limits & cleanup** — a Belka administrator tunes instance limits (message length, messages per chat before wipe, channels, voice, groups), toggles weekly auto-cleanup and can wipe all messages now; same in Android.
 - **WebRTC (experimental)** — an administrator enables P2P media with one checkbox; Android and web connect directly (SDP/ICE via `voice_signal`), with the websocket relay as fallback.
@@ -51,23 +43,32 @@ first, then the architecture and the self-deploying installer.
   between browser and Android — all inside the mesh network, without public addresses.
 - **Voice messages** up to 30 seconds in direct chats; deleted from the
   server after the recipient listens to them.
-- **File sharing** — attachments are uploaded to a public third-party host
-  (GoFile/Filebin). They are not encrypted by Belka and may be accessible to anyone
-  with the link; do not send sensitive files.
+- **Files** — the client uploads attachments to an external file host
+  (GoFile/Filebin) and the chat gets a link card; from strangers — with a warning.
 - **Native Android client** ([belka-android](https://github.com/checklist2012/belka-android))
   with a built-in Yggdrasil node: the phone joins the network by itself, no VPN needed.
 - **Patch notes** in the UI, badges on request, roles and administrators.
-- **Requests and blocking** — separate friend requests and conversation invites;
-  accept or decline requests, and block users.
-- **Self-updating clients**: the server serves Android APKs from its data directory
-  (`updates/belka.apk`); `/mnt/flash/belka.apk` is also maintained when USB storage is mounted.
+- **Self-updating clients**: the server hands out a fresh Android APK (`/mnt/flash/belka.apk`).
 - **An economical router**: attachments are not stored on the server (links only),
-  and voice messages are deleted after listening. The client loads history in pages
-  and fetches older pages automatically while scrolling up; retention is controlled
-  by the server's configured message limit.
-- **API documentation**: [HTTP/WebSocket endpoint reference](belka-0.1.0/API.md).
+  voice messages are deleted after listening, message history is limited to the
+  last 100 — a router's flash drive has almost nothing to overflow with.
 - **No public IP and no domain**: the server's address is its Yggdrasil address,
   certificates are issued by the installer itself; nothing sticks out into the internet.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/web-login.png" alt="Belka login screen"><br><sub>Login screen: nickname and password only, no e-mail or phone</sub></td>
+    <td width="50%"><img src="docs/screenshots/web-chat.png" alt="Belka chat"><br><sub>End-to-end encrypted direct chat</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" colspan="2" align="center"><img src="docs/screenshots/web-call.png" alt="Belka video call" width="65%"><br><sub>Video call: voice, camera, screen sharing with sound — media is relayed through the server, so it works inside the mesh without port forwarding</sub></td>
+  </tr>
+</table>
+
+Screenshots of a live Ygg build (without watch-together: it exists only in the
+Clearnet build): two users in two browsers, a real call between them.
 
 ## How it works
 
@@ -174,8 +175,8 @@ on your devices once, and register the first account. Step by step below.
 - Preferably **512 MB+ RAM**: calls and the web are light, but on very weak
   routers history and rooms are deliberately limited.
 - A USB flash drive/disk is **not required**: Belka works without one.
-  The APK lives in the server data directory; USB is an optional mirror and
-  can also be used for SMB sharing (see "Flash/disk" below).
+  Media needs the stick only for the client self-update file
+  (`/mnt/flash/belka.apk`), see "Flash/disk" below.
 
 ### Step 1. Run the installer — one command
 
@@ -188,7 +189,7 @@ curl -fsSL https://raw.githubusercontent.com/checklist2012/belka-yggdrasil/main/
 Breakdown: `curl -fsSL …` downloads the script from GitHub, `| sh` runs it.
 The script works without questions and without editing the file; optional
 settings via env before the command: `BELKA_REPO=owner/belka-yggdrasil`
-(your fork), `BELKA_RELEASE=<version>` (a specific version instead of the freshest).
+(your fork), `BELKA_RELEASE=v2.38` (a specific version instead of the freshest).
 
 ### Step 2. What the installer does next (in order)
 
@@ -419,7 +420,3 @@ If Belka is useful to you, you can support its creators and developers directly 
 
 MIT — see the `LICENSE` file at the repository root.
 Third-party components (Yggdrasil etc.) — see their licenses in the respective directories.
-
-## Adding an instance
-
-Instances live in `instances.json` at each repository root. Open a PR adding `{"name":"Name","url":"https://..."}` to the `clearnet` or `ygg` array. Servers read both GitHub files plus the local `instances.json` in the data directory; URLs are deduplicated.

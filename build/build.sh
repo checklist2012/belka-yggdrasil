@@ -7,9 +7,8 @@
 # Zig скачивается сам в кэш, кросс-тулчейны генерируются скриптом —
 # ничего ставить руками не надо.
 #
-# APK Android-клиента попадает в каталог данных сервера (`updates/belka.apk`),
-# а при наличии подключённой флешки дополнительно копируется в `/mnt/flash`.
-# Порядок поиска:
+# APK Android-клиента кладётся рядом (сервер роутера отдаёт его клиентам
+# для самообновления из /mnt/flash/belka.apk). Порядок поиска:
 #   $BELKA_APK_FILE, потом build/belka-bin/belka.apk, потом $BELKA_APK_URL.
 # Нет APK — .run соберётся без него (установщик подскажет положить вручную).
 set -eu
@@ -127,9 +126,6 @@ cp "$SRC/belka-0.1.0/target/$TARGET/release/belka" "$BIN/belka"
 echo "==> Android APK для самообновления"
 if [ -n "${BELKA_APK_FILE:-}" ] && [ -f "$BELKA_APK_FILE" ]; then
 	cp "$BELKA_APK_FILE" "$BIN/belka.apk"
-	if [ -f "$(dirname "$BELKA_APK_FILE")/android-latest.json" ]; then
-		cp "$(dirname "$BELKA_APK_FILE")/android-latest.json" "$BIN/android-latest.json"
-	fi
 elif [ -f "$BIN/belka.apk" ]; then
 	echo "    беру готовый $BIN/belka.apk"
 elif [ -n "${BELKA_APK_URL:-}" ]; then
@@ -144,5 +140,5 @@ if [ -f "$BIN/belka.apk" ] && [ ! -f "$BIN/android-latest.json" ]; then
 	echo "    android-latest.json рядом нет — сервер определит версию из APK сам."
 fi
 
-chmod 755 "$BIN/belka" "$BIN/tlswrap"
+chmod 755 "$BIN"/*
 BIN="$BIN" SRC="$SRC" sh "$HERE/build-runs.sh" "$OUT"

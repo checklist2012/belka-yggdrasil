@@ -33,9 +33,6 @@ const BelkaUI = (() => {
     function sync() {
         const node = ensureLayer();
         const open = stack.length > 0;
-        // Плавающая кнопка «Вернуться в звонок» перекрывала пункты меню
-        // сообщения (в частности отзыв голосового) — прячем её под модалкой.
-        document.body.classList.toggle('ui-modal-open', open);
         node.hidden = !open;
         document.body.classList.toggle('ui-blocked', open);
         if (!open) node.replaceChildren();
@@ -65,13 +62,12 @@ const BelkaUI = (() => {
 
     // Одно окно: заголовок, содержимое и действия. Возвращает промис,
     // который резолвится значением нажатой кнопки.
-    function modal({ title = '', body = '', actions = [], dismissable = true, focusInput = true, dialogClass = '' }) {
+    function modal({ title = '', body = '', actions = [], dismissable = true, focusInput = true }) {
         const root = ensureLayer();
         root.hidden = false;
 
         const dialog = document.createElement('div');
         dialog.className = 'ui-dialog';
-        if (dialogClass) dialog.classList.add(...dialogClass.split(/\s+/).filter(Boolean));
         dialog.setAttribute('role', 'dialog');
         dialog.setAttribute('aria-modal', 'true');
         if (title) dialog.setAttribute('aria-label', title);
@@ -211,7 +207,6 @@ const BelkaUI = (() => {
         artist: { icon: '🎵', label: 'Артист' },
         sponsor: { icon: '💱', label: 'Спонсор' },
         admin: { icon: '🛡️', label: 'Администратор' },
-        tester: { icon: '🧪', label: 'Тестер' },
     };
 
     function badgeKinds(kinds) {
@@ -224,7 +219,7 @@ const BelkaUI = (() => {
         return kinds.filter((kind) => BADGES[kind]).map((kind) => {
             const pill = document.createElement('span');
             pill.className = `profile-badge profile-badge-${kind}`;
-            pill.textContent = `${BADGES[kind].icon} ${window.BelkaI18n?.t?.(BADGES[kind].label) || BADGES[kind].label}`;
+            pill.textContent = `${BADGES[kind].icon} ${BADGES[kind].label}`;
             return pill;
         });
     }

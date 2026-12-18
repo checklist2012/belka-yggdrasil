@@ -1,13 +1,13 @@
 #!/bin/sh
 # Belka на голый OpenWrt-роутер одной командой (стиль Zapret-Manager):
 #
-#   curl -fsSL https://raw.githubusercontent.com/checklist2012/belka-yggdrasil/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/<checklist2012>/belka-yggdrasil/main/install.sh | sh
 #
 # Пакеты ставит сам (curl/ca-certificates, если есть apk/opkg), бинари
 # статические (musl) — больше от роутера ничего не нужно.
 #
 # Настройка без правок файла: BELKA_REPO=owner/belka-yggdrasil,
-# BELKA_RELEASE=v2.51 (по умолчанию latest).
+# BELKA_RELEASE=v1.2.3 (по умолчанию latest).
 set -eu
 
 # Владелец репозитория: замени checklist2012 на свой GitHub-аккаунт при первом запуске.
@@ -58,14 +58,7 @@ ensure_ygg() {
 	have yggdrasil || fail "Пакет yggdrasil не поставился (apk/opkg add yggdrasil). Поставь руками и запусти скрипт снова."
 	priv=""
 	if have openssl; then priv=$(openssl rand -hex 32); fi
-	if [ -z "$priv" ] && have od; then
-		priv=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
-	fi
-	# BusyBox на некоторых OpenWrt-сборках не включает od. sha256(random)
-	# даёт ровно 256 случайных бит и использует штатный sha256sum.
-	if [ -z "$priv" ] && have sha256sum; then
-		priv=$(dd if=/dev/urandom bs=32 count=1 2>/dev/null | sha256sum | awk '{print $1}')
-	fi
+	[ -n "$priv" ] || priv=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
 	[ -n "$priv" ] || fail "Не удалось сгенерировать ключ ноды."
 	uci set network.ygg0='interface'
 	uci set network.ygg0.proto='yggdrasil'
@@ -144,5 +137,5 @@ if ip addr show ygg0 >/dev/null 2>&1; then
 	ip -6 addr show ygg0 | grep 'inet6' | awk '{print "Ygg-адрес роутера: " $2}' | head -1
 fi
 echo "CA-сертификат для браузера/клиентов: /etc/belka/tls/ca.crt"
-echo "Android APK для самообновления хранится в /etc/belka/data/updates/belka.apk; USB-копия /mnt/flash/belka.apk необязательна."
+echo "Android APK для самообновления: /mnt/flash/belka.apk (обновляется установщиком, если флешка вставлена)."
 echo "Готово. Следующее обновление — та же команда."

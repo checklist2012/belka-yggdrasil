@@ -1,8 +1,6 @@
 'use strict';
 
 const BelkaVoice = (() => {
-    // Увеличение камеры — чисто локальное состояние, другим не рассылается.
-    const zoomedCameras = new Set();
     let members = [];
     let focus = null;
     let cameraFocus = null;
@@ -60,7 +58,7 @@ const BelkaVoice = (() => {
         if (channel === voiceChannelView && servers.find(({ id }) => id === activeServerId)?.permissions?.kick) {
             actions.push({ label: member.admin_muted ? 'Снять мут в канале' : 'Выключить микрофон в канале', value: 'admin' });
         }
-        BelkaUI.modal({ title: member.display_name || member.username, body, actions }).then(async (action) => {
+        BelkaUI.modal({ title: member.username, body, actions }).then(async (action) => {
             if (action === 'local') { mix.muted = !mix.muted; renderVoiceUi(); }
             if (action !== 'admin' || voiceConversationId !== channel) return;
             try {
@@ -190,7 +188,7 @@ const BelkaVoice = (() => {
             video.classList.add('awaiting-frame');
             const name = document.createElement('span');
             name.className = 'voice-tile-name';
-            const nick = screen ? document.createElement('span') : BelkaDirectory.link(member.user_id, member.display_name || member.username);
+            const nick = screen ? document.createElement('span') : BelkaDirectory.link(member.user_id, member.username);
             nick.classList.add('voice-tile-nick');
             name.append(nick);
             tile.append(photo, video, name);
@@ -205,17 +203,12 @@ const BelkaVoice = (() => {
                 const expand = document.createElement('button');
                 expand.type = 'button';
                 expand.className = 'voice-camera-expand hidden';
-                expand.setAttribute('aria-label', `Развернуть камеру: ${member.display_name || member.username}`);
+                expand.setAttribute('aria-label', `Развернуть камеру: ${member.username}`);
                 expand.onclick = () => {
-                    if (zoomedCameras.has(member.user_id)) {
-                        zoomedCameras.delete(member.user_id);
-                    } else {
-                        zoomedCameras.add(member.user_id);
-                    }
-                    const zoomed = zoomedCameras.has(member.user_id);
-                    tile.classList.toggle('zoomed', zoomed);
-                    expand.classList.toggle('zoomed', zoomed);
-                    expand.setAttribute('aria-label', (zoomed ? 'Уменьшить камеру: ' : 'Развернуть камеру: ') + (member.display_name || member.username));
+                    if (focus !== null) return;
+                    cameraFocus = member.user_id;
+                    showCameraGrid = false;
+                    render();
                 };
                 tile.insertBefore(expand, name);
             }
@@ -229,7 +222,7 @@ const BelkaVoice = (() => {
         tile.setAttribute('aria-busy', String(reconnecting));
         const tag = tile.querySelector('.voice-tile-name');
         const nick = tag.querySelector('.voice-tile-nick');
-        const label = screen ? `Смотреть экран · ${member.display_name || member.username}` : member.display_name || member.username;
+        const label = screen ? `Смотреть экран · ${member.username}` : member.username;
         if (nick.dataset.label !== label) {
             nick.textContent = label;
             nick.dataset.label = label;
@@ -244,27 +237,9 @@ const BelkaVoice = (() => {
         if (screen) tile.onclick = () => selectScreen(member.user_id);
         else tile.querySelector('.voice-camera-expand').classList.toggle('hidden', !track || focus !== null);
         tile.classList.toggle('voice-tile-video', Boolean(track) || screen);
-        tile.classList.toggle('zoomed', !screen && zoomedCameras.has(member.user_id));
         bindTrack(tile.querySelector('video'), track);
         return key;
     }
-
-    // Перископ-стиль: несколько разноцветных сердечек за один клик.
-    const REACTION_COLORS = ['#ff4d6d', '#ff8fab', '#ffd166', '#8ce99a', '#74c0fc', '#e599f7'];
-    // Реакции остаются простыми: кнопка отправляет эмодзи, без «перископных» частиц.
-    function react(emoji, button) {
-        const palette = REACTION_COLORS;
-        const current = button?.style.getPropertyValue('--reaction-color') || '';
-        const at = palette.indexOf(current.trim());
-        const color = palette[(at + 1) % palette.length];
-        if (button) button.style.setProperty('--reaction-color', color);
-        if (typeof sendWsCommand === 'function') {
-            sendWsCommand({ type: 'voice_reaction', conversation_id: voiceConversationId, emoji, color,
-                kind: button?.dataset.kind || 'heart' });
-        }
-    }
-
-    function receiveReaction() { /* входящие реакции больше не анимируются */ }
 
     function render() {
         const inCall = callState === 'active' && voiceConversationId === callConversationId
@@ -300,8 +275,6 @@ const BelkaVoice = (() => {
             ? (cameras.find(({ user_id }) => user_id !== myId) || cameras[0])?.user_id ?? null : null;
         const camera = cameraFocus ?? automaticCamera;
         const stage = focus !== null ? 'screen' : camera !== null ? 'camera' : null;
-        const stageReactions = Boolean(stage) && (room || inCall);
-        document.getElementById('voice-reactions')?.classList.toggle('hidden', !stageReactions);
         const target = focus ?? camera;
         const ordered = stage ? [...current.slice(1), ...current.slice(0, 1)] : current;
         for (const member of ordered) {
@@ -435,5 +408,5 @@ const BelkaVoice = (() => {
         render();
     }
 
-    return { monitor, presence, speaking, render, reset, resetActivity, voiceMember, muteIcon, participantMenu, setRtcMuted, react, receiveReaction };
+    return { monitor, presence, speaking, render, reset, resetActivity, voiceMember, muteIcon, participantMenu, setRtcMuted };
 })();

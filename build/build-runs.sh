@@ -25,11 +25,8 @@ mkdir -p "$OUT" "$STAGE/belka"
 
 # ── Belka ──
 cp "$BIN/belka" "$BIN/tlswrap" "$STAGE/belka/"
-# APK Android-клиента обязателен для .run: без него самообновление не работает.
-if [ ! -s "$BIN/belka.apk" ] && [ "${ALLOW_NO_APK:-0}" != 1 ]; then
-    echo "Нет $BIN/belka.apk — .run без него не собирается (ALLOW_NO_APK=1 чтобы разрешить)" >&2
-    exit 1
-fi
+# APK Android-клиента для самообновления (необязательно): сервер роутера
+# отдаёт его из /mnt/flash/belka.apk, установщик кладёт туда же при установке.
 [ -f "$BIN/belka.apk" ] && cp "$BIN/belka.apk" "$STAGE/belka/"
 [ -f "$BIN/android-latest.json" ] && cp "$BIN/android-latest.json" "$STAGE/belka/"
 cp "$BELKA/openwrt/install-belka.sh" "$STAGE/belka/install.sh"
@@ -43,7 +40,7 @@ chmod 755 "$STAGE/belka/belka" "$STAGE/belka/tlswrap"
 pack() {
 	dir=$1
 	name=$2
-	tar --owner=0 --group=0 -cf - -C "$STAGE/$dir" . | gzip -9 -n > "$STAGE/payload.tar.gz"
+	tar --owner=0 --group=0 -czf "$STAGE/payload.tar.gz" -C "$STAGE/$dir" .
 	cat > "$OUT/$name" <<'STUB'
 #!/bin/sh
 # Самораспаковывающийся установщик для OpenWrt ARM64.

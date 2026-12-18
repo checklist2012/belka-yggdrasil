@@ -4,17 +4,12 @@ const BelkaDirectory = (() => {
     let active = null;
     let request = 0;
     let members = [];
-    let expanded = (() => {
-        try { const saved = localStorage.getItem('belka:roster-expanded'); if (saved !== null) return saved === '1'; } catch (_) {}
-        return !window.matchMedia?.('(max-width: 860px)').matches;
-    })();
+    let expanded = !window.matchMedia?.('(max-width: 860px)').matches;
 
     function status(online) {
-        const value = typeof online === 'string' ? online : (online ? 'online' : 'offline');
-        const isOnline = value === 'online' || value === 'dnd';
         const node = document.createElement('span');
-        node.className = `presence-dot${isOnline ? ' online' : ''}${value === 'dnd' ? ' dnd' : ''}`;
-        node.title = value === 'dnd' ? 'Не беспокоить' : (isOnline ? 'Онлайн' : 'Офлайн');
+        node.className = `presence-dot${online ? ' online' : ''}`;
+        node.title = online ? 'Онлайн' : 'Офлайн';
         node.setAttribute('role', 'img');
         node.setAttribute('aria-label', node.title);
         return node;
@@ -114,10 +109,10 @@ const BelkaDirectory = (() => {
             const titles = document.createElement('div');
             titles.className = 'profile-titles';
             const name = document.createElement('h3');
-            name.textContent = profile.display_name || profile.username;
+            name.textContent = profile.username;
             const id = document.createElement('span');
             id.className = 'profile-id';
-            id.textContent = profile.account_no ? `#${profile.account_no}` : '';
+            id.textContent = profile.id ? `#${profile.id}` : '';
             titles.append(name, id);
             head.append(avatar, titles);
 
@@ -176,7 +171,7 @@ const BelkaDirectory = (() => {
                 heading.textContent = 'Администрирование';
                 admin.append(heading);
                 const badges = (profile.badge || '').split('+').filter(Boolean);
-                for (const [kind, label] of [['artist', 'Снять значок артиста'], ['sponsor', 'Снять значок спонсора'], ['tester', 'Снять значок тестера']]) {
+                for (const [kind, label] of [['artist', 'Снять значок артиста'], ['sponsor', 'Снять значок спонсора']]) {
                     if (!badges.includes(kind)) continue;
                     const button = document.createElement('button');
                     button.type = 'button';
@@ -199,36 +194,13 @@ const BelkaDirectory = (() => {
                             renderBadges();
                             positionProfile();
                             if (user === myId) window.loadProfile?.();
-                            toast(BelkaI18n.t(kind === 'artist' ? 'Значок артиста снят' : kind === 'sponsor' ? 'Значок спонсора снят' : 'Значок тестера снят'));
+                            toast(kind === 'artist' ? 'Значок артиста снят' : 'Значок спонсора снят');
                         } catch (error) {
                             button.disabled = false;
                             toast(error.message, 'error');
                         }
                     };
                     admin.append(button);
-                }
-                if (!badges.includes('tester')) {
-                    const grantTester = document.createElement('button');
-                    grantTester.type = 'button';
-                    grantTester.className = 'ui-button';
-                    grantTester.textContent = BelkaI18n.t('Выдать значок тестера');
-                    grantTester.onclick = async () => {
-                        grantTester.disabled = true;
-                        try {
-                            const res = await api(`/admin/users/${user}/badge/grant`, 'POST', { kind: 'tester' });
-                            if (!res.ok) throw new Error(await errorText(res));
-                            const data = await res.json().catch(() => ({}));
-                            profile.badge = data.badge ?? 'tester';
-                            renderBadges();
-                            positionProfile();
-                            toast(BelkaI18n.t('Значок тестера выдан'));
-                            if (user === myId) window.loadProfile?.();
-                        } catch (error) {
-                            grantTester.disabled = false;
-                            toast(error.message, 'error');
-                        }
-                    };
-                    admin.append(grantTester);
                 }
                 if (!profile.is_admin && user !== myId) {
                     const grant = document.createElement('button');
@@ -289,42 +261,6 @@ const BelkaDirectory = (() => {
                 }
                 view.append(admin);
             }
-            if (user === myId) {
-                const selfDelete = document.createElement('button');
-                selfDelete.type = 'button';
-                selfDelete.className = 'ui-button danger';
-                selfDelete.textContent = BelkaI18n.t('Удалить мой аккаунт');
-                selfDelete.onclick = async () => {
-                    const password = await BelkaUI.prompt({ title: BelkaI18n.t('Удалить мой аккаунт'), label: BelkaI18n.t('Пароль аккаунта'), maxlength: 128 });
-                    if (!password) return;
-                    if (!await BelkaUI.confirm(BelkaI18n.t('Удалить аккаунт и все данные на сервере безвозвратно?'), { danger: true, okLabel: BelkaI18n.t('Удалить') })) return;
-                    const send = async (totp) => {
-                        selfDelete.disabled = true;
-                        try {
-                            const body = { password };
-                            if (totp) body.totp_code = totp;
-                            const res = await api('/me', 'DELETE', body);
-                            if (!res.ok) {
-                                const text = await errorText(res);
-                                if (/TOTP/i.test(text)) {
-                                    selfDelete.disabled = false;
-                                    const code = await BelkaUI.prompt({ title: 'TOTP', label: BelkaI18n.t('Код TOTP') });
-                                    if (code) await send(code);
-                                    return;
-                                }
-                                throw new Error(text);
-                            }
-                            closeProfile();
-                            location.reload();
-                        } catch (error) {
-                            selfDelete.disabled = false;
-                            toast(error.message, 'error');
-                        }
-                    };
-                    await send(null);
-                };
-                view.append(selfDelete);
-            }
             positionProfile();
         } catch (error) {
             view.textContent = error.message;
@@ -337,8 +273,8 @@ const BelkaDirectory = (() => {
         list.replaceChildren(...rows.map((member) => {
             const row = document.createElement('div');
             row.className = 'server-roster-person';
-            const button = link(member.user_id, `${member.avatar_emoji} ${member.display_name || member.username}`, active, member.role_color);
-            row.append(status(member.online && member.presence_status === 'dnd' ? 'dnd' : member.online), button);
+            const button = link(member.user_id, `${member.avatar_emoji} ${member.username}`, active, member.role_color);
+            row.append(status(member.online), button);
             return row;
         }));
         $('#server-roster-title').textContent = `Участники · ${members.filter((user) => user.online).length} онлайн`;
@@ -373,21 +309,18 @@ const BelkaDirectory = (() => {
 
     function toggle() {
         expanded = !expanded;
-        try { localStorage.setItem('belka:roster-expanded', expanded ? '1' : '0'); } catch (_) {}
         sync();
         if (expanded) refresh();
     }
 
-    function presence(user, online, presenceStatus = null) {
-        const visibleStatus = online ? (presenceStatus || 'online') : 'offline';
+    function presence(user, online) {
         const member = members.find((item) => item.user_id === user);
-        if (member) {
-            member.presence_status = visibleStatus;
+        if (member && member.online !== online) {
             member.online = online;
             draw();
         }
         const dot = document.querySelector(`#friend-list [data-friend="${user}"] .presence-dot`);
-        dot?.replaceWith(status(visibleStatus));
+        dot?.replaceWith(status(online));
     }
 
     function bind() {

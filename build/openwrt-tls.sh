@@ -17,8 +17,7 @@ stage_tls() {
 	umask 077
 	mkdir -p "$PREFIX/etc/$service"
 	TLS_STAGE=$(mktemp -d "$PREFIX/etc/$service/.tls.XXXXXX")
-	# Уборку TLS-стежа делает EXIT-trap установщика: свой trap здесь
-	# перезатёр бы откат службы при неудачной установке.
+	trap 'if [ -n "${TLS_STAGE:-}" ]; then discard_tls_stage; fi' EXIT
 	if [ "${CLEAN:-}" != '--clean' ]; then
 		for previous in "$PREFIX/etc/tlswrap"; do
 			if [ -s "$previous/server.crt" ] && [ -s "$previous/server.key" ]; then

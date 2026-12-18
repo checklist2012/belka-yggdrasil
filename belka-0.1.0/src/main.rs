@@ -5407,7 +5407,6 @@ async fn sync_instances_from_github(data_dir: &std::path::Path) {
     for key in ["clearnet", "ygg"] {
         let mut rows: Vec<serde_json::Value> = Vec::new();
         let mut seen = std::collections::HashSet::new();
-        push_rows(&mut rows, &mut seen, remote.get(key).and_then(|v| v.as_array()));
         push_rows(&mut rows, &mut seen, merged.get(key).and_then(|v| v.as_array()));
         merged[key] = serde_json::json!(rows);
     }

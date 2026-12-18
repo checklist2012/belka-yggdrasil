@@ -5034,9 +5034,19 @@ async fn mark_voice_listened(
     .fetch_one(&state.pool)
     .await
     .unwrap_or(0);
-    if !recipients.is_empty() && listened as usize >= recipients.len() {
-        delete_voice_row(&state, id).await;
-    }
+    // Голосовое исчезает у всех сразу после прослушивания:
+    // Иначе иначе услышанное на Android остаётся на ПК.
+    let audience: Vec<i64> = sqlx::query_scalar(
+        "SELECT user_id FROM conversation_members WHERE conversation_id = ?",
+    )
+    .bind(row.conversation_id)
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default();
+    delete_voice_row(&state, id).await;
+    broadcast(&state.tx, audience, serde_json::json!({
+        "type": "voice_deleted", "data": { "voice_id": id, "message_id": row.message_id }
+    }));
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 

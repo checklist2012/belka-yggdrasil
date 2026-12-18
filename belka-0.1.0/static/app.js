@@ -382,6 +382,11 @@ function handleEvent(ev) {
             }
             break;
 
+        case 'voice_deleted': {
+            for (const card of document.querySelectorAll(`.voice-card[data-voice-id="${ev.data.voice_id}"]`)) card.remove();
+            break;
+        }
+
         case 'nickname_changed': {
             // Ник обновляется у всех сразу: сервер рассылает событие.
             const uid = Number(ev.data.user_id);
@@ -2659,6 +2664,7 @@ function appendVoiceCards(message, text, own = false) {
     (message.querySelector('.msg-body') || message).querySelector('.bubble')?.remove();
     const card = document.createElement('div');
     card.className = 'voice-card';
+    card.dataset.voiceId = info.id;
     const play = document.createElement('button');
     play.type = 'button';
     play.className = 'voice-play';

@@ -114,18 +114,25 @@ fn https_notice(host: &str, https_port: u16, path: &str) -> String {
     let host = html_escape(host);
     let path = html_escape(path);
     format!(
-        r#"<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Belka — HTTPS</title><style>
-body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#17151b;color:#f0e9dd;font:15px/1.6 system-ui,sans-serif}}
-main{{max-width:560px;padding:28px;text-align:center}}h1{{font-size:22px;margin:0 0 12px}}
-a{{color:#9fd0ff}}p{{margin:8px 0}}
-</style><main><h1>Перейдите на HTTPS</h1>
-<p>English: open Belka over HTTPS — calls and live messages need WebRTC and WebSocket.</p>
-<p>中文：请通过 HTTPS 打开 Belka — 通话和实时消息需要 WebRTC 与 WebSocket。</p>
-<p>हिन्दी: Belka HTTPS पर खोलें — कॉल और तुरंत संदेश WebRTC और WebSocket पर निर्भर हैं।</p>
-<p><a href="https://{host}:{https_port}{path}">Открыть Belka по HTTPS</a></p>
-<p>Если HTTPS вызывает сомнения — <a href="https://github.com/checklist2012/belka-yggdrasil">исходный код belka-yggdrasil</a> открыт для проверки.</p>
-</main></html>"#,
+        r##"<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#17151b"><title>Belka — HTTPS</title><style>
+*{{box-sizing:border-box}}body{{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:radial-gradient(ellipse at top,#292331,#17151b 65%);color:#f0e9dd;font:15px/1.6 system-ui,sans-serif}}
+main{{width:min(100%,520px);padding:30px;background:#211e26;border:1px solid #3e3945;border-radius:24px;box-shadow:0 20px 70px #0007}}
+.brand{{font-weight:800;letter-spacing:.08em;color:#d9a6ff}}.icon{{font-size:42px;margin:16px 0 4px}}h1{{font-size:24px;margin:0 0 8px}}p{{color:#c8c0cd;margin:8px 0 18px}}
+.langs{{display:flex;gap:8px;margin:20px 0}}button,a{{font:inherit;border-radius:12px}}.langs button{{background:#302b36;color:#eee;border:1px solid #514958;padding:8px 12px;cursor:pointer}}
+.langs button[aria-pressed=true]{{border-color:#d9a6ff;color:#e6c5ff}}.primary{{display:block;text-align:center;background:#c796f2;color:#211727;text-decoration:none;font-weight:700;padding:12px 16px}}
+.source{{font-size:13px;margin-top:20px}}.source a{{color:#d9a6ff}}
+</style></head><body><main><div class="brand">BELKA</div><div class="icon" aria-hidden="true">🔒</div>
+<h1 data-i18n="title">Перейдите на безопасное подключение</h1>
+<p data-i18n="description">Эта сеть открыта по HTTP. Для звонков и обновлений сообщений Belka требуется HTTPS.</p>
+<div class="langs" aria-label="Language">
+<button type="button" data-lang="ru" aria-pressed="true">🇷🇺 Русский</button><button type="button" data-lang="en" aria-pressed="false">🇬🇧 English</button><button type="button" data-lang="zh" aria-pressed="false">🇨🇳 中文</button><button type="button" data-lang="hi" aria-pressed="false">🇮🇳 हिन्दी</button></div>
+<a class="primary" href="https://{host}:{https_port}{path}" data-i18n="open">Открыть Belka по HTTPS</a>
+<p class="source"><span data-i18n="sourceLead">Вы также можете проверить</span> <a href="https://github.com/checklist2012/belka-yggdrasil" data-i18n="source">открытый исходный код</a>.</p>
+</main><script>
+const copy={{ru:['Перейдите на безопасное подключение','Эта сеть открыта по HTTP. Для звонков и обновлений сообщений Belka требуется HTTPS.','Открыть Belka по HTTPS','Вы также можете проверить','открытый исходный код'],en:['Switch to a secure connection','This network is using HTTP. Belka needs HTTPS for calls and live message updates.','Open Belka over HTTPS','You can also review the','open source code'],zh:['切换到安全连接','当前网络使用 HTTP。Belka 通话和实时消息需要 HTTPS。','通过 HTTPS 打开 Belka','你也可以查看','开放源代码'],hi:['सुरक्षित कनेक्शन पर जाएँ','यह नेटवर्क HTTP पर है। Belka कॉल और लाइव संदेशों के लिए HTTPS आवश्यक है।','Belka को HTTPS पर खोलें','आप यह भी देख सकते हैं','ओपन सोर्स कोड']}};
+const keys=['title','description','open','sourceLead','source'];document.querySelectorAll('[data-lang]').forEach(b=>b.onclick=()=>{{const l=b.dataset.lang;document.documentElement.lang=l;document.querySelectorAll('[data-lang]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));keys.forEach((k,i)=>document.querySelector(`[data-i18n="${{k}}"]`).textContent=copy[l][i]);}});
+</script></body></html>"##,
         host = host, https_port = https_port, path = path,
     )
 }

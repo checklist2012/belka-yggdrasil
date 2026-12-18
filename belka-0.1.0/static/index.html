@@ -92,6 +92,8 @@
 
             <h2 class="section-title">Заявки в друзья</h2>
             <div id="request-list" class="list"></div>
+            <h2 class="section-title">Приглашения в группы</h2>
+            <div id="room-invite-list" class="list"></div>
 
             <h2 class="section-title">Найти друзей</h2>
             <div class="search-box">
@@ -255,6 +257,10 @@
                 <button id="voice-rec-cancel" class="invite-button" type="button">Отмена</button>
                 <button id="voice-rec-send" class="primary" type="button">Отправить</button>
             </div>
+            <div id="reply-banner" class="reply-banner hidden">
+                <span id="reply-label"></span>
+                <button id="reply-cancel" class="invite-button" type="button" aria-label="Отменить ответ">×</button>
+            </div>
             <div class="composer">
                 <div id="message-muted" class="message-muted hidden" role="status">Ты в муте за флуд/спам</div>
                 <input id="message-input" type="text" placeholder="Написать сообщение…" disabled>
@@ -375,6 +381,12 @@
         </section>
         <section class="settings-section">
             <h3>Приватность</h3>
+            <label class="settings-label" for="settings-presence">Статус присутствия</label>
+            <select id="settings-presence">
+                <option value="online">В сети</option>
+                <option value="dnd">Не беспокоить</option>
+                <option value="invisible">Не в сети для остальных</option>
+            </select>
             <label class="settings-label" for="settings-privacy">Кто может писать в личку</label>
             <select id="settings-privacy">
                 <option value="all">Все</option>

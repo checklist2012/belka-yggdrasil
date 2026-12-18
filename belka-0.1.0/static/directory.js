@@ -7,9 +7,11 @@ const BelkaDirectory = (() => {
     let expanded = !window.matchMedia?.('(max-width: 860px)').matches;
 
     function status(online) {
+        const value = typeof online === 'string' ? online : (online ? 'online' : 'offline');
+        const isOnline = value === 'online' || value === 'dnd';
         const node = document.createElement('span');
-        node.className = `presence-dot${online ? ' online' : ''}`;
-        node.title = online ? 'Онлайн' : 'Офлайн';
+        node.className = `presence-dot${isOnline ? ' online' : ''}${value === 'dnd' ? ' dnd' : ''}`;
+        node.title = value === 'dnd' ? 'Не беспокоить' : (isOnline ? 'Онлайн' : 'Офлайн');
         node.setAttribute('role', 'img');
         node.setAttribute('aria-label', node.title);
         return node;
@@ -274,7 +276,7 @@ const BelkaDirectory = (() => {
             const row = document.createElement('div');
             row.className = 'server-roster-person';
             const button = link(member.user_id, `${member.avatar_emoji} ${member.username}`, active, member.role_color);
-            row.append(status(member.online), button);
+            row.append(status(member.online && member.presence_status === 'dnd' ? 'dnd' : member.online), button);
             return row;
         }));
         $('#server-roster-title').textContent = `Участники · ${members.filter((user) => user.online).length} онлайн`;
@@ -313,14 +315,16 @@ const BelkaDirectory = (() => {
         if (expanded) refresh();
     }
 
-    function presence(user, online) {
+    function presence(user, online, presenceStatus = null) {
+        const visibleStatus = online ? (presenceStatus || 'online') : 'offline';
         const member = members.find((item) => item.user_id === user);
-        if (member && member.online !== online) {
+        if (member) {
+            member.presence_status = visibleStatus;
             member.online = online;
             draw();
         }
         const dot = document.querySelector(`#friend-list [data-friend="${user}"] .presence-dot`);
-        dot?.replaceWith(status(online));
+        dot?.replaceWith(status(visibleStatus));
     }
 
     function bind() {

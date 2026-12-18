@@ -785,6 +785,29 @@ button.link:hover {
     background: var(--surface);
 }
 
+.reply-banner {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 16px 6px;
+    padding: 8px 12px;
+    border-left: 3px solid var(--accent);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--muted);
+}
+.reply-banner span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.message-reply {
+    margin: 0 0 5px;
+    padding: 4px 8px;
+    border-left: 2px solid var(--accent);
+    color: var(--muted);
+    font-size: .88em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .composer input {
     flex: 1;
     min-width: 0;
@@ -1230,6 +1253,8 @@ button.link:hover {
     background: var(--text-muted);
 }
 .presence-dot.online { background: var(--green); }
+.presence-dot.dnd { background: #e34b4b; position: relative; }
+.presence-dot.dnd::after { content: ''; position: absolute; width: 3px; height: 3px; border-radius: 50%; background: white; inset: 2.5px; }
 .server-roster {
     flex: 0 0 225px;
     min-width: 0;

@@ -132,3 +132,16 @@ The route table is defined in `src/main.rs` near `Router::new()`. Request struct
 authorization checks, response schemas and event names are defined next to each
 handler. This document intentionally avoids promising stable field-level schemas
 where the implementation does not declare a versioned API contract.
+
+## Deletion and accounts (2.43)
+
+- Public account numbers are gap-free (`account_no` in `/me` and `/users/{id}/profile`);
+  the internal `id` is immutable and remains the address for APIs, crypto envelopes and JWTs.
+- `DELETE /me` with `{"password":"...","totp_code":"..."}` permanently removes the
+  account: messages, reactions, voice files, invites, blocks, badges, owned servers,
+  active tokens (`auth_version` bump) and in-memory calls/voice seats.
+- Message delete also removes reactions and voice files; conversation/channel/server
+  delete also removes invites and reactions. Declined friend requests and room invites
+  are hard-deleted. Orphan voice files are swept at startup.
+- `DELETE /voice-messages/{id}` (sender only) recalls a voice message.
+- `DELETE /patch-notes/{id}` (admin) removes a patch note.

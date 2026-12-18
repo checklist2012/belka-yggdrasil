@@ -117,7 +117,7 @@ const BelkaDirectory = (() => {
             name.textContent = profile.username;
             const id = document.createElement('span');
             id.className = 'profile-id';
-            id.textContent = profile.id ? `#${profile.id}` : '';
+            id.textContent = profile.account_no ? `#${profile.account_no}` : '';
             titles.append(name, id);
             head.append(avatar, titles);
 
@@ -288,6 +288,42 @@ const BelkaDirectory = (() => {
                     admin.append(button);
                 }
                 view.append(admin);
+            }
+            if (user === myId) {
+                const selfDelete = document.createElement('button');
+                selfDelete.type = 'button';
+                selfDelete.className = 'ui-button danger';
+                selfDelete.textContent = BelkaI18n.t('Удалить мой аккаунт');
+                selfDelete.onclick = async () => {
+                    const password = await BelkaUI.prompt({ title: BelkaI18n.t('Удалить мой аккаунт'), label: BelkaI18n.t('Пароль аккаунта'), maxlength: 128 });
+                    if (!password) return;
+                    if (!await BelkaUI.confirm(BelkaI18n.t('Удалить аккаунт и все данные на сервере безвозвратно?'), { danger: true, okLabel: BelkaI18n.t('Удалить') })) return;
+                    const send = async (totp) => {
+                        selfDelete.disabled = true;
+                        try {
+                            const body = { password };
+                            if (totp) body.totp_code = totp;
+                            const res = await api('/me', 'DELETE', body);
+                            if (!res.ok) {
+                                const text = await errorText(res);
+                                if (/TOTP/i.test(text)) {
+                                    selfDelete.disabled = false;
+                                    const code = await BelkaUI.prompt({ title: 'TOTP', label: BelkaI18n.t('Код TOTP') });
+                                    if (code) await send(code);
+                                    return;
+                                }
+                                throw new Error(text);
+                            }
+                            closeProfile();
+                            location.reload();
+                        } catch (error) {
+                            selfDelete.disabled = false;
+                            toast(error.message, 'error');
+                        }
+                    };
+                    await send(null);
+                };
+                view.append(selfDelete);
             }
             positionProfile();
         } catch (error) {

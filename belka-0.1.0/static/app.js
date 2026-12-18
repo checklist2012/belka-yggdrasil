@@ -2425,6 +2425,9 @@ async function messageContextMenu(messageEl, m) {
     const canModerate = Boolean(myProfile?.is_admin
         || servers.find(({ id }) => id === activeServerId)?.permissions?.manage_server);
     if (own || canModerate) actions.push({ label: 'Удалить', value: 'delete', kind: 'danger' });
+    if (own && parseVoiceMarker(m.text)) {
+        actions.push({ label: BelkaI18n.t('Отозвать голосовое'), value: 'cancelVoice', kind: 'danger' });
+    }
     const action = await BelkaUI.modal({ title: BelkaI18n.t('Сообщение'), body: escapeHtml(m.text), actions });
     if (action === 'reply') {
         replyingTo = { id: m.id, author: m.username, text: m.text.slice(0, 240) };
@@ -2443,6 +2446,13 @@ async function messageContextMenu(messageEl, m) {
         catch (_) { toast('Не удалось скопировать', 'error'); }
     } else if (action === 'delete') {
         await deleteMessageWithConfirm(messageEl, m);
+    } else if (action === 'cancelVoice') {
+        const voice = parseVoiceMarker(m.text);
+        if (!voice) return;
+        if (!await BelkaUI.confirm(BelkaI18n.t('Удалить голосовое у всех участников?'), { danger: true, okLabel: BelkaI18n.t('Удалить') })) return;
+        const res = await api(`/voice-messages/${voice.id}`, 'DELETE');
+        if (!res.ok) { toast(await errorText(res), 'error'); return; }
+        messageEl.remove();
     } else if (action === 'react') {
         const emojis = ['👍', '👎', '❤️', '😂', '😮', '😢', '🙏', '🔥', '👏', '🤔'];
         // Меню остаётся доступным после выбора: можно навесить несколько
@@ -3329,7 +3339,7 @@ function renderSettings() {
     const identity = $('#settings-identity');
     if (identity) {
         identity.innerHTML = `${escapeHtml(myProfile.avatar_emoji)} <strong>${escapeHtml(myProfile.username)}</strong>`
-            + ` <small class="settings-id">#${myProfile.id}</small>`;
+            + ` <small class="settings-id">#${myProfile.account_no ?? myProfile.id}</small>`;
     }
     const bio = $('#settings-bio');
     if (bio) {

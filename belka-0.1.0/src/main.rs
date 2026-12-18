@@ -157,6 +157,7 @@ async fn main() {
             .unwrap();
     }
     sweep_expired_voice(&pool, &data_dir).await;
+    sweep_orphan_voice_files(&pool, &data_dir).await;
     // Шаблон списка инстансов рядом с сервером: пользователь сам дописывает сюда
     // адреса своих инстансов (этот файл сервер мёржит в /instances.json).
     let instances_template = data_dir.join("instances.json");
@@ -660,6 +661,11 @@ async fn main() {
     // Патчноуты 2.15–2.19: кратко о релизах Android/сайта, добавляются один раз.
     for (version, title, body) in [
         (
+            "2.43",
+            "Удаление и обновления",
+            "Публичный номер аккаунта теперь без дыр: после удаления пользователя номера следующих «съезжают», хотя внутренний id остаётся прежним (иначе ломаются E2E-ключи и сессии).\nПолное удаление: сервер чистит реакции, приглашения, блокировки, голосовые файлы и живые токены; кнопка «Проверить обновления» в Android снова скачивает APK с сервера; устранена ошибка, когда диалог обновления больше не открывался.\nДобавлено самоудаление аккаунта с паролем/TOTP в Android и на сайте, отзыв голосовых сообщений и удаление патчноутов.",
+        ),
+        (
             "2.42",
             "Стопки, реакции и тестеры",
             "Android: сообщения одного автора в одну минуту собираются в стопку — ник, время и дата больше не повторяются в каждом сообщении. Клик по цитате ответа переносит к исходному сообщению. В меню реакций добавлены 👎, 👏 и 🤔; можно поставить до 10 разных реакций, свои выделены. Исправлена смена языка при частых переключениях и зазор между кнопками «+» и «позвонить». Файлообмен на Yggdrasil идёт напрямую от IP телефона, минуя встроенный yggstack.\nСайт: список участников группы больше не пропадает при повторном открытии чата; цитаты ответов кликабельны; реакции поддерживают несколько эмодзи и эмодзи 👎.\nДобавлен значок «Тестер» и кнопка выдачи в админском меню Android и сайта. HTTP-страница на 8081 оформлена в акцентах и с логотипом Belka. Обновлена документация и исправлен установщик.",
@@ -861,7 +867,7 @@ async fn main() {
         .route("/register", post(register))
         .route("/login", post(login))
         .route("/join", post(join))
-        .route("/me", get(me))
+        .route("/me", get(me).delete(delete_me))
         .route("/me/presence", post(set_presence_status))
         .route("/me/totp", post(configure_totp))
         .route("/logout", post(logout))
@@ -948,7 +954,7 @@ async fn main() {
         .route("/message-mute", get(message_mute))
         .route("/voice-media/{id}", get(voice_media::upgrade))
         .route("/patch-notes", get(list_patch_notes).post(create_patch_note))
-        .route("/patch-notes/{id}", post(update_patch_note))
+        .route("/patch-notes/{id}", post(update_patch_note).delete(delete_patch_note))
         .route("/rtc-config", get(rtc_config));
     let app = app
         .route("/admin/settings", get(admin_settings_get).post(admin_settings_set))
@@ -1061,6 +1067,8 @@ struct AuthResponse {
 #[derive(Serialize)]
 struct UserResponse {
     id: i64,
+    /// Публичный номер без дыр; id остаётся внутренним адресом аккаунта.
+    account_no: i64,
     username: String,
     avatar_emoji: String,
     crypto_public_key: String,
@@ -1565,8 +1573,10 @@ async fn me(
     .fetch_one(&state.pool)
     .await
     .map_err(db_err)?;
+    let account_no = account_number(&state.pool, id).await.map_err(db_err)?;
     Ok(Json(UserResponse {
         id,
+        account_no,
         username,
         avatar_emoji,
         crypto_public_key,
@@ -2743,6 +2753,8 @@ async fn delete_conversation(
     purge_voice_for_conversations(&state, &[conversation_id]).await;
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await.map_err(db_err)?;
     for query in [
+        "DELETE FROM message_reactions WHERE message_id IN (SELECT id FROM messages WHERE conversation_id = ?)",
+        "DELETE FROM conversation_invites WHERE conversation_id = ?",
         "DELETE FROM messages WHERE conversation_id = ?",
         "DELETE FROM voice_mutes WHERE conversation_id = ?",
         "DELETE FROM conversation_members WHERE conversation_id = ?",
@@ -2895,8 +2907,10 @@ async fn user_profile(
              WHERE m.server_id=? AND m.user_id=?",
         ).bind(server).bind(target).fetch_optional(&state.pool).await.map_err(db_err)?
     } else { None };
+    let account_no = account_number(&state.pool, target).await.map_err(db_err)?;
     Ok(Json(serde_json::json!({
-        "id": target, "username": username, "avatar_emoji": avatar, "bio": bio,
+        "id": target, "account_no": account_no,
+        "username": username, "avatar_emoji": avatar, "bio": bio,
         "badge": badge, "badge_url": badge_url, "created_at": created_at,
         "is_admin": target_is_admin != 0,
         "viewer_is_admin": viewer_is_admin,
@@ -2974,6 +2988,8 @@ async fn delete_server(
     purge_voice_for_conversations(&state, &channels).await;
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await.map_err(db_err)?;
     for query in [
+        "DELETE FROM message_reactions WHERE message_id IN (SELECT id FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE server_id = ?))",
+        "DELETE FROM conversation_invites WHERE conversation_id IN (SELECT id FROM conversations WHERE server_id = ?)",
         "DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE server_id = ?)",
         "DELETE FROM voice_mutes WHERE conversation_id IN (SELECT id FROM conversations WHERE server_id = ?)",
         "DELETE FROM conversation_members WHERE conversation_id IN (SELECT id FROM conversations WHERE server_id = ?)",
@@ -3882,7 +3898,7 @@ async fn decline_friend_request(
         return Err((StatusCode::FORBIDDEN, "Это не ваша заявка".to_string()));
     }
 
-    sqlx::query("UPDATE friend_requests SET status = 'declined' WHERE id = ?")
+    sqlx::query("DELETE FROM friend_requests WHERE id = ?")
         .bind(id)
         .execute(&state.pool)
         .await
@@ -4627,6 +4643,8 @@ async fn delete_voice_row(state: &AppState, id: i64) {
         .execute(&state.pool)
         .await;
     if let Some((conversation_id, Some(message_id))) = link {
+        let _ = sqlx::query("DELETE FROM message_reactions WHERE message_id = ?")
+            .bind(message_id).execute(&state.pool).await;
         let _ = sqlx::query("DELETE FROM messages WHERE id = ? AND conversation_id = ?")
             .bind(message_id)
             .bind(conversation_id)
@@ -4654,6 +4672,24 @@ async fn delete_voice_row(state: &AppState, id: i64) {
 /// Самим сообщением чата (если привязано) тоже сносим, иначе осталась бы
 /// карточка с кнопкой, ведущей в 404. Без рассылки: стартовый sweep идёт до
 /// поднятия сервера, загрузочный — редкий путь, клиенты догрузят при reload.
+/// На старте убираем файлы голосовых, чьи строки уже удалены (например,
+/// если unlink при удалении не прошёл):иначе диск засорён мёртвыми .bin.
+async fn sweep_orphan_voice_files(pool: &SqlitePool, data_dir: &std::path::Path) {
+    let dir = data_dir.join("voice");
+    let Ok(mut entries) = tokio::fs::read_dir(&dir).await else { return };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("bin") { continue; }
+        let Some(id) = path.file_stem().and_then(|stem| stem.to_str())
+            .and_then(|stem| stem.parse::<i64>().ok()) else { continue };
+        let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM voice_messages WHERE id = ?)")
+            .bind(id).fetch_one(pool).await.unwrap_or(false);
+        if !exists {
+            let _ = tokio::fs::remove_file(&path).await;
+        }
+    }
+}
+
 async fn sweep_expired_voice(pool: &SqlitePool, data_dir: &std::path::Path) {
     let cutoff = now_ts() - 7 * 24 * 3600;
     let Ok(rows) = sqlx::query_as::<_, (i64, i64, Option<i64>)>(
@@ -5363,7 +5399,7 @@ fn instances_file_cached(
 
 /// Версия этого сервера. Поддерживать вровень с релизом (тот же номер,
 /// что у Android versionName), сверяется в /admin/update-check.
-const SERVER_VERSION: &str = "2.42";
+const SERVER_VERSION: &str = "2.43";
 
 fn version_tuple(text: &str) -> Option<(u64, u64, u64)> {
     let clean = text.trim().trim_start_matches('v');
@@ -6951,6 +6987,16 @@ async fn is_admin(pool: &SqlitePool, user_id: i64) -> Result<bool, (StatusCode, 
     Ok(flag.is_some_and(|(value,)| value != 0))
 }
 
+/// Публичный номер аккаунта: 1..N без дыр. Внутренний users.id не трогаем —
+/// на нём висят JWT, E2E-конверты, ключевые пины и все связи в БД. После
+/// удаления аккаунта номера следующих пользователей «съезжают» сами.
+async fn account_number(pool: &SqlitePool, user_id: i64) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE id <= ?")
+        .bind(user_id)
+        .fetch_one(pool)
+        .await
+}
+
 #[derive(Serialize, sqlx::FromRow)]
 struct BadgeRequestView {
     id: i64,
@@ -7174,19 +7220,60 @@ async fn delete_user_account(
     if !is_admin(&state.pool, actor).await? {
         return Err(forbidden("Только администратор Belka"));
     }
+    purge_account(&state, actor, target, false).await
+}
+
+#[derive(Deserialize)]
+struct DeleteMeInput {
+    password: String,
+    totp_code: Option<String>,
+}
+
+/// Полное удаление собственного аккаунта: пароль (и TOTP, если включён)
+/// подтверждают намерение. Каскад — общий с админским удалением.
+async fn delete_me(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<DeleteMeInput>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let (id, _) = current_user(&headers, &state.pool).await?;
+    let (hash, totp_enabled, totp_secret): (String, i64, Option<String>) = sqlx::query_as(
+        "SELECT password_hash, totp_enabled, totp_secret FROM users WHERE id = ?",
+    ).bind(id).fetch_one(&state.pool).await.map_err(db_err)?;
+    verify_password(req.password, hash).await?;
+    if totp_enabled != 0 {
+        let code = req.totp_code.unwrap_or_default();
+        totp_step(&state, id, totp_secret.as_deref(), &code).await?;
+    }
+    purge_account(&state, id, id, true).await
+}
+
+async fn purge_account(
+    state: &AppState, actor: i64, target: i64, self_delete: bool,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     let recipients = account_audience(&state.pool, target, &[actor]).await;
     let dm_ids: Vec<i64> = sqlx::query_scalar(
         "SELECT c.id FROM conversations c JOIN conversation_members m ON m.conversation_id = c.id
          WHERE m.user_id = ? AND c.kind = 'dm'",
     ).bind(target).fetch_all(&state.pool).await.unwrap_or_default();
     purge_voice_for_conversations(&state, &dm_ids).await;
+    // Голосовые удаляемого в групповых каналах: файл + строки. Делаем до
+    // транзакции — delete_voice_row работает через отдельный pool.
+    let group_voice: Vec<i64> = sqlx::query_scalar(
+        "SELECT v.id FROM voice_messages v JOIN messages m ON m.id = v.message_id WHERE m.user_id = ?",
+    ).bind(target).fetch_all(&state.pool).await.unwrap_or_default();
+    for voice_id in group_voice { delete_voice_row(&state, voice_id).await; }
+    let owned_channels: Vec<i64> = sqlx::query_scalar(
+        "SELECT c.id FROM conversations c JOIN servers s ON s.id = c.server_id WHERE s.owner_id = ?",
+    ).bind(target).fetch_all(&state.pool).await.unwrap_or_default();
+    purge_voice_for_conversations(&state, &owned_channels).await;
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await.map_err(db_err)?;
     let row: Option<(String, i64)> = sqlx::query_as("SELECT username, is_admin FROM users WHERE id = ?")
         .bind(target).fetch_optional(&mut *tx).await.map_err(db_err)?;
     let Some((username, target_is_admin)) = row else {
         return Err((StatusCode::NOT_FOUND, "Пользователь не найден".into()));
     };
-    if target_is_admin != 0 {
+    if target_is_admin != 0 && !self_delete {
         return Err(forbidden("Аккаунт администратора нельзя удалить"));
     }
     let deleted_dm_ids: Vec<i64> = sqlx::query_scalar(
@@ -7198,21 +7285,43 @@ async fn delete_user_account(
     let owned_servers: Vec<i64> = sqlx::query_scalar("SELECT id FROM servers WHERE owner_id = ?")
         .bind(target).fetch_all(&mut *tx).await.map_err(db_err)?;
 
-    // Серверы удаляемого не удаляем вместе с ним: они принадлежат сообществу,
-    // а не только аккаунту. Владение переходит действующему администратору.
-    for server_id in &owned_servers {
-        sqlx::query("UPDATE servers SET owner_id = ? WHERE id = ? AND owner_id = ?")
-            .bind(actor).bind(server_id).bind(target).execute(&mut *tx).await.map_err(db_err)?;
-        sqlx::query("DELETE FROM server_bans WHERE server_id = ? AND user_id = ?")
-            .bind(server_id).bind(actor).execute(&mut *tx).await.map_err(db_err)?;
-        sqlx::query(
-            "INSERT INTO server_members (server_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)
-             ON CONFLICT(server_id, user_id) DO UPDATE SET role = 'owner'",
-        ).bind(server_id).bind(actor).bind(now_ts()).execute(&mut *tx).await.map_err(db_err)?;
-        sqlx::query(
-            "INSERT OR IGNORE INTO conversation_members (conversation_id, user_id)
-             SELECT id, ? FROM conversations WHERE server_id = ?",
-        ).bind(actor).bind(server_id).execute(&mut *tx).await.map_err(db_err)?;
+    if self_delete {
+        // При самоудалении серверы владельца удаляются целиком вместе с
+        // каналами, сообщениями и голосовыми файлами.
+        for server_id in &owned_servers {
+            for query in [
+                "DELETE FROM message_reactions WHERE message_id IN (SELECT id FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE server_id = ?))",
+                "DELETE FROM conversation_invites WHERE conversation_id IN (SELECT id FROM conversations WHERE server_id = ?)",
+                "DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE server_id = ?)",
+                "DELETE FROM voice_mutes WHERE conversation_id IN (SELECT id FROM conversations WHERE server_id = ?)",
+                "DELETE FROM conversation_members WHERE conversation_id IN (SELECT id FROM conversations WHERE server_id = ?)",
+                "DELETE FROM conversations WHERE server_id = ?",
+                "DELETE FROM server_invites WHERE server_id = ?",
+                "DELETE FROM server_roles WHERE server_id = ?",
+                "DELETE FROM server_bans WHERE server_id = ?",
+                "DELETE FROM server_members WHERE server_id = ?",
+                "DELETE FROM servers WHERE id = ?",
+            ] {
+                sqlx::query(query).bind(server_id).execute(&mut *tx).await.map_err(db_err)?;
+            }
+        }
+    } else {
+        // Серверы удаляемого не удаляем вместе с ним: они принадлежат сообществу,
+        // а не только аккаунту. Владение переходит действующему администратору.
+        for server_id in &owned_servers {
+            sqlx::query("UPDATE servers SET owner_id = ? WHERE id = ? AND owner_id = ?")
+                .bind(actor).bind(server_id).bind(target).execute(&mut *tx).await.map_err(db_err)?;
+            sqlx::query("DELETE FROM server_bans WHERE server_id = ? AND user_id = ?")
+                .bind(server_id).bind(actor).execute(&mut *tx).await.map_err(db_err)?;
+            sqlx::query(
+                "INSERT INTO server_members (server_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)
+                 ON CONFLICT(server_id, user_id) DO UPDATE SET role = 'owner'",
+            ).bind(server_id).bind(actor).bind(now_ts()).execute(&mut *tx).await.map_err(db_err)?;
+            sqlx::query(
+                "INSERT OR IGNORE INTO conversation_members (conversation_id, user_id)
+                 SELECT id, ? FROM conversations WHERE server_id = ?",
+            ).bind(actor).bind(server_id).execute(&mut *tx).await.map_err(db_err)?;
+        }
     }
     sqlx::query("UPDATE server_invites SET created_by = ? WHERE created_by = ?")
         .bind(actor).bind(target).execute(&mut *tx).await.map_err(db_err)?;
@@ -7238,6 +7347,18 @@ async fn delete_user_account(
             sqlx::query(query).bind(id).execute(&mut *tx).await.map_err(db_err)?;
         }
     }
+    // Реакции удаляемого и реакции на его сообщения; блокировки и приглашения.
+    for query in [
+        "DELETE FROM message_reactions WHERE user_id = ?",
+        "DELETE FROM message_reactions WHERE message_id IN (SELECT id FROM messages WHERE user_id = ?)",
+        "DELETE FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?",
+        "DELETE FROM conversation_invites WHERE inviter_id = ? OR invitee_id = ?",
+    ] {
+        sqlx::query(query).bind(target).execute(&mut *tx).await.map_err(db_err)?;
+    }
+    // Все живые токены удаляемого перестают действовать сразу.
+    sqlx::query("UPDATE users SET auth_version = auth_version + 1 WHERE id = ?")
+        .bind(target).execute(&mut *tx).await.map_err(db_err)?;
     sqlx::query("DELETE FROM messages WHERE user_id = ?")
         .bind(target).execute(&mut *tx).await.map_err(db_err)?;
     sqlx::query("DELETE FROM conversation_members WHERE user_id = ?")
@@ -7640,6 +7761,23 @@ async fn update_patch_note(
     .execute(&state.pool)
     .await
     .map_err(db_err)?;
+    if done.rows_affected() == 0 {
+        return Err((StatusCode::NOT_FOUND, "Патчноут не найден".into()));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn delete_patch_note(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(note_id): Path<i64>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let (id, _) = current_user(&headers, &state.pool).await?;
+    if !is_admin(&state.pool, id).await? {
+        return Err(forbidden("Только администратор Belka"));
+    }
+    let done = sqlx::query("DELETE FROM patch_notes WHERE id = ?")
+        .bind(note_id).execute(&state.pool).await.map_err(db_err)?;
     if done.rows_affected() == 0 {
         return Err((StatusCode::NOT_FOUND, "Патчноут не найден".into()));
     }

@@ -29,6 +29,13 @@ not on someone else's cloud. Registration needs only a nickname and a password â
 no e-mail, no phone number. Below: what Belka can do from a user's perspective
 first, then the architecture and the self-deploying installer.
 
+## What's new in 2.43
+
+- **Gap-free account numbers**: when an account is deleted, later public numbers shift down (11 becomes 10). The internal id stays unchanged, so old messages, keys and sessions keep working.
+- **Real full delete**: the server now removes reactions, invites, blocks, voice files and live tokens. Self-delete with password/TOTP is available in Android and on the web.
+- **Voice recall**: the sender can delete their voice message for everyone from the context menu; the server removes both the file and the message row.
+- **Update check**: the Android button downloads the APK hosted by the server (data dir or USB flash) again; the update dialog is no longer suppressed after an automatic check.
+- **Patch notes**: admins can delete "What's new" entries.
 ## What's new in 2.42
 
 - **Group members**: the participant list no longer disappears when reopening a chat, returning from a call or loading history.

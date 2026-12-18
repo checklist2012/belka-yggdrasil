@@ -3176,7 +3176,7 @@ async fn list_server_members(
          WHERE m.server_id = ?1
          UNION ALL
           SELECT u.id, u.username,
-                 COALESCE(NULLIF(u.display_name, ''), u.username), u.avatar_emoji, 'banned', NULL, NULL, NULL, 0, u.badge,
+                 COALESCE(NULLIF(u.display_name, ''), u.username) AS display_name, u.avatar_emoji, 'banned', NULL, NULL, NULL, 0, u.badge,
                  CASE WHEN u.presence_status = 'invisible' THEN 'offline'
                       ELSE u.presence_status END
          FROM server_bans b JOIN users u ON u.id = b.user_id
@@ -5418,7 +5418,7 @@ fn instances_file_cached(
 
 /// Версия этого сервера. Поддерживать вровень с релизом (тот же номер,
 /// что у Android versionName), сверяется в /admin/update-check.
-const SERVER_VERSION: &str = "2.46";
+const SERVER_VERSION: &str = "2.47";
 
 fn version_tuple(text: &str) -> Option<(u64, u64, u64)> {
     let clean = text.trim().trim_start_matches('v');

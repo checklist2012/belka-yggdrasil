@@ -411,6 +411,10 @@ button.link:hover {
 .list-item .actions { margin-left: auto; }
 
 .list-item .actions button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
     width: 27px;
     height: 27px;
     padding: 0;
@@ -2322,7 +2326,15 @@ button:disabled {
 
 .file-card-actions a:hover { border-color: var(--accent); }
 
-.invite-button svg { width: 18px; height: 18px; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+/* Иконка в кнопке — по оптическому центру, без baseline-зазора. */
+.invite-button:has(> svg) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    aspect-ratio: 1;
+}
+.invite-button svg { display: block; width: 18px; height: 18px; flex: 0 0 auto; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 .patch-note {
     padding: 10px 0;
@@ -2464,7 +2476,7 @@ body.square-ui :is(.profile-badge, .badge-pill, .status-badge, .role-badge, .ui-
 .voice-button svg { width: 18px; height: 18px; flex: none; display: block; }
 .account-icon svg { display: block; }
 /* Квадратная тема: круговая SVG-графика (мастерская/пожертвования) тоже квадратная. */
-body.square-ui :is(#btn-workshop, #btn-donation, .workshop-page, .donation-page, .donation-config, .donation-method, .donation-icon) svg :is(circle, ellipse) { rx: 0; ry: 0; r: 0; }
+body.square-ui :is(#btn-workshop, #btn-donation, .workshop-page, .donation-page, .donation-config, .donation-method, .donation-icon) svg :is(circle, ellipse) { rx: 0; ry: 0; }
 body.square-ui :is(#btn-workshop, #btn-donation, .workshop-page, .donation-page, .donation-config, .donation-method, .donation-icon) svg { stroke-linejoin: miter; stroke-linecap: butt; }
 /* Динамические hover под тему: никакого фиксированного коричневого */
 button:hover, .ui-button:hover, .list-item:hover, .invite-button:hover,
@@ -2473,3 +2485,19 @@ button:hover, .ui-button:hover, .list-item:hover, .invite-button:hover,
 /* Зазоры в модалках: кнопки и поля не сливаются с текстом */
 .ui-dialog .ui-body, dialog .ui-body { margin-bottom: 14px; }
 dialog button, .ui-dialog button { margin: 6px; }
+
+/* Гарантия оптического центра для SVG внутри любых кнопок: квадратные
+   и скруглённые geometrical box одинаковы, меняется только border-radius. */
+button:has(> svg), .ui-button:has(> svg), .icon-button:has(> svg),
+.voice-button:has(> svg), .voice-reaction-button:has(> svg), .invite-button:has(> svg) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+}
+button svg, .ui-button svg, .icon-button svg, .voice-button svg,
+.voice-reaction-button svg, .invite-button svg {
+    display: block;
+    margin: auto;
+    flex: 0 0 auto;
+}

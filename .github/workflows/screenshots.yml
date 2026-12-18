@@ -1,0 +1,54 @@
+name: screenshots
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Download released server
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/belka-rel /tmp/belka-unpack
+          gh release download v2.39 --repo checklist2012/belka-clearnet \
+            --pattern 'belka-clearnet-x86_64.tar.gz' --dir /tmp/belka-rel --clobber
+          tar -xzf /tmp/belka-rel/belka-clearnet-x86_64.tar.gz -C /tmp/belka-unpack
+
+      - name: Start server
+        run: |
+          mkdir -p /tmp/belka-shot-data
+          BELKA_ADDR=127.0.0.1:8080 \
+          BELKA_DATA_DIR=/tmp/belka-shot-data \
+          BELKA_SECURE_COOKIE=0 \
+          /tmp/belka-unpack/belka-clearnet-ubuntu24-x86_64/belka >/tmp/belka-shot.log 2>&1 &
+          for i in $(seq 1 20); do
+            curl -fsS http://127.0.0.1:8080/ >/dev/null && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8080/ >/dev/null
+
+      - name: Install Playwright
+        run: |
+          npm install playwright@latest
+          npx playwright install chromium --with-deps
+
+      - name: Capture screenshots
+        run: node .github/scripts/capture.mjs
+
+      - name: Commit screenshots
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: 'screenshots: actual Belka web UI (v2.39)'
+          file_pattern: 'docs/screenshots/*.png'

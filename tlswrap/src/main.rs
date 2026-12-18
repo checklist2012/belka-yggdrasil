@@ -251,7 +251,7 @@ where
     };
     let Some(header_end) = end else {
         backend.write_all(&buf).await?;
-        return copy_bidirectional(client, backend).await;
+        return copy_bidirectional(client, backend).await.map(|_| ());
     };
     let mut out = Vec::with_capacity(buf.len() + 64);
     let headers = String::from_utf8_lossy(&buf[..header_end]);
@@ -267,7 +267,7 @@ where
     out.extend_from_slice(b"\r\n");
     out.extend_from_slice(&buf[header_end..]);
     backend.write_all(&out).await?;
-    copy_bidirectional(client, backend).await
+    copy_bidirectional(client, backend).await.map(|_| ())
 }
 
 async fn handle(
@@ -303,7 +303,6 @@ async fn handle(
     // здесь не говорит никогда, поэтому паузы нет. Байт не теряется:
     // он уходит бэкенду префиксом ниже.
     timeout(CONNECT_TIMEOUT, client.read_exact(&mut prefix[..1])).await??;
-    let prefix_len = 1;
     if let Some((target, source)) = turn {
         // HTTP methods begin with an ASCII letter; the initial STUN request
         // has two zero top bits and the RFC 8489 cookie at offset four.

@@ -359,7 +359,7 @@ function handleEvent(ev) {
             BelkaVoice.presence(ev.data);
             break;
         case 'voice_reaction':
-            if (ev.data.conversation_id === voiceConversationId && ev.data.user_id !== myId) {
+            if (ev.data.conversation_id === voiceConversationId && ev.data.from_user !== myId) {
                 BelkaVoice.receiveReaction(ev.data.emoji, ev.data.color, ev.data.kind);
             }
             break;
@@ -370,7 +370,7 @@ function handleEvent(ev) {
             break;
         case 'message':
             conversationActivity.set(ev.data.conversation_id, ev.data.created_at || Date.now() / 1000);
-            if (ev.data.user_id !== myId) {
+            if (ev.data.from_user !== myId) {
                 BelkaSounds.notify();
                 showMessageNotification(ev.data);
             }

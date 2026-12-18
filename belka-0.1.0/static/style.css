@@ -2437,19 +2437,32 @@ button:disabled {
 @media (prefers-reduced-motion: reduce) { .voice-reaction-fly { animation-duration: .4s; } }
 
 
-.theme-swatches { display: flex; gap: 8px; flex-wrap: wrap; }
-.theme-swatch { width: 34px; height: 34px; border-radius: 10px; border: 2px solid transparent; cursor: pointer; }
+/* Фоновые темы: ровно три ряда по четыре, выбранная — ярко выделена. */
+.theme-swatches { display: grid; grid-template-columns: repeat(4, 34px); gap: 8px; margin-top: 8px; justify-content: start; }
+.theme-swatch { width: 34px; height: 34px; border-radius: 10px; border: 2px solid transparent; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(255,255,255,.10); }
 .theme-swatch[data-theme="0"] { background: #110e0d; }
 .theme-swatch[data-theme="1"] { background: #101214; }
 .theme-swatch[data-theme="2"] { background: #0c1220; }
 .theme-swatch[data-theme="3"] { background: #171f1b; }
 .theme-swatch[data-theme="4"] { background: #160e17; }
-.theme-swatch.selected { border-color: var(--accent); }
+.theme-swatch[data-theme="5"] { background: #141414; }
+.theme-swatch[data-theme="6"] { background: #100f18; }
+.theme-swatch[data-theme="7"] { background: #0e1414; }
+.theme-swatch[data-theme="8"] { background: #17100c; }
+.theme-swatch[data-theme="9"] { background: #150d12; }
+.theme-swatch[data-theme="10"] { background: #0d1318; }
+.theme-swatch[data-theme="11"] { background: #120f14; }
+.theme-swatch.selected {
+    background-image: linear-gradient(rgba(255,255,255,.20), rgba(255,255,255,.20));
+    border-color: color-mix(in srgb, var(--accent) 70%, white);
+    box-shadow: 0 0 0 2px var(--bg-darker), 0 0 0 4px color-mix(in srgb, var(--accent) 70%, white),
+                0 0 14px color-mix(in srgb, var(--accent) 55%, transparent);
+}
 body.square-ui button, body.square-ui input, body.square-ui select, body.square-ui textarea, body.square-ui .ui-dialog, body.square-ui .card, body.square-ui .list-item, body.square-ui .message .bubble, body.square-ui .composer { border-radius: 0 !important; }
 /* Микробаббл аватарки и время внутри сообщения */
-.message-row { display: flex; align-items: flex-end; gap: 6px; }
+.message-row { display: flex; align-items: center; gap: 6px; }
 .message.own .message-row { flex-direction: row-reverse; }
-.message-avatar { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 26px; height: 26px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); font-size: 13px; }
+.message-avatar { display: inline-flex; align-items: center; justify-content: center; align-self: center; flex: 0 0 auto; width: 26px; height: 26px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); font-size: 13px; }
 .message.grouped .message-avatar { visibility: hidden; }
 .msg-body { display: flex; flex-direction: column; max-width: 100%; }
 .message .bubble .message-time { display: inline-block; margin-left: 8px; font-size: 9px; color: var(--text-muted); opacity: .7; }

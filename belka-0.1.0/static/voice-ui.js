@@ -215,7 +215,7 @@ const BelkaVoice = (() => {
                     const zoomed = zoomedCameras.has(member.user_id);
                     tile.classList.toggle('zoomed', zoomed);
                     expand.classList.toggle('zoomed', zoomed);
-                    expand.setAttribute('aria-label', (zoomed ? 'Уменьшить камеру: ' : 'Развернуть камеру: ') + member.display_name || member.username);
+                    expand.setAttribute('aria-label', (zoomed ? 'Уменьшить камеру: ' : 'Развернуть камеру: ') + (member.display_name || member.username));
                 };
                 tile.insertBefore(expand, name);
             }

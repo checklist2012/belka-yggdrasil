@@ -273,6 +273,7 @@ async fn main() {
         ),
         ("display_name", "ALTER TABLE users ADD COLUMN display_name TEXT NOT NULL DEFAULT ''"),
         ("display_name_changed_at", "ALTER TABLE users ADD COLUMN display_name_changed_at INTEGER NOT NULL DEFAULT 0"),
+        ("created_ip", "ALTER TABLE users ADD COLUMN created_ip TEXT NOT NULL DEFAULT ''"),
     ] {
         if !user_columns.iter().any(|name| name == column) {
             sqlx::query(alter).execute(&pool).await.unwrap();
@@ -1254,15 +1255,15 @@ async fn register(
             .bind(&ip_key).fetch_one(&mut *tx).await.map_err(db_err)?;
         if registered >= 2 {
             return Err((StatusCode::TOO_MANY_REQUESTS,
-                "С этого адреса уже создано 2 аккаунта".to_string()));
+                "У вас уже есть два аккаунта — удалите или попросите администратора удалить один из них".to_string()));
         }
     }
     let avatar = unique_avatar(&mut tx).await?;
     let result = sqlx::query(
         "INSERT INTO users (
             username, password_hash, crypto_public_key, private_key_wrapped,
-            key_salt, key_iv, avatar_emoji, created_at, is_admin
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            key_salt, key_iv, avatar_emoji, created_at, is_admin, created_ip
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(username)
     .bind(&hash)
@@ -1273,6 +1274,7 @@ async fn register(
     .bind(&avatar)
     .bind(now_ts())
     .bind(if bootstrap_admin { 1 } else { 0 })
+    .bind(&ip_key)
     .execute(&mut *tx)
     .await;
 
@@ -7443,8 +7445,15 @@ async fn purge_account(
     ).execute(&mut *tx).await.map_err(db_err)?;
     sqlx::query("DELETE FROM messages WHERE conversation_id NOT IN (SELECT id FROM conversations)")
         .execute(&mut *tx).await.map_err(db_err)?;
+    // Освобождаем место под следующий аккаунт с того же адреса.
+    let deleted_ip: String = sqlx::query_scalar("SELECT created_ip FROM users WHERE id = ?")
+        .bind(target).fetch_one(&mut *tx).await.unwrap_or_default();
     sqlx::query("DELETE FROM users WHERE id = ?")
         .bind(target).execute(&mut *tx).await.map_err(db_err)?;
+    if !deleted_ip.is_empty() {
+        sqlx::query("UPDATE registration_ips SET count = MAX(0, count - 1) WHERE ip = ?")
+            .bind(&deleted_ip).execute(&mut *tx).await.map_err(db_err)?;
+    }
     tx.commit().await.map_err(db_err)?;
 
     state.totp_attempts.lock().await.remove(&target);

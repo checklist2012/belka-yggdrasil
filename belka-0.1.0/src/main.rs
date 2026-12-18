@@ -1418,7 +1418,7 @@ async fn login(
         return Err((StatusCode::UNAUTHORIZED, "Неверное имя или пароль".into()));
     }
     let row: Option<LoginAccount> = sqlx::query_as(
-        "SELECT id, username, COALESCE(NULLIF(display_name, ''), username), password_hash, avatar_emoji, crypto_public_key,
+        "SELECT id, username, COALESCE(NULLIF(display_name, ''), username) AS display_name, password_hash, avatar_emoji, crypto_public_key,
                 private_key_wrapped, key_salt, key_iv, totp_secret, totp_enabled, auth_version
          FROM users WHERE username = ?",
     )

@@ -553,6 +553,15 @@ async fn add(
         calls.insert(dest, call);
     }
     drop(calls);
+    // Заголовок событий call_moved/call_incoming берём из сохранённого имени
+    // беседы, а не из «Группа · имя»: иначе переименованная группа
+    // отображается как «Группа и ник создателя».
+    let saved_title: String = sqlx::query_scalar(
+        "SELECT COALESCE(NULLIF(name, ''), ?) FROM conversations WHERE id = ?",
+    )
+    .bind(&title).bind(dest)
+    .fetch_one(&state.pool).await.unwrap_or_else(|_| title.clone());
+
     let audience: std::collections::HashSet<i64> = members.iter().copied().chain([friend]).collect();
     event(
         state,
@@ -568,7 +577,7 @@ async fn add(
             state,
             members,
             "call_moved",
-            json!({ "previous_id": id, "conversation_id": dest, "title": title }),
+            json!({ "previous_id": id, "conversation_id": dest, "title": saved_title.clone() }),
         );
     }
     event(
@@ -582,7 +591,7 @@ async fn add(
         [friend],
         "call_incoming",
         json!({
-            "conversation_id": dest, "group": true, "title": title, "caller_id": user, "caller_name": display
+            "conversation_id": dest, "group": true, "title": saved_title, "caller_id": user, "caller_name": display
         }),
     );
     Ok(())

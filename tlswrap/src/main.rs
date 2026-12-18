@@ -24,14 +24,16 @@ use std::{
 };
 
 /// Мёртвые Ygg-пиры без FIN/RST иначе держат слот по 2 часа (дефолт ядра).
-fn tune_socket(stream: &tokio::net::TcpStream) {
+fn tune_socket(stream: tokio::net::TcpStream) -> io::Result<tokio::net::TcpStream> {
     use socket2::{SockRef, TcpKeepalive};
-    let socket = SockRef::from(stream.as_std());
+    let std_stream = stream.into_std()?;
+    let socket = SockRef::from(&std_stream);
     let keepalive = TcpKeepalive::new()
         .with_time(Duration::from_secs(30))
         .with_interval(Duration::from_secs(5))
         .with_retries(3);
     let _ = socket.set_tcp_keepalive(&keepalive);
+    tokio::net::TcpStream::from_std(std_stream)
 }
 
 fn log_throttled(slot: &std::sync::atomic::AtomicU64, period: u64, message: &str) {
@@ -304,8 +306,8 @@ async fn handle(
     turn: Option<(SocketAddr, Ipv4Addr)>,
     peer: SocketAddr,
 ) -> io::Result<()> {
+    let mut stream = tune_socket(stream)?;
     let _ = stream.set_nodelay(true);
-    tune_socket(&stream);
     if let Some((target, source)) = turn {
         let mut first = [0];
         if timeout(CONNECT_TIMEOUT, stream.peek(&mut first)).await?? == 0 {
@@ -359,8 +361,8 @@ async fn handle(
             return Ok(());
         }
     };
+    let mut backend = tune_socket(backend)?;
     let _ = backend.set_nodelay(true);
-    tune_socket(&backend);
     forward_http(&mut client, &mut backend, prefix[0], peer.ip()).await?;
     Ok(())
 }

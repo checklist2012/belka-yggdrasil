@@ -86,10 +86,14 @@ pub fn secure_cookies() -> bool {
 // open a socket using credentials from this site, even on a different port.
 pub fn same_origin(headers: &HeaderMap) -> bool {
     let Some(origin) = headers.get(header::ORIGIN) else {
-        // Нативные клиенты не ставят Origin — их пускаем. Браузер всегда
-        // присылает Sec-Fetch-Site, поэтому запрос без Origin, но с этим
-        // заголовком — подозрительный и отклоняется.
-        return !headers.contains_key("sec-fetch-site");
+        // Нативные клиенты не ставят Origin. Браузер тоже не ставит его на
+        // обычный переход и загрузку своих же JS/CSS: у них Sec-Fetch-Site
+        // равен none или same-origin. Разрешаем только их; cross-site и
+        // same-site без Origin — подозрительные запросы.
+        return match headers.get("sec-fetch-site").and_then(|value| value.to_str().ok()) {
+            None | Some("none") | Some("same-origin") => true,
+            _ => false,
+        };
     };
     let origin = origin
         .to_str()

@@ -1534,7 +1534,6 @@ async function authenticate(register) {
     error.textContent = 'Подготовка ключей…';
     try {
         const credentials = await BelkaCrypto.credentials(username, password, register);
-        if (register && $('#bootstrap-code')) credentials.bootstrap_code = $('#bootstrap-code').value.trim();
         const code = $('#login-totp').value.trim();
         if (!register && code) credentials.totp_code = code;
         const res = await api(register ? '/register' : '/login', 'POST', credentials);
@@ -1543,7 +1542,6 @@ async function authenticate(register) {
             $('#login-totp').focus();
         }
         if (!res.ok) throw new Error(await errorText(res));
-        if ($('#bootstrap-code')) $('#bootstrap-code').value = '';
         const account = await res.json();
         try {
             cryptoSession = await BelkaCrypto.unlock(account, password);
@@ -2216,7 +2214,6 @@ async function openConversation(id, label, kind = 'dm') {
     activeConversationId = id;
     activeConversationKind = kind;
     if (id !== null) api(`/conversations/${id}/read`, 'POST', {}).then(() => {
-        conversationActivity.set(id, Date.now() / 1000);
         conversationsSig = '';
         void loadConversations();
     }).catch(() => {});
@@ -3996,7 +3993,6 @@ async function loadStats() {
         const res = await fetch('/stats');
         if (!res.ok) return;
         const stats = await res.json();
-        $('#bootstrap-code')?.classList.toggle('hidden', stats.users !== 0);
         node.textContent = `Уже в Belka: ${stats.users} · серверов: ${stats.servers} · сообщений: ${stats.messages}`;
     } catch (_) {
         node.textContent = '';

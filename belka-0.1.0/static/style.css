@@ -108,8 +108,8 @@ input:focus-visible {
 
 .brand-mark {
     display: inline-grid;
-    width: 54px;
-    height: 54px;
+    width: 72px;
+    height: 72px;
     flex: 0 0 auto;
     place-items: center;
     color: var(--accent);
@@ -117,7 +117,7 @@ input:focus-visible {
     border: 1px solid var(--accent);
     border-radius: 12px;
 }
-.brand-mark svg { width: 52px; height: 52px; display: block; margin: auto; }
+.brand-mark svg { width: 56px; height: 56px; display: block; margin: auto; }
 button.server-icon svg { width: 24px; height: 24px; display: block; }
 #btn-home { color: var(--accent); }
 #btn-home.selected { color: var(--accent-ink); }
@@ -2419,6 +2419,7 @@ body.square-ui button, body.square-ui input, body.square-ui select, body.square-
 .message-avatar { display: inline-flex; align-items: center; justify-content: center; align-self: center; flex: 0 0 auto; width: 26px; height: 26px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); font-size: 13px; }
 .message.grouped .message-avatar { visibility: hidden; }
 .msg-body { display: flex; flex-direction: column; max-width: 100%; }
+.msg-body > .profile-link { font-size: 11px; font-weight: 400; color: var(--text-muted); padding: 0; background: none; border: 0; line-height: 1.4; }
 .message .bubble .message-time { display: inline-block; flex: 0 0 auto; margin: 7px 0 0 auto; font-size: 10px; color: var(--text-muted); opacity: .75; text-align: right; white-space: nowrap; }
 body.square-ui .message-avatar { border-radius: 0 !important; }
 body.square-ui .message-row { gap: 12px; }

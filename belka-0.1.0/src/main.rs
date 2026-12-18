@@ -1145,7 +1145,6 @@ struct RegisterRequest {
     private_key_wrapped: String,
     key_salt: String,
     key_iv: String,
-    bootstrap_code: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -1305,18 +1304,6 @@ async fn register(
         .await
         .map_err(db_err)?;
     let bootstrap_admin = user_count == 0;
-    if bootstrap_admin {
-        use hmac::{Hmac, Mac};
-        let code = std::env::var("BELKA_BOOTSTRAP_CODE").unwrap_or_default();
-        let mac = Hmac::<Sha256>::new_from_slice(JWT_SECRET.get().expect("JWT secret")).expect("HMAC key");
-        let mut expected = mac.clone();
-        expected.update(code.as_bytes());
-        let mut submitted = mac;
-        submitted.update(req.bootstrap_code.as_deref().unwrap_or_default().as_bytes());
-        if !code.is_empty() && submitted.verify_slice(&expected.finalize().into_bytes()).is_err() {
-            return Err(forbidden("Для первого аккаунта нужен код администратора"));
-        }
-    }
     // Не более двух аккаунтов с одного адреса (первый админ не считается).
     if !bootstrap_admin {
         let registered: Option<i64> = sqlx::query_scalar("SELECT count FROM registration_ips WHERE ip = ?")

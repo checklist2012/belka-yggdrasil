@@ -1,6 +1,8 @@
 'use strict';
 
 const BelkaVoice = (() => {
+    // Увеличение камеры — чисто локальное состояние, другим не рассылается.
+    const zoomedCameras = new Set();
     let members = [];
     let focus = null;
     let cameraFocus = null;
@@ -205,10 +207,15 @@ const BelkaVoice = (() => {
                 expand.className = 'voice-camera-expand hidden';
                 expand.setAttribute('aria-label', `Развернуть камеру: ${member.username}`);
                 expand.onclick = () => {
-                    if (focus !== null) return;
-                    cameraFocus = member.user_id;
-                    showCameraGrid = false;
-                    render();
+                    if (zoomedCameras.has(member.user_id)) {
+                        zoomedCameras.delete(member.user_id);
+                    } else {
+                        zoomedCameras.add(member.user_id);
+                    }
+                    const zoomed = zoomedCameras.has(member.user_id);
+                    tile.classList.toggle('zoomed', zoomed);
+                    expand.classList.toggle('zoomed', zoomed);
+                    expand.setAttribute('aria-label', (zoomed ? 'Уменьшить камеру: ' : 'Развернуть камеру: ') + member.username);
                 };
                 tile.insertBefore(expand, name);
             }
@@ -237,6 +244,7 @@ const BelkaVoice = (() => {
         if (screen) tile.onclick = () => selectScreen(member.user_id);
         else tile.querySelector('.voice-camera-expand').classList.toggle('hidden', !track || focus !== null);
         tile.classList.toggle('voice-tile-video', Boolean(track) || screen);
+        tile.classList.toggle('zoomed', !screen && zoomedCameras.has(member.user_id));
         bindTrack(tile.querySelector('video'), track);
         return key;
     }

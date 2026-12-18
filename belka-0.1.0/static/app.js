@@ -2136,14 +2136,14 @@ async function removeFriend(id) {
 }
 
 // ============================================================
-// Беседы и сообщения
+// Группы и сообщения
 // ============================================================
 
 function renderChatSubtitle() {
     const el = document.getElementById('chat-subtitle');
     if (!el) return;
     if (activeConversationId === null) {
-        el.textContent = 'Выберите сервер, комнату или личную переписку';
+        el.textContent = 'Выберите сервер, группу или личную переписку';
         return;
     }
     // Список участников группы хранится отдельно: его больше не перетирает
@@ -2930,12 +2930,12 @@ async function sendEncryptedText(text, voiceId = null) {
 }
 
 async function createRoom() {
-    const name = await BelkaUI.prompt({ title: 'Новая комната', label: 'Название', maxlength: 64 });
+    const name = await BelkaUI.prompt({ title: 'Новая группа', label: 'Название', maxlength: 64 });
     if (!name || !name.trim()) return;
 
     const res = await api('/rooms', 'POST', { name: name.trim() });
     if (!res.ok) {
-        BelkaUI.alert(await errorText(res), { title: 'Комната не создана' });
+        BelkaUI.alert(await errorText(res), { title: 'Группа не создана' });
         return;
     }
 
@@ -2947,7 +2947,7 @@ async function createRoom() {
 async function inviteRoomMember() {
     if (activeConversationId === null || activeConversationKind !== 'group') return;
     const username = await BelkaUI.prompt({
-        title: 'Пригласить в комнату',
+        title: 'Пригласить в группу',
         label: 'Имя пользователя',
         maxlength: 32,
     });
@@ -2963,7 +2963,7 @@ async function inviteRoomMember() {
         return;
     }
 
-    toast(`${username.trim()} добавлен(а) в комнату`);
+    toast(`${username.trim()} добавлен(а) в группу`);
 }
 
 async function startDm(username) {

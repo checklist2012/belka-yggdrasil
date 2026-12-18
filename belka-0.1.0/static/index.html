@@ -60,7 +60,7 @@
         <!-- Сайдбар -->
         <aside class="sidebar">
           <nav class="server-rail" aria-label="Серверы Belka">
-            <button id="btn-home" class="server-icon selected" type="button" title="Беседы и друзья" aria-label="Беседы и друзья"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#icon-belka"/></svg></button>
+            <button id="btn-home" class="server-icon selected" type="button" title="Группы и друзья" aria-label="Группы и друзья"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#icon-belka"/></svg></button>
             <div id="server-list" class="server-list"></div>
             <button id="btn-new-server" class="server-icon server-action" type="button" title="Создать сервер" aria-label="Создать сервер">+</button>
             <button id="btn-donation" class="server-icon server-action" type="button" title="Поддержать Belka" aria-label="Поддержать Belka">
@@ -84,7 +84,7 @@
                 Все серверы Belka
             </button>
 
-            <h2 class="section-title">Беседы</h2>
+            <h2 class="section-title">Группы</h2>
             <div id="conversation-list" class="list"></div>
 
             <h2 class="section-title">Друзья</h2>
@@ -403,9 +403,9 @@
         </section>
         <section class="settings-section">
             <h3>Никнейм</h3>
-            <p class="ui-hint">Логин остаётся прежним — меняется только отображаемое имя. Раз в 7 дней.</p>
+            <p class="ui-hint">Логин остаётся прежним — меняется только отображаемое имя. Раз в час.</p>
             <label class="settings-label" for="settings-nickname">Отображаемое имя</label>
-            <input id="settings-nickname" type="text" minlength="2" maxlength="32" autocomplete="off">
+            <input id="settings-nickname" class="ui-input" type="text" minlength="2" maxlength="32" autocomplete="off">
             <button id="settings-nickname-save" class="secondary" type="button">Сохранить ник</button>
         </section>
         <section class="settings-section">

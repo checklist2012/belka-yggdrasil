@@ -679,6 +679,11 @@ async fn main() {
     // Патчноуты 2.15–2.19: кратко о релизах Android/сайта, добавляются один раз.
     for (version, title, body) in [
         (
+            "2.45",
+            "Звук, списки и группа",
+            "Bluetooth hot-plug и принятие звонка теперь сразу переводят звук на гарнитуру (Android и сайт). Устранено «ц-ц-ц» в голосе Android: keepalive шлёт цифровую тишину.\nВосстановлены подписи и аватарки в списках чатов и друзей, счётчик непрочитанных корректно обнуляется. Добавление в группу — список друзей с аватарками; вебка увеличивается только локально.\n«Беседа» переименована в «группу», смена ника доступна раз в час, настройки сайта приведены к Belka UI.",
+        ),
+        (
             "2.44",
             "Звонки, никнеймы и обновления",
             "Сообщения одного автора столбятся без привязки к минуте: ника сверху нет, время и дата — внизу бабла. Добавление друга в личный звонок превращает его в групповой и звонит приглашённому. Исправлено микрофон: WebRTC больше не глушит рабочий WS-релей без реального звука; повтор offer/ICE при потере сигнала; grace-окно 12 секунд; STUN по умолчанию.\nСмена ника отделена от логина — E2E и друзья не ломаются. Голосовое после прослушивания исчезает у всех. Кнопка обновления сама выбирает совместимый с сервером APK с роутера или GitHub. Убраны мёртвый гостевой код и неиспользуемые строки; README описаны как текущее состояние, а не патчноуты.",
@@ -2797,6 +2802,7 @@ async fn grant_admin(
 struct UserSummary {
     id: i64,
     username: String,
+    display_name: String,
     avatar_emoji: String,
     badge: Option<String>,
 }
@@ -3530,9 +3536,9 @@ async fn list_users(
         .map(|s| s.trim())
         .filter(|s| !s.is_empty());
 
-    let rows: Vec<(i64, String, String, Option<String>)> = match query {
+    let rows: Vec<(i64, String, String, String, Option<String>)> = match query {
         Some(query) => sqlx::query_as(
-            "SELECT id, username, avatar_emoji, badge FROM users
+            "SELECT id, username, COALESCE(NULLIF(display_name, ''), username), avatar_emoji, badge FROM users
                  WHERE instr(username, ?) > 0 AND id != ?
                  ORDER BY username",
         )
@@ -3542,7 +3548,7 @@ async fn list_users(
         .await
         .map_err(db_err)?,
         None => sqlx::query_as(
-            "SELECT id, username, avatar_emoji, badge FROM users WHERE id != ? ORDER BY username",
+            "SELECT id, username, COALESCE(NULLIF(display_name, ''), username), avatar_emoji, badge FROM users WHERE id != ? ORDER BY username",
         )
         .bind(me_id)
         .fetch_all(&state.pool)
@@ -3552,9 +3558,10 @@ async fn list_users(
 
     let users = rows
         .into_iter()
-        .map(|(id, username, avatar_emoji, badge)| UserSummary {
+        .map(|(id, username, display_name, avatar_emoji, badge)| UserSummary {
             id,
             username,
+            display_name,
             avatar_emoji,
             badge,
         })
@@ -3571,6 +3578,7 @@ async fn list_users(
 struct FriendSummary {
     id: i64,
     username: String,
+    display_name: String,
     avatar_emoji: String,
     badge: Option<String>,
     online: bool,
@@ -3598,14 +3606,14 @@ async fn list_friends(
     let (me_id, _) = current_user(&headers, &state.pool).await?;
 
     // Друзья — это accepted-заявки, где я участвую в любом направлении.
-    let rows: Vec<(i64, String, String, Option<String>, String)> = sqlx::query_as(
-        "SELECT u.id, u.username, u.avatar_emoji, u.badge,
+    let rows: Vec<(i64, String, String, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT u.id, u.username, COALESCE(NULLIF(u.display_name, ''), u.username), u.avatar_emoji, u.badge,
                 CASE WHEN u.presence_status = 'invisible' THEN 'offline' ELSE u.presence_status END
          FROM friend_requests r
          JOIN users u ON u.id = r.to_user
          WHERE r.from_user = ? AND r.status = 'accepted'
          UNION
-          SELECT u.id, u.username, u.avatar_emoji, u.badge,
+          SELECT u.id, u.username, COALESCE(NULLIF(u.display_name, ''), u.username), u.avatar_emoji, u.badge,
                  CASE WHEN u.presence_status = 'invisible' THEN 'offline' ELSE u.presence_status END
           FROM friend_requests r
          JOIN users u ON u.id = r.from_user
@@ -3621,9 +3629,10 @@ async fn list_friends(
     let online = state.online.lock().await;
     let friends = rows
         .into_iter()
-        .map(|(id, username, avatar_emoji, badge, presence_status)| FriendSummary {
+        .map(|(id, username, display_name, avatar_emoji, badge, presence_status)| FriendSummary {
             id,
             username,
+            display_name,
             avatar_emoji,
             badge,
             online: presence_status != "offline" && online.contains_key(&id),
@@ -4380,9 +4389,9 @@ async fn list_conversations(
     let mut conversations = Vec::new();
 
     for (id, name, kind, updated_at, unread) in rows {
-        let display_name = if kind == "dm" {
-            let other: Option<(String,)> = sqlx::query_as(
-                "SELECT u.username
+        let (display_name, avatar_emoji) = if kind == "dm" {
+            let other: Option<(String, String)> = sqlx::query_as(
+                "SELECT COALESCE(NULLIF(u.display_name, ''), u.username), u.avatar_emoji
                  FROM users u
                  JOIN conversation_members m ON m.user_id = u.id
                  WHERE m.conversation_id = ? AND m.user_id != ?",
@@ -4392,10 +4401,9 @@ async fn list_conversations(
             .fetch_optional(&state.pool)
             .await
             .map_err(db_err)?;
-
-            other.map(|(n,)| n)
+            other.unwrap_or_else(|| (name.clone().unwrap_or_default(), String::new()))
         } else {
-            name
+            (name.clone().unwrap_or_default(), String::new())
         };
 
         let participants: Vec<String> = if kind == "group" {
@@ -4413,7 +4421,7 @@ async fn list_conversations(
         };
         conversations.push(serde_json::json!({
             "id": id, "name": display_name, "kind": kind, "participants": participants,
-            "updated_at": updated_at, "unread": unread
+            "avatar_emoji": avatar_emoji, "updated_at": updated_at, "unread": unread
         }));
     }
 
@@ -5355,7 +5363,7 @@ fn instances_file_cached(
 
 /// Версия этого сервера. Поддерживать вровень с релизом (тот же номер,
 /// что у Android versionName), сверяется в /admin/update-check.
-const SERVER_VERSION: &str = "2.44";
+const SERVER_VERSION: &str = "2.45";
 
 fn version_tuple(text: &str) -> Option<(u64, u64, u64)> {
     let clean = text.trim().trim_start_matches('v');
@@ -6898,8 +6906,8 @@ async fn change_nickname(
     if !is_admin(&state.pool, id).await? {
         let changed: i64 = sqlx::query_scalar("SELECT display_name_changed_at FROM users WHERE id = ?")
             .bind(id).fetch_one(&state.pool).await.map_err(db_err)?;
-        if changed > 0 && now_ts() - changed < 7 * 86400 {
-            return Err(bad_request("Ник можно менять раз в 7 дней"));
+        if changed > 0 && now_ts() - changed < 3600 {
+            return Err(bad_request("Ник можно менять раз в час"));
         }
     }
     sqlx::query("UPDATE users SET display_name = ?, display_name_changed_at = ? WHERE id = ?")

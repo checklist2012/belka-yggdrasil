@@ -3484,7 +3484,7 @@ function applyUiTheme(index) {
     root.setProperty('--bg-dark', t[0]); root.setProperty('--bg-darker', t[1]);
     root.setProperty('--bg-hover', t[2]);
     applyAccent(t[6]);
-    try { localStorage.removeItem('belka:accent'); } catch (_) {}
+    try { localStorage.setItem('belka:accent-v2', t[6]); localStorage.removeItem('belka:accent'); } catch (_) {}
     document.querySelectorAll('.theme-swatch').forEach((b) =>
         b.classList.toggle('selected', Number(b.dataset.theme) === Number(index)));
     try { localStorage.setItem('belka:theme', String(index)); } catch (_) {}

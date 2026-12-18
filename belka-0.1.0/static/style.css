@@ -6,9 +6,12 @@
     --bg-hover: #241d1a;
     --text: #f6efeb;
     --text-muted: #c2b1a7;
-    --accent: #fff;
-    --accent-ink: #000;
-    --accent-hover: #fff;
+    --accent: #e8ded2;
+    --accent-ink: #0b0d0e;
+    --accent-hover: #f3ece3;
+    --radius: 18px;
+    --font-ui: "Helvetica Neue", Helvetica, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    --font-discord: "gg sans", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
     --border: #392f2a;
     --danger: #ffa6b0;
     --danger-surface: #48232e;
@@ -23,7 +26,7 @@ html,
 body {
     min-width: 320px;
     min-height: 100%;
-    font: 15px/1.5 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font: 15px/1.5 var(--font-ui);
     background: var(--bg);
     color: var(--text);
 }
@@ -741,17 +744,6 @@ button.link:hover {
     to { opacity: 1; transform: translateY(0); }
 }
 
-.message .meta {
-    margin: 0 0 5px 3px;
-    color: #86868c;
-    font-size: 10px;
-}
-
-.message .meta .author {
-    color: #d3d2e0;
-    font-size: 11px;
-}
-
 .message .bubble {
     padding: 11px 14px;
     border: 1px solid rgba(255, 255, 255, 0.055);
@@ -770,11 +762,6 @@ button.link:hover {
 }
 
 .message.own { align-self: flex-end; }
-
-.message.own .meta {
-    margin-right: 3px;
-    text-align: right;
-}
 
 .placeholder {
     color: #7d8091;
@@ -2411,7 +2398,6 @@ button:disabled {
 .chat-tools { column-gap: 12px; }
 #room-invite { margin-left: 6px; }
 /* Сообщения одного автора в минуту — одна стопка без повтора ника/даты. */
-.message.grouped .meta { display: none; }
 .message.grouped { margin-top: -6px; }
 .message .bubble .message-time { text-align: right; color: var(--text-muted); }
 .ui-modal-open .return-to-call { display: none; }
@@ -2432,25 +2418,26 @@ button:disabled {
 
 /* Фоновые темы: ровно три ряда по четыре, выбранная — ярко выделена. */
 .theme-swatches { display: grid; grid-template-columns: repeat(4, 34px); gap: 10px; margin-top: 10px; justify-content: start; }
-.theme-swatch { width: 34px; height: 34px; border-radius: 10px; filter: brightness(1.55) saturate(1.35); border: 2px solid transparent; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(255,255,255,.10); }
-.theme-swatch[data-theme="0"] { background: #161413; }
-.theme-swatch[data-theme="1"] { background: #141517; }
-.theme-swatch[data-theme="2"] { background: #13161b; }
-.theme-swatch[data-theme="3"] { background: #141715; }
-.theme-swatch[data-theme="4"] { background: #17151a; }
-.theme-swatch[data-theme="5"] { background: #101010; }
-.theme-swatch[data-theme="6"] { background: #15141a; }
-.theme-swatch[data-theme="7"] { background: #131718; }
-.theme-swatch[data-theme="8"] { background: #171511; }
-.theme-swatch[data-theme="9"] { background: #171416; }
-.theme-swatch[data-theme="10"] { background: #131619; }
-.theme-swatch[data-theme="11"] { background: #151417; }
+.theme-swatch { width: 34px; height: 34px; border: 2px solid transparent; border-radius: 10px; cursor: pointer;
+    background: linear-gradient(145deg, color-mix(in srgb, var(--swatch) 62%, white), var(--swatch));
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); }
+.theme-swatch[data-theme="0"] { --swatch: #c8a07a; }
+.theme-swatch[data-theme="1"] { --swatch: #aeb8c2; }
+.theme-swatch[data-theme="2"] { --swatch: #8fa9d9; }
+.theme-swatch[data-theme="3"] { --swatch: #9cc2a3; }
+.theme-swatch[data-theme="4"] { --swatch: #c49bd1; }
+.theme-swatch[data-theme="5"] { --swatch: #c2c2c2; }
+.theme-swatch[data-theme="6"] { --swatch: #b3a7dc; }
+.theme-swatch[data-theme="7"] { --swatch: #8fc4c4; }
+.theme-swatch[data-theme="8"] { --swatch: #d7ae7e; }
+.theme-swatch[data-theme="9"] { --swatch: #d3a0b6; }
+.theme-swatch[data-theme="10"] { --swatch: #9cb9cf; }
+.theme-swatch[data-theme="11"] { --swatch: #bda9c9; }
 .theme-swatch.selected {
-    background-image: linear-gradient(rgba(255,255,255,.20), rgba(255,255,255,.20));
-    border-color: color-mix(in srgb, var(--accent) 70%, white);
-    box-shadow: 0 0 0 2px var(--bg-darker), 0 0 0 4px color-mix(in srgb, var(--accent) 70%, white),
-                0 0 14px color-mix(in srgb, var(--accent) 55%, transparent);
+    border-color: #f5f3f0;
+    box-shadow: 0 0 0 2px var(--bg-darker), 0 0 0 4px #f5f3f0, 0 0 14px rgba(255,255,255,.45);
 }
+
 body.square-ui button, body.square-ui input, body.square-ui select, body.square-ui textarea, body.square-ui .ui-dialog, body.square-ui .card, body.square-ui .list-item, body.square-ui .message .bubble, body.square-ui .composer { border-radius: 0 !important; }
 /* Микробаббл аватарки и время внутри сообщения */
 .message-row { display: flex; align-items: center; gap: 10px; }
@@ -2469,7 +2456,7 @@ body.square-ui :is(dialog, .ui-dialog) .ui-button,
 body.square-ui :is(dialog, .ui-dialog) button,
 body.square-ui :is(dialog, .ui-dialog) input,
 body.square-ui :is(dialog, .ui-dialog) select { border-radius: 0 !important; }
-body.square-ui :is(.profile-badge, .badge-pill, .status-badge, .role-badge, .ui-badge) { border-radius: 0 !important; }
+body.square-ui .profile-badge { border-radius: 0 !important; }
 /* Иконки и крестики: оптическое центрирование */
 .icon-button, #server-roster-close, .voice-button { display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
 .icon-button { font-size: 22px; }
@@ -2501,3 +2488,63 @@ button svg, .ui-button svg, .icon-button svg, .voice-button svg,
     margin: auto;
     flex: 0 0 auto;
 }
+
+/* ── 2.49 redesign finishing ── */
+.discord-type, [data-font="discord-type"] { font-family: var(--font-discord); }
+#btn-sidebar { display: none; }             /* десктоп: сайдбар уже виден */
+
+/* Square geometry: everything the earlier overrides missed. */
+body.square-ui :is(
+    .brand-mark, .sidebar-header, .account-controls,
+    .list-item .avatar, .voice-avatar, .call-avatar, .voice-tile .profile-link,
+    .profile-popover, .profile-avatar, .donation-icon,
+    .reply-banner, .voice-tile-name, .voice-toolbar,
+    #screen-share-status, .history-reset, .toast,
+    .admin-update-banner, .badge-request, .public-server,
+    .console-row, .invite-card, .file-card, .file-card-actions a
+) { border-radius: 0 !important; }
+body.square-ui .message-flash { border-radius: 0 !important; }
+
+/* Calm typography — no synthetic bold on controls/rows. */
+button.primary, button.secondary, button.server-icon,
+.call-actions button, .invite-button, .voice-button,
+.reaction-chip, .current-user, .file-card-actions a { font-weight: 500; letter-spacing: .01em; }
+.section-title, .eyebrow, .profile-badge, .unread-badge, .https-upgrade { font-weight: 500; letter-spacing: .06em; }
+.sidebar-brand, .chat-header h1, .file-card-name { font-weight: 500; letter-spacing: -.01em; }
+
+/* Watch together — Belka UI card. */
+.watch-panel {
+    margin: 10px 14px; padding: 14px 16px;
+    border: 1px solid var(--border); border-radius: var(--radius);
+    background: var(--surface); box-shadow: 0 12px 34px rgba(0,0,0,.35);
+}
+.watch-panel header { gap: 10px; margin-bottom: 10px; }
+.watch-panel header strong { font-size: 16px; letter-spacing: -.2px; }
+.watch-panel header .ui-button:last-child { margin-left: auto; }
+#watch-player { overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
+.watch-panel iframe, #belka-watch-frame { display: block; width: 100%; aspect-ratio: 16/9; height: auto; min-height: 0; border: 0; }
+#watch-host-controls { gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+#watch-seek .ui-input { width: 110px; }
+.watch-drift { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--danger); border-radius: 10px;
+    background: var(--danger-surface); color: var(--danger); }
+body.square-ui :is(.watch-panel, #watch-player, .watch-drift) { border-radius: 0 !important; }
+
+/* Собственные галочки: минимум нативного UI, тот же язык, что у кнопок. */
+input[type="checkbox"] {
+    appearance: none; -webkit-appearance: none;
+    width: 18px; height: 18px; margin: 0 8px 0 0; vertical-align: -4px;
+    border: 1px solid var(--border); border-radius: 5px;
+    background: var(--surface); position: relative; cursor: pointer;
+    transition: background .15s ease, border-color .15s ease;
+}
+input[type="checkbox"]:checked {
+    background: color-mix(in srgb, var(--accent) 78%, var(--surface));
+    border-color: var(--accent);
+}
+input[type="checkbox"]:checked::after {
+    content: ""; position: absolute; left: 5px; top: 2px;
+    width: 4px; height: 9px; border: solid var(--accent-ink);
+    border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+body.square-ui input[type="checkbox"] { border-radius: 0; }

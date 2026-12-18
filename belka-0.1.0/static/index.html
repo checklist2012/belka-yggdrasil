@@ -4,8 +4,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Belka</title>
-    <link rel="stylesheet" href="style.css?v=19">
+    <link rel="stylesheet" href="style.css?v=21">
     <link rel="stylesheet" href="mobile-media.css?v=1">
+    <script>
+    try {
+        var a = localStorage.getItem('belka:accent-v2');
+        if (/^#[0-9a-f]{6}$/i.test(a || '')) document.documentElement.style.setProperty('--accent', a);
+    } catch (_) {}
+    </script>
 </head>
 <body class="fx-none tr-none" data-speed="38" data-density="42">
     <svg width="0" height="0" class="icon-definitions" aria-hidden="true">
@@ -227,19 +233,20 @@
             <!-- belka-watch:start -->
             <section id="watch-panel" class="watch-panel hidden" aria-label="Совместный просмотр">
                 <header>
+                    <span class="eyebrow">ВМЕСТЕ</span>
                     <strong>Совместный просмотр</strong>
-                    <button id="watch-join" class="invite-button" type="button">Смотреть</button>
-                    <button id="watch-hide" class="invite-button hidden" type="button">Скрыть плеер</button>
+                    <button id="watch-join" class="ui-button primary" type="button">Смотреть</button>
+                    <button id="watch-hide" class="ui-button hidden" type="button">Скрыть плеер</button>
                 </header>
-                <div id="watch-player"></div>
+                <div id="watch-player" class="watch-player"></div>
                 <p id="watch-drift" class="watch-drift hidden" role="status">Подождите, похоже у вас рассинхрон — чиню…</p>
                 <div id="watch-host-controls" class="hidden">
-                    <button id="watch-play" class="invite-button" type="button">Воспроизвести</button>
+                    <button id="watch-play" class="ui-button" type="button">Воспроизвести</button>
                     <form id="watch-seek">
-                        <input id="watch-time" type="number" min="0" max="604800" step="1" required placeholder="Секунды" aria-label="Позиция в секундах">
-                        <button class="invite-button" type="submit">Перейти</button>
+                        <input id="watch-time" class="ui-input" type="number" min="0" max="604800" step="1" required placeholder="Секунды" aria-label="Позиция в секундах">
+                        <button class="ui-button" type="submit">Перейти</button>
                     </form>
-                    <button id="watch-stop" class="invite-button" type="button">Завершить просмотр</button>
+                    <button id="watch-stop" class="ui-button" type="button">Завершить просмотр</button>
                 </div>
             </section>
             <!-- belka-watch:end -->
@@ -422,6 +429,7 @@
                 <button type="button" class="theme-swatch" data-theme="10" title="Стальной" aria-label="Стальной"></button>
                 <button type="button" class="theme-swatch" data-theme="11" title="Угольный" aria-label="Угольный"></button>
             </div>
+            <p class="ui-hint">Фон и акцент меняются вместе — отдельного выбора цвета нет.</p>
             <label class="settings-label"><input id="settings-square" type="checkbox"> Квадратные кнопки</label>
         </section>
         <section class="settings-section">
@@ -499,6 +507,6 @@
     <script src="i18n.js?v=1"></script>
     <script src="console.js?v=10"></script>
     <script src="watch.js?v=3"></script>
-    <script src="app.js?v=19"></script>
+    <script src="app.js?v=21"></script>
 </body>
 </html>

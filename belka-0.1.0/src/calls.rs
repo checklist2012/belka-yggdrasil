@@ -136,6 +136,9 @@ async fn invite(
     socket: u64,
 ) -> Result<(), (StatusCode, String)> {
     let (group, title) = room(state, id, user).await?;
+    if !group {
+        direct_call_allowed(state, id, user).await?;
+    }
     let audience = conversation_members(&state.pool, id)
         .await
         .into_iter()
@@ -200,7 +203,10 @@ async fn accept(
     socket: u64,
     resume: bool,
 ) -> Result<(), (StatusCode, String)> {
-    room(state, id, user).await?;
+    let (group, _) = room(state, id, user).await?;
+    if !group {
+        direct_call_allowed(state, id, user).await?;
+    }
     let mut calls = state.calls.0.lock().await;
     if calls
         .iter()
@@ -249,6 +255,41 @@ async fn accept(
             "call_available",
             json!({ "conversation_id": id, "group": false }),
         );
+    }
+    Ok(())
+}
+
+async fn direct_call_allowed(
+    state: &AppState,
+    conversation_id: i64,
+    user: i64,
+) -> Result<(), (StatusCode, String)> {
+    let peer: Option<i64> = sqlx::query_scalar(
+        "SELECT other.user_id FROM conversation_members other
+         JOIN conversations c ON c.id = other.conversation_id
+         WHERE other.conversation_id = ? AND other.user_id != ?
+           AND c.kind = 'dm' AND c.server_id IS NULL LIMIT 1",
+    )
+    .bind(conversation_id)
+    .bind(user)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(db_err)?;
+    if let Some(peer) = peer {
+        let blocked: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM user_blocks WHERE
+             (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?))",
+        )
+        .bind(user)
+        .bind(peer)
+        .bind(peer)
+        .bind(user)
+        .fetch_one(&state.pool)
+        .await
+        .map_err(db_err)?;
+        if blocked {
+            return Err(forbidden("Звонки между этими пользователями отключены"));
+        }
     }
     Ok(())
 }

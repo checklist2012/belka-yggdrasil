@@ -500,6 +500,18 @@ async fn main() {
     .await
     .unwrap();
 
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS user_blocks (
+            blocker_id INTEGER NOT NULL,
+            blocked_id INTEGER NOT NULL,
+            created_at INTEGER NOT NULL,
+            PRIMARY KEY (blocker_id, blocked_id)
+        )",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
     // Заявки на значок артиста. status: 'pending' / 'approved' / 'declined'.
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS badge_requests (
@@ -666,6 +678,11 @@ async fn main() {
             "2.18",
             "Интерфейс звонка и сигналинг",
             "Исправлен hover интерфейса звонка при демонстрации экрана.\nСигналинг стал легче: меньше трафика и нагрузки.\nУскорена передача кадров видео.",
+        ),
+        (
+            "2.41",
+            "Приглашения, история и интерфейс",
+            "В Android входящие заявки в друзья и приглашения в групповые беседы отображаются отдельными виджетами в соответствующих разделах. Участники групп видны в списке чатов; ответы «принять/отклонить» убирают приглашение из виджета. Удалён дублирующий пункт удаления сервера и показ технического ранга роли. История чата загружается автоматически при прокрутке вверх; у каждого сообщения остаются ник автора и дата/время. Информер HTTP объясняет, зачем для WebRTC и защищённого WebSocket (WSS) нужен HTTPS.",
         ),
         (
             "2.40.1",
@@ -911,6 +928,7 @@ async fn main() {
             post(decline_friend_request),
         )
         .route("/friends/{id}", delete(remove_friend))
+        .route("/users/{id}/block", post(block_user).delete(unblock_user))
         .route("/profile", post(update_profile))
         .route("/users/{id}/profile", get(user_profile))
         .route("/badge/request", post(request_badge))
@@ -2804,10 +2822,10 @@ async fn grant_admin(
         return Ok(Json(serde_json::json!({ "username": username, "is_admin": true, "already": true })));
     }
     sqlx::query("UPDATE users SET is_admin = 1 WHERE id = ?")
-        .bind(target)
-        .execute(&state.pool)
-        .await
-        .map_err(db_err)?;
+    .bind(target)
+    .execute(&state.pool)
+    .await
+    .map_err(db_err)?;
     broadcast(
         &state.tx,
         vec![target],
@@ -2855,6 +2873,9 @@ async fn user_profile(
          JOIN server_members theirs ON theirs.server_id = s.id
          WHERE mine.user_id = ? AND theirs.user_id = ? ORDER BY s.name, s.id",
     ).bind(viewer).bind(target).fetch_all(&state.pool).await.map_err(db_err)?;
+    let blocked_by_me: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?)",
+    ).bind(viewer).bind(target).fetch_one(&state.pool).await.map_err(db_err)?;
     let role = if let Some(server) = context.server.filter(|id| shared.iter().any(|entry| entry.id == *id)) {
         sqlx::query_as::<_, ProfileRole>(
             "SELECT COALESCE(r.name, CASE m.role WHEN 'owner' THEN 'Владелец'
@@ -2869,6 +2890,7 @@ async fn user_profile(
         "badge": badge, "badge_url": badge_url, "created_at": created_at,
         "is_admin": target_is_admin != 0,
         "viewer_is_admin": viewer_is_admin,
+        "blocked_by_me": blocked_by_me,
         "role": role, "shared_servers": shared,
     })))
 }
@@ -3712,6 +3734,9 @@ async fn send_friend_request(
     if to_id == me_id {
         return Err((StatusCode::BAD_REQUEST, "Нельзя добавить себя".to_string()));
     }
+    if users_blocked(&state.pool, me_id, to_id).await? {
+        return Err(forbidden("Нельзя отправить заявку этому пользователю"));
+    }
 
     // Уже друзья?
     let friends: Option<(i64,)> = sqlx::query_as(
@@ -3797,6 +3822,9 @@ async fn accept_friend_request(
 
     if to_user != me_id {
         return Err((StatusCode::FORBIDDEN, "Это не ваша заявка".to_string()));
+    }
+    if users_blocked(&state.pool, from_user, to_user).await? {
+        return Err(forbidden("Нельзя принять заявку от заблокированного пользователя"));
     }
 
     sqlx::query("UPDATE friend_requests SET status = 'accepted' WHERE id = ?")
@@ -3898,6 +3926,83 @@ async fn remove_friend(
         }),
     );
 
+    Ok(StatusCode::OK)
+}
+
+async fn users_blocked(pool: &SqlitePool, first: i64, second: i64) -> Result<bool, (StatusCode, String)> {
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM user_blocks
+         WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?))",
+    )
+    .bind(first)
+    .bind(second)
+    .bind(second)
+    .bind(first)
+    .fetch_one(pool)
+    .await
+    .map_err(db_err)
+}
+
+async fn block_user(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(target): Path<i64>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let (me, _) = current_user(&headers, &state.pool).await?;
+    if target == me {
+        return Err(bad_request("Нельзя заблокировать себя"));
+    }
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users WHERE id = ?)")
+        .bind(target)
+        .fetch_one(&state.pool)
+        .await
+        .map_err(db_err)?;
+    if !exists {
+        return Err((StatusCode::NOT_FOUND, "Пользователь не найден".into()));
+    }
+    sqlx::query("INSERT OR IGNORE INTO user_blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)")
+        .bind(me)
+        .bind(target)
+        .bind(now_ts())
+        .execute(&state.pool)
+        .await
+        .map_err(db_err)?;
+    sqlx::query(
+        "DELETE FROM friend_requests WHERE
+         ((from_user = ? AND to_user = ?) OR (from_user = ? AND to_user = ?))
+         AND status IN ('pending', 'accepted')",
+    )
+    .bind(me)
+    .bind(target)
+    .bind(target)
+    .bind(me)
+    .execute(&state.pool)
+    .await
+    .map_err(db_err)?;
+    sqlx::query(
+        "DELETE FROM conversation_invites WHERE status = 'pending'
+         AND ((inviter_id = ? AND invitee_id = ?) OR (inviter_id = ? AND invitee_id = ?))",
+    )
+    .bind(me).bind(target).bind(target).bind(me)
+    .execute(&state.pool).await.map_err(db_err)?;
+    broadcast(&state.tx, vec![me, target], serde_json::json!({
+        "type": "friend_removed", "data": { "from_user": me, "to_user": target }
+    }));
+    Ok(StatusCode::OK)
+}
+
+async fn unblock_user(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(target): Path<i64>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let (me, _) = current_user(&headers, &state.pool).await?;
+    sqlx::query("DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?")
+        .bind(me)
+        .bind(target)
+        .execute(&state.pool)
+        .await
+        .map_err(db_err)?;
     Ok(StatusCode::OK)
 }
 
@@ -4012,6 +4117,9 @@ async fn add_room_member(
     if invited_id == inviter_id {
         return Err((StatusCode::BAD_REQUEST, "Нельзя пригласить себя".into()));
     }
+    if users_blocked(&state.pool, inviter_id, invited_id).await? {
+        return Err(forbidden("Приглашение этому пользователю недоступно"));
+    }
     let group_limit = state.limits.read().await.group_limit;
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await.map_err(db_err)?;
     let already_member: Option<(i64,)> = sqlx::query_as(
@@ -4105,13 +4213,19 @@ async fn accept_room_invite(
 ) -> Result<StatusCode, (StatusCode, String)> {
     let (user_id, _) = current_user(&headers, &state.pool).await?;
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await.map_err(db_err)?;
-    let invite: Option<(i64,)> = sqlx::query_as(
-        "SELECT conversation_id FROM conversation_invites
+    let invite: Option<(i64, i64)> = sqlx::query_as(
+        "SELECT conversation_id, inviter_id FROM conversation_invites
          WHERE id = ? AND invitee_id = ? AND status = 'pending'",
     ).bind(invite_id).bind(user_id).fetch_optional(&mut *tx).await.map_err(db_err)?;
-    let Some((conversation_id,)) = invite else {
+    let Some((conversation_id, inviter_id)) = invite else {
         return Err((StatusCode::NOT_FOUND, "Приглашение не найдено".into()));
     };
+    let blocked: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM user_blocks WHERE
+         (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?))",
+    ).bind(user_id).bind(inviter_id).bind(inviter_id).bind(user_id)
+        .fetch_one(&mut *tx).await.map_err(db_err)?;
+    if blocked { return Err(forbidden("Приглашение от заблокированного пользователя нельзя принять")); }
     let limit = state.limits.read().await.group_limit;
     let count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM conversation_members WHERE conversation_id = ?",
@@ -4180,6 +4294,9 @@ async fn start_dm(
             StatusCode::BAD_REQUEST,
             "Нельзя писать самому себе".to_string(),
         ));
+    }
+    if users_blocked(&state.pool, me_id, other_id).await? {
+        return Err(forbidden("Личные сообщения между этими пользователями отключены"));
     }
 
     // Настройка приватности: «только друзья» реально проверяется здесь, а не
@@ -4284,7 +4401,7 @@ async fn start_dm(
 async fn list_conversations(
     State(state): State<AppState>,
     headers: HeaderMap,
-) -> Result<Json<Vec<Conversation>>, (StatusCode, String)> {
+) -> Result<Json<Vec<serde_json::Value>>, (StatusCode, String)> {
     let (user_id, _) = current_user(&headers, &state.pool).await?;
 
     let rows: Vec<(i64, Option<String>, String)> = sqlx::query_as(
@@ -4320,11 +4437,22 @@ async fn list_conversations(
             name
         };
 
-        conversations.push(Conversation {
-            id,
-            name: display_name,
-            kind,
-        });
+        let participants: Vec<String> = if kind == "group" {
+            sqlx::query_scalar(
+                "SELECT u.username FROM conversation_members m
+                 JOIN users u ON u.id = m.user_id
+                 WHERE m.conversation_id = ? ORDER BY u.username",
+            )
+            .bind(id)
+            .fetch_all(&state.pool)
+            .await
+            .map_err(db_err)?
+        } else {
+            Vec::new()
+        };
+        conversations.push(serde_json::json!({
+            "id": id, "name": display_name, "kind": kind, "participants": participants
+        }));
     }
 
     Ok(Json(conversations))
@@ -4591,6 +4719,22 @@ async fn upload_voice_message(
         .ok_or_else(|| forbidden("Нет доступа к беседе"))?;
     if !perms.send_messages {
         return Err(forbidden("Роль запрещает отправку сообщений"));
+    }
+    let dm_peer: Option<i64> = sqlx::query_scalar(
+        "SELECT other.user_id FROM conversation_members other
+         JOIN conversations c ON c.id = other.conversation_id
+         WHERE other.conversation_id = ? AND other.user_id != ?
+           AND c.kind = 'dm' AND c.server_id IS NULL LIMIT 1",
+    )
+    .bind(conversation_id)
+    .bind(user_id)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(db_err)?;
+    if let Some(peer) = dm_peer {
+        if users_blocked(&state.pool, user_id, peer).await? {
+            return Err(forbidden("Личные сообщения между этими пользователями отключены"));
+        }
     }
     sweep_expired_voice(&state.pool, &state.data_dir).await;
     // Лимит голосовых в диалоге: при отправке сверх лимита удаляем самые
@@ -5209,7 +5353,7 @@ fn instances_file_cached(
 
 /// Версия этого сервера. Поддерживать вровень с релизом (тот же номер,
 /// что у Android versionName), сверяется в /admin/update-check.
-const SERVER_VERSION: &str = "2.40.1";
+const SERVER_VERSION: &str = "2.41";
 
 fn version_tuple(text: &str) -> Option<(u64, u64, u64)> {
     let clean = text.trim().trim_start_matches('v');

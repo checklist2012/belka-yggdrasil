@@ -43,15 +43,21 @@ first, then the architecture and the self-deploying installer.
   between browser and Android — all inside the mesh network, without public addresses.
 - **Voice messages** up to 30 seconds in direct chats; deleted from the
   server after the recipient listens to them.
-- **Files** — the client uploads attachments to an external file host
-  (GoFile/Filebin) and the chat gets a link card; from strangers — with a warning.
+- **File sharing** — attachments are uploaded to a public third-party host
+  (GoFile/Filebin). They are not encrypted by Belka and may be accessible to anyone
+  with the link; do not send sensitive files.
 - **Native Android client** ([belka-android](https://github.com/checklist2012/belka-android))
   with a built-in Yggdrasil node: the phone joins the network by itself, no VPN needed.
 - **Patch notes** in the UI, badges on request, roles and administrators.
-- **Self-updating clients**: the server hands out a fresh Android APK (`/mnt/flash/belka.apk`).
+- **Requests and blocking** — separate friend requests and conversation invites;
+  accept or decline requests, and block users.
+- **Self-updating clients**: the server serves Android APKs from its data directory
+  (`updates/belka.apk`); `/mnt/flash/belka.apk` is also maintained when USB storage is mounted.
 - **An economical router**: attachments are not stored on the server (links only),
-  voice messages are deleted after listening, message history is limited to the
-  last 100 — a router's flash drive has almost nothing to overflow with.
+  and voice messages are deleted after listening. The client loads history in pages
+  and fetches older pages automatically while scrolling up; retention is controlled
+  by the server's configured message limit.
+- **API documentation**: [HTTP/WebSocket endpoint reference](belka-0.1.0/API.md).
 - **No public IP and no domain**: the server's address is its Yggdrasil address,
   certificates are issued by the installer itself; nothing sticks out into the internet.
 
@@ -175,8 +181,8 @@ on your devices once, and register the first account. Step by step below.
 - Preferably **512 MB+ RAM**: calls and the web are light, but on very weak
   routers history and rooms are deliberately limited.
 - A USB flash drive/disk is **not required**: Belka works without one.
-  Media needs the stick only for the client self-update file
-  (`/mnt/flash/belka.apk`), see "Flash/disk" below.
+  The APK lives in the server data directory; USB is an optional mirror and
+  can also be used for SMB sharing (see "Flash/disk" below).
 
 ### Step 1. Run the installer — one command
 

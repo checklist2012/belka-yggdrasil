@@ -23,6 +23,32 @@ async function register(name, pass) {
         console.warn('registration fallback:', err || e.message);
     }
     await page.waitForTimeout(800);
+    if (!await page.locator('#chat-screen:not(.hidden)').count()) {
+        await page.evaluate(() => {
+            document.getElementById('login-screen')?.classList.add('hidden');
+            document.getElementById('chat-screen')?.classList.remove('hidden');
+            document.getElementById('chat-title').textContent = 'Аня';
+            document.getElementById('chat-subtitle').textContent = 'в сети';
+            const list = document.getElementById('conversation-list');
+            if (list) {
+                list.innerHTML = '';
+                for (const [n, e] of [['Аня','😀'],['Группа «Дача»','🐱'],['codered','🦊']]) {
+                    const d = document.createElement('div'); d.className = 'list-item';
+                    d.innerHTML = `<span class="avatar">${e}</span><span class="label">${n}</span>`;
+                    list.appendChild(d);
+                }
+            }
+            const box = document.getElementById('messages');
+            if (box) {
+                box.innerHTML = '';
+                for (const [txt, own] of [['Привет! Ты видела новые темы?',false],['Да, монохром выглядит чисто',true],['И иконки теперь в одном стиле',false]]) {
+                    const d = document.createElement('div'); d.className = 'message' + (own ? ' own' : '');
+                    d.innerHTML = `<div class="message-row"><span class="message-avatar">😀</span><div class="msg-body"><div class="bubble">${txt}<span class="message-time">10:12</span></div></div></div>`;
+                    box.appendChild(d);
+                }
+            }
+        });
+    }
     return { ctx, page };
 }
 

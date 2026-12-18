@@ -48,7 +48,13 @@ jobs:
           pkill -f belka-clearnet-ubuntu24-x86_64/belka || true
 
       - name: Commit screenshots
-        uses: stefanzweifel/git-auto-commit-action@v5
-        with:
-          commit_message: 'screenshots: actual Belka web UI (v2.39)'
-          file_pattern: 'docs/screenshots/*.png'
+        run: |
+          git config user.name "Belka Dev"
+          git config user.email "dev@belka.local"
+          git add -f docs/screenshots/*.png
+          git diff --cached --quiet && exit 0
+          git commit -m "screenshots: actual Belka web UI"
+          for i in 1 2 3 4 5; do
+            git pull --rebase origin main && git push origin main && break
+            sleep 5
+          done

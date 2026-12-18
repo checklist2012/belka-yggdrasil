@@ -2432,19 +2432,19 @@ button:disabled {
 
 /* Фоновые темы: ровно три ряда по четыре, выбранная — ярко выделена. */
 .theme-swatches { display: grid; grid-template-columns: repeat(4, 34px); gap: 10px; margin-top: 10px; justify-content: start; }
-.theme-swatch { width: 34px; height: 34px; border-radius: 10px; border: 2px solid transparent; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(255,255,255,.10); }
-.theme-swatch[data-theme="0"] { background: #110e0d; }
-.theme-swatch[data-theme="1"] { background: #101214; }
-.theme-swatch[data-theme="2"] { background: #0c1220; }
-.theme-swatch[data-theme="3"] { background: #171f1b; }
-.theme-swatch[data-theme="4"] { background: #160e17; }
-.theme-swatch[data-theme="5"] { background: #141414; }
-.theme-swatch[data-theme="6"] { background: #100f18; }
-.theme-swatch[data-theme="7"] { background: #0e1414; }
-.theme-swatch[data-theme="8"] { background: #17100c; }
-.theme-swatch[data-theme="9"] { background: #150d12; }
-.theme-swatch[data-theme="10"] { background: #0d1318; }
-.theme-swatch[data-theme="11"] { background: #120f14; }
+.theme-swatch { width: 34px; height: 34px; border-radius: 10px; filter: brightness(1.55) saturate(1.35); border: 2px solid transparent; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(255,255,255,.10); }
+.theme-swatch[data-theme="0"] { background: #161413; }
+.theme-swatch[data-theme="1"] { background: #141517; }
+.theme-swatch[data-theme="2"] { background: #13161b; }
+.theme-swatch[data-theme="3"] { background: #141715; }
+.theme-swatch[data-theme="4"] { background: #17151a; }
+.theme-swatch[data-theme="5"] { background: #101010; }
+.theme-swatch[data-theme="6"] { background: #15141a; }
+.theme-swatch[data-theme="7"] { background: #131718; }
+.theme-swatch[data-theme="8"] { background: #171511; }
+.theme-swatch[data-theme="9"] { background: #171416; }
+.theme-swatch[data-theme="10"] { background: #131619; }
+.theme-swatch[data-theme="11"] { background: #151417; }
 .theme-swatch.selected {
     background-image: linear-gradient(rgba(255,255,255,.20), rgba(255,255,255,.20));
     border-color: color-mix(in srgb, var(--accent) 70%, white);

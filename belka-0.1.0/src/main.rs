@@ -5043,12 +5043,9 @@ fn android_apk_path(state: &AppState) -> Option<PathBuf> {
             dir.join("belka.apk")
         };
         if !candidate.is_file() { continue; }
-        let code = tokio::task::block_in_place(|| {
-            let handle = tokio::runtime::Handle::current();
-            handle.block_on(compute_android_update_info(&candidate, None))
-        })
-        .and_then(|info| info.version_code)
-        .unwrap_or(0);
+        let code = compute_android_update_info(candidate.clone(), None)
+            .and_then(|info| info.version_code)
+            .unwrap_or(0);
         if best.as_ref().map(|(current, _)| code > *current).unwrap_or(true) {
             best = Some((code, candidate));
         }
@@ -6724,6 +6721,10 @@ async fn handle_ws_command(
         "voice_reaction" if joined_voice.contains(&conversation_id) => {
             let Some(emoji) = command.get("emoji").and_then(|value| value.as_str()) else { return };
             if emoji.chars().count() > 4 || emoji.chars().any(|ch| ch.is_control()) { return; }
+            let color = command.get("color").and_then(|value| value.as_str()).unwrap_or("");
+            let kind = command.get("kind").and_then(|value| value.as_str()).unwrap_or("heart");
+            if color.len() > 16 || color.chars().any(|ch| !(ch.is_ascii_hexdigit() || ch == '#')) { return; }
+            if kind.len() > 16 || !kind.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') { return; }
             let live = {
                 let rooms = state.voice_users.lock().await;
                 rooms.get(&conversation_id).is_some_and(|room|
@@ -6735,7 +6736,8 @@ async fn handle_ws_command(
                 voice_audience(state, conversation_id).await,
                 serde_json::json!({
                     "type": "voice_reaction",
-                    "data": { "conversation_id": conversation_id, "from_user": user_id, "emoji": emoji }
+                    "data": { "conversation_id": conversation_id, "from_user": user_id,
+                        "emoji": emoji, "color": color, "kind": kind }
                 }),
             );
         }

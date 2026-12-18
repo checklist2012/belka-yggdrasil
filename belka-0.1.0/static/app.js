@@ -360,7 +360,7 @@ function handleEvent(ev) {
             break;
         case 'voice_reaction':
             if (ev.data.conversation_id === voiceConversationId && ev.data.user_id !== myId) {
-                BelkaVoice.receiveReaction(ev.data.emoji);
+                BelkaVoice.receiveReaction(ev.data.emoji, ev.data.color, ev.data.kind);
             }
             break;
 

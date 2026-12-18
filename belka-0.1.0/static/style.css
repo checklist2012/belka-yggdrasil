@@ -2429,10 +2429,10 @@ button:disabled {
 .voice-camera-expand.zoomed { cursor: zoom-out; }
 /* Перископ-реакции в звонке */
 .voice-reactions { position: absolute; z-index: 4; right: 12px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 8px; }
-.voice-reaction-button { width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 22px; cursor: pointer; box-shadow: 0 4px 14px #0007; }
+.voice-reaction-button { width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); color: var(--reaction-color, var(--text)); font-size: 22px; cursor: pointer; box-shadow: 0 4px 14px #0007; display: inline-flex; align-items: center; justify-content: center; }
 .voice-reaction-button:hover { border-color: var(--accent); }
 .voice-reaction-fx { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 4; }
-.voice-reaction-fly { position: absolute; bottom: 12%; left: var(--x, 50%); font-size: 28px; animation: voice-reaction-fly 1.5s ease-out forwards; }
+.voice-reaction-fly { position: absolute; bottom: 12%; left: var(--x, 50%); font-size: 28px; color: var(--reaction-color, #ff4d6d); animation: voice-reaction-fly 1.5s ease-out forwards; }
 @keyframes voice-reaction-fly { from { transform: translate(0, 0) scale(.7); opacity: 0; } 15% { opacity: 1; } to { transform: translate(var(--dx, 0), -60vh) scale(1.4) rotate(var(--spin, 0deg)); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .voice-reaction-fly { animation-duration: .4s; } }
 
@@ -2481,3 +2481,4 @@ body.square-ui :is(#btn-workshop, #btn-donation, .workshop-page, .donation-page,
 /* Динамические hover под тему: никакого фиксированного коричневого */
 button:hover, .ui-button:hover, .list-item:hover, .invite-button:hover,
 .account-controls button:hover, .secondary:hover { background: color-mix(in srgb, var(--accent) 14%, var(--bg-hover)); border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); }
+.voice-reaction-button svg { width: 22px; height: 22px; display: block; fill: currentColor; stroke: currentColor; }

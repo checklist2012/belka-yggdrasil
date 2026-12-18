@@ -261,6 +261,8 @@ async fn main() {
             "presence_status",
             "ALTER TABLE users ADD COLUMN presence_status TEXT NOT NULL DEFAULT 'online'",
         ),
+        ("display_name", "ALTER TABLE users ADD COLUMN display_name TEXT NOT NULL DEFAULT ''"),
+        ("display_name_changed_at", "ALTER TABLE users ADD COLUMN display_name_changed_at INTEGER NOT NULL DEFAULT 0"),
     ] {
         if !user_columns.iter().any(|name| name == column) {
             sqlx::query(alter).execute(&pool).await.unwrap();
@@ -950,6 +952,7 @@ async fn main() {
         .route("/friends/{id}", delete(remove_friend))
         .route("/users/{id}/block", post(block_user).delete(unblock_user))
         .route("/profile", post(update_profile))
+        .route("/me/nickname", post(change_nickname))
         .route("/users/{id}/profile", get(user_profile))
         .route("/badge/request", post(request_badge))
         .route("/badge/requests", get(list_badge_requests))
@@ -1079,6 +1082,7 @@ struct UserResponse {
     /// Публичный номер без дыр; id остаётся внутренним адресом аккаунта.
     account_no: i64,
     username: String,
+    display_name: String,
     avatar_emoji: String,
     crypto_public_key: String,
     bio: String,
@@ -1169,10 +1173,10 @@ async fn register(
             .map(|hash| hash.to_string())
     })
     .await
-    .unwrap_or_else(|error| {
+    .map_err(|error| {
         eprintln!("Belka: password worker failed: {error}");
-        Err((StatusCode::INTERNAL_SERVER_ERROR, "Внутренняя ошибка сервера".to_string()))
-    })
+        (StatusCode::INTERNAL_SERVER_ERROR, "Внутренняя ошибка сервера".to_string())
+    })?
     .map_err(|_| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -1576,6 +1580,7 @@ async fn me(
     let (id, _) = current_user(&headers, &state.pool).await?;
     let (
         username,
+        display_name,
         avatar_emoji,
         crypto_public_key,
         bio,
@@ -1585,8 +1590,8 @@ async fn me(
         is_admin,
         totp_enabled,
         presence_status,
-    ): (String, String, String, String, Option<String>, String, String, i64, i64, String) = sqlx::query_as(
-        "SELECT username, avatar_emoji, crypto_public_key, bio, badge, badge_url,
+    ): (String, String, String, String, String, Option<String>, String, String, i64, i64, String) = sqlx::query_as(
+        "SELECT username, COALESCE(NULLIF(display_name, ''), username), avatar_emoji, crypto_public_key, bio, badge, badge_url,
                 dm_policy, is_admin, totp_enabled, presence_status
          FROM users WHERE id = ?",
     )
@@ -1599,6 +1604,7 @@ async fn me(
         id,
         account_no,
         username,
+        display_name,
         avatar_emoji,
         crypto_public_key,
         bio,
@@ -2797,8 +2803,8 @@ async fn user_profile(
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     let (viewer, _) = current_user(&headers, &state.pool).await?;
     let viewer_is_admin = is_admin(&state.pool, viewer).await?;
-    let (username, avatar, bio, badge, badge_url, created_at, target_is_admin): (String, String, String, Option<String>, String, i64, i64) =
-        sqlx::query_as("SELECT username, avatar_emoji, bio, badge, badge_url, created_at, is_admin FROM users WHERE id = ?")
+    let (username, display_name, avatar, bio, badge, badge_url, created_at, target_is_admin): (String, String, String, String, Option<String>, String, i64, i64) =
+        sqlx::query_as("SELECT username, COALESCE(NULLIF(display_name, ''), username), avatar_emoji, bio, badge, badge_url, created_at, is_admin FROM users WHERE id = ?")
             .bind(target).fetch_optional(&state.pool).await.map_err(db_err)?
             .ok_or((StatusCode::NOT_FOUND, "Пользователь не найден".into()))?;
     let shared = sqlx::query_as::<_, SharedServer>(
@@ -2821,7 +2827,7 @@ async fn user_profile(
     let account_no = account_number(&state.pool, target).await.map_err(db_err)?;
     Ok(Json(serde_json::json!({
         "id": target, "account_no": account_no,
-        "username": username, "avatar_emoji": avatar, "bio": bio,
+        "username": username, "display_name": display_name, "avatar_emoji": avatar, "bio": bio,
         "badge": badge, "badge_url": badge_url, "created_at": created_at,
         "is_admin": target_is_admin != 0,
         "viewer_is_admin": viewer_is_admin,
@@ -4412,8 +4418,8 @@ async fn list_conversation_members(
     if member.is_none() {
         return Err((StatusCode::FORBIDDEN, "Вы не участник этой беседы".into()));
     }
-    let rows: Vec<(i64, String, String)> = sqlx::query_as(
-        "SELECT u.id, u.username, u.avatar_emoji
+    let rows: Vec<(i64, String, String, String)> = sqlx::query_as(
+        "SELECT u.id, u.username, COALESCE(NULLIF(u.display_name, ''), u.username), u.avatar_emoji
          FROM conversation_members m JOIN users u ON u.id = m.user_id
          WHERE m.conversation_id = ? ORDER BY u.username",
     )
@@ -4421,8 +4427,8 @@ async fn list_conversation_members(
     .fetch_all(&state.pool)
     .await
     .map_err(db_err)?;
-    Ok(Json(rows.into_iter().map(|(id, username, avatar_emoji)| serde_json::json!({
-        "user_id": id, "username": username, "avatar_emoji": avatar_emoji
+    Ok(Json(rows.into_iter().map(|(id, username, display_name, avatar_emoji)| serde_json::json!({
+        "user_id": id, "username": username, "display_name": display_name, "avatar_emoji": avatar_emoji
     })).collect()))
 }
 
@@ -4461,6 +4467,7 @@ struct Message {
     conversation_id: i64,
     user_id: i64,
     username: String,
+    display_name: String,
     avatar_emoji: String,
     // Значок артиста едет вместе с автором: он должен быть виден в любом
     // чате и на любом сервере, а не только в профиле.
@@ -6144,7 +6151,8 @@ async fn list_messages(
         // Цвет роли берём из сервера, которому принадлежит канал. Каналы
         // сервера и личные переписки живут в одной таблице, поэтому сервер
         // ищем через LEFT JOIN: у личек его нет, и цвет просто остаётся пустым.
-        "SELECT m.id, m.conversation_id, m.user_id, u.username, u.avatar_emoji, u.badge,
+        "SELECT m.id, m.conversation_id, m.user_id, u.username,
+                COALESCE(NULLIF(u.display_name, ''), u.username), u.avatar_emoji, u.badge,
                 u.crypto_public_key, m.payload, m.created_at,
                 COALESCE(r.color, '')
          FROM messages m
@@ -6170,6 +6178,7 @@ async fn list_messages(
                 conversation_id,
                 user_id,
                 username,
+                display_name,
                 avatar_emoji,
                 badge,
                 crypto_public_key,
@@ -6407,10 +6416,9 @@ async fn handle_socket(
 
     let last_socket = {
         let mut online = state.online.lock().await;
-        if let Some(count) = online.get_mut(&user_id) {
-            *count = count.saturating_sub(1);
-        }
-        let empty = *count == 0;
+        let empty = online.get_mut(&user_id)
+            .map(|count| { *count = count.saturating_sub(1); *count == 0 })
+            .unwrap_or(false);
         if empty { online.remove(&user_id); }
         empty
     };
@@ -6826,6 +6834,34 @@ async fn update_profile(
         .await
         .map_err(db_err)?;
     Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct NicknameRequest { nickname: String }
+
+/// Смена отображаемого ника. Логин не меняется: на нём висят KDF, E2E-пины и вход.
+async fn change_nickname(
+    State(state): State<AppState>, headers: HeaderMap, Json(req): Json<NicknameRequest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let (id, _) = current_user(&headers, &state.pool).await?;
+    let nickname = req.nickname.trim();
+    if !valid_nickname(nickname) {
+        return Err(bad_request("Некорректный никнейм (2–32 символа, буквы, цифры, _ и -)"));
+    }
+    if !is_admin(&state.pool, id).await? {
+        let changed: i64 = sqlx::query_scalar("SELECT display_name_changed_at FROM users WHERE id = ?")
+            .bind(id).fetch_one(&state.pool).await.map_err(db_err)?;
+        if changed > 0 && now_ts() - changed < 7 * 86400 {
+            return Err(bad_request("Ник можно менять раз в 7 дней"));
+        }
+    }
+    sqlx::query("UPDATE users SET display_name = ?, display_name_changed_at = ? WHERE id = ?")
+        .bind(nickname).bind(now_ts()).bind(id).execute(&state.pool).await.map_err(db_err)?;
+    let recipients = account_audience(&state.pool, id, &[id]).await;
+    broadcast(&state.tx, recipients, serde_json::json!({
+        "type": "nickname_changed", "data": { "user_id": id, "nickname": nickname }
+    }));
+    Ok(Json(serde_json::json!({ "ok": true, "display_name": nickname })))
 }
 
 #[derive(Deserialize)]

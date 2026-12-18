@@ -108,8 +108,8 @@ input:focus-visible {
 
 .brand-mark {
     display: inline-grid;
-    width: 42px;
-    height: 42px;
+    width: 54px;
+    height: 54px;
     flex: 0 0 auto;
     place-items: center;
     color: var(--accent);

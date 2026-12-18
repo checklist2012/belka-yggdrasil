@@ -133,7 +133,7 @@ main{{width:min(100%,520px);padding:30px;background:var(--surface);border:1px so
 </style></head><body><main><div class="brand"><svg viewBox="20 30 60 40" aria-label="Belka" role="img"><circle cx="35" cy="42" r="4" fill="currentColor"/>
 <circle cx="65" cy="42" r="4" fill="currentColor"/>
 <path d="M46 50 L54 50 L50 54 Z" fill="currentColor"/>
-<path d="M50 54 L50 57 M50 57 L45 62 M50 57 L55 62" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+<path d="M50 53 L50 57 L45 62 M50 57 L55 62" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
 <h1 data-i18n="title">Перейдите на безопасное подключение</h1>
 <p data-i18n="description">Эта страница открыта по HTTP. В браузерах WebRTC разрешён только в защищённом контексте — HTTPS нужен для звонков, камеры и микрофона. HTTPS также необходим для защищённого WebSocket (WSS), через который приходят новые сообщения, статусы и события в реальном времени. Откройте Belka по HTTPS.</p>
 <p data-i18n="compatibility">Актуальные Chrome и Firefox поддерживают WebRTC и WebSocket. В LibreWolf и других браузерах с усиленной защитой эти функции или разрешения могут быть отключены настройками, расширениями или политиками приватности. Проверьте about:config: media.peerconnection.enabled и network.websocket.enabled должны быть включены. LibreWolf не является безусловно несовместимым — поведение зависит от конфигурации.</p>

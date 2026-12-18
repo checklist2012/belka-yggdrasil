@@ -58,6 +58,7 @@ pub async fn asset(
         "/directory.js" => script(include_str!("../static/directory.js")),
         "/crypto.js" => script(include_str!("../static/crypto.js")),
         "/ui.js" => script(include_str!("../static/ui.js")),
+        "/theme-init.js" => script(include_str!("../static/theme-init.js")),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
     // Статика меняется только при сборке — даём браузеру кэшировать её.
@@ -74,15 +75,21 @@ fn script(content: &'static str) -> (&'static str, &'static str) {
     ("text/javascript; charset=utf-8", content)
 }
 
+// Кука сессии всегда Secure, кроме явного локального режима разработки.
+// Раньше флаг был opt-in, и при пропущенной переменной сессия уходила
+// открытым текстом — теперь безопасный вариант включён по умолчанию.
 pub fn secure_cookies() -> bool {
-    std::env::var("BELKA_SECURE_COOKIE").as_deref() == Ok("1")
+    std::env::var("BELKA_SECURE_COOKIE").as_deref() != Ok("0")
 }
 
 // Cookies are credentials on WS as well as HTTP. Do not let another site
 // open a socket using credentials from this site, even on a different port.
 pub fn same_origin(headers: &HeaderMap) -> bool {
     let Some(origin) = headers.get(header::ORIGIN) else {
-        return true;
+        // Нативные клиенты не ставят Origin — их пускаем. Браузер всегда
+        // присылает Sec-Fetch-Site, поэтому запрос без Origin, но с этим
+        // заголовком — подозрительный и отклоняется.
+        return !headers.contains_key(header::SEC_FETCH_SITE);
     };
     let origin = origin
         .to_str()
@@ -150,29 +157,59 @@ const keys=['title','description','compatibility','open','selfHost','selfHostLin
     )
 }
 
+// Куда вести HTTP-посетителя: только настроенный канонический адрес.
+// Без конфигурации принимаем голый IP/localhost, но не произвольный Host —
+// иначе заголовок Host превращает страницу в открытый редирект.
+fn redirect_host(headers: &HeaderMap, public_url: Option<&str>) -> Option<String> {
+    if let Some(url) = public_url {
+        if let Ok(uri) = url.parse::<Uri>() {
+            if let Some(host) = uri.host() {
+                return Some(host.trim_matches(|c| c == '[' || c == ']').to_string());
+            }
+        }
+        return None;
+    }
+    let host = headers
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<axum::http::uri::Authority>().ok())?;
+    let raw = host.as_str();
+    if raw.contains('@') || raw.chars().any(|c| c.is_whitespace() || c == '"' || c == '<' || c == '>') {
+        return None;
+    }
+    let host = host.host().trim_matches(|c| c == '[' || c == ']');
+    if host.eq_ignore_ascii_case("localhost")
+        || host.parse::<std::net::IpAddr>().is_ok()
+    {
+        return Some(host.to_string());
+    }
+    None
+}
+
 pub async fn redirect_listener(addr: &str, https_port: u16) -> std::io::Result<()> {
+    let public_url = std::env::var("BELKA_PUBLIC_URL").ok();
     let router = Router::new().fallback(get(
         move |headers: HeaderMap, OriginalUri(uri): OriginalUri| async move {
-            let host = headers
-                .get(header::HOST)
-                .and_then(|header| header.to_str().ok())
-                .and_then(|host| host.parse::<axum::http::uri::Authority>().ok());
-            let Some(host) = host else {
+            let Some(host) = redirect_host(&headers, public_url.as_deref()) else {
                 return StatusCode::BAD_REQUEST.into_response();
             };
-            if host.as_str().contains('@') {
-                return StatusCode::BAD_REQUEST.into_response();
-            }
             let path = uri.path_and_query().map_or("/", |path| path.as_str());
 
             #[cfg(not(feature = "watch"))]
             {
-                axum::response::Html(https_notice(host.host(), https_port, path)).into_response()
+                (
+                    [
+                        (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+                        (header::CONTENT_SECURITY_POLICY,
+                         "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; frame-ancestors 'none'"),
+                    ],
+                    https_notice(&host, https_port, path),
+                ).into_response()
             }
             #[cfg(feature = "watch")]
             {
                 let safe_path = path.replace('"', "%22").replace('<', "%3C").replace('>', "%3E");
-                Redirect::permanent(&format!("https://{}:{https_port}{safe_path}", host.host()))
+                Redirect::permanent(&format!("https://{host}:{https_port}{safe_path}"))
                     .into_response()
             }
         },

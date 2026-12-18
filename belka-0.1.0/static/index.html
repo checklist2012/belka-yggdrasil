@@ -6,13 +6,7 @@
     <title>Belka</title>
     <link rel="stylesheet" href="style.css?v=25">
     <link rel="stylesheet" href="mobile-media.css?v=1">
-    <script>
-    try {
-        var a = localStorage.getItem('belka:accent-v2');
-        if (/^#[0-9a-f]{6}$/i.test(a || '')) document.documentElement.style.setProperty('--accent', a);
-        if (localStorage.getItem('belka:square') === '1') document.body.classList.add('square-ui');
-    } catch (_) {}
-    </script>
+    <script src="theme-init.js?v=1"></script>
 </head>
 <body class="fx-none tr-none" data-speed="38" data-density="42">
     <svg width="0" height="0" class="icon-definitions" aria-hidden="true">
@@ -421,7 +415,7 @@
             <select id="settings-presence">
                 <option value="online">В сети</option>
                 <option value="dnd">Не беспокоить</option>
-                <option value="invisible">Не в сети для остальных</option>
+                <option value="invisible">невидимка</option>
             </select>
             <label class="settings-label" for="settings-privacy">Кто может писать в личку</label>
             <select id="settings-privacy">

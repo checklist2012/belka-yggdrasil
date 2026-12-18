@@ -22,7 +22,7 @@ use axum::{
     },
     http::{
         HeaderMap, StatusCode,
-        header::{CACHE_CONTROL, COOKIE, HeaderValue, SET_COOKIE},
+        header::{CACHE_CONTROL, CONTENT_SECURITY_POLICY, COOKIE, HeaderValue, SET_COOKIE},
     },
     response::Response,
     routing::{delete, get, post},
@@ -1068,6 +1068,18 @@ async fn main() {
     let app = app
         .fallback(web::asset)
         .layer(axum::middleware::from_fn(web::origin_guard))
+        // CSP: никаких внешних/встроенных скриптов, только наши JS-файлы.
+        // Inline-стили разрешены — они задаются атрибутами самой разметки.
+        .layer(SetResponseHeaderLayer::if_not_present(
+            CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(concat!(
+                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; ",
+                "img-src 'self' data: blob: https:; media-src 'self' blob: data:; ",
+                "connect-src 'self' ws: wss: https:; frame-src 'self' ",
+                "https://www.youtube-nocookie.com https://rutube.ru https://vkvideo.ru https://vk.com; ",
+                "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+            )),
+        ))
         // Запрещаем браузеру кэшировать ответы — при разработке
         // это помогает всегда получать свежие HTML/JS/CSS.
         .layer(SetResponseHeaderLayer::if_not_present(
@@ -6668,26 +6680,26 @@ async fn handle_socket(
 }
 
 async fn publish_presence(state: &AppState, user: i64) {
-    let recipients = sqlx::query_scalar(
+    let mut recipients: Vec<i64> = sqlx::query_scalar(
         "SELECT there.user_id FROM server_members here
          JOIN server_members there ON there.server_id=here.server_id WHERE here.user_id=?1
          UNION SELECT CASE WHEN from_user=?1 THEN to_user ELSE from_user END
          FROM friend_requests WHERE status='accepted' AND (from_user=?1 OR to_user=?1)",
     ).bind(user).fetch_all(&state.pool).await.unwrap_or_default();
+    // Свои другие вкладки и устройства тоже должны видеть смену присутствия.
+    recipients.push(user);
+    recipients.sort_unstable();
+    recipients.dedup();
     let connected = state.online.lock().await.contains_key(&user);
-    let status: String = sqlx::query_scalar(
-        "SELECT CASE WHEN presence_status = 'invisible' THEN 'offline'
-                     ELSE presence_status END FROM users WHERE id = ?",
-    )
-        .bind(user)
-        .fetch_optional(&state.pool)
-        .await
-        .ok()
-        .flatten()
+    let raw_status: String = sqlx::query_scalar("SELECT presence_status FROM users WHERE id = ?")
+        .bind(user).fetch_optional(&state.pool).await.ok().flatten()
         .unwrap_or_else(|| "online".into());
+    let status = if raw_status == "invisible" { "offline".to_string() } else { raw_status.clone() };
     let online = connected && status != "offline";
     broadcast(&state.tx, recipients, serde_json::json!({
-        "type": "presence", "data": { "user_id": user, "online": online, "status": status }
+        "type": "presence", "data": {
+            "user_id": user, "online": online, "status": status, "raw_status": raw_status
+        }
     }));
 }
 

@@ -262,16 +262,30 @@ function connectWs() {
     };
 }
 
-// Статус соединения в виде цветной точки рядом с именем.
-function setWsStatus(status) {
+// Точка рядом с именем показывает и соединение, и выбранное присутствие.
+// Присутствие хранится здесь, чтобы переподключение не сбрасывало его.
+let connectionState = 'connecting';
+let presenceState = 'online';
+
+function refreshStatusDot() {
     const el = $('#ws-status');
     if (!el) return;
-    el.className = 'ws-status ' + status;
+    const effective = connectionState === 'offline' ? 'offline'
+        : connectionState === 'connecting' ? 'connecting'
+        : presenceState;
+    el.className = 'ws-status ' + effective;
     el.title = {
         online: 'Соединение установлено — сообщения приходят мгновенно',
+        dnd: 'Не беспокоить — уведомления приглушены',
+        invisible: 'невидимка — другие видят вас не в сети',
         offline: 'Соединение потеряно — обновление каждые 2 сек',
         connecting: 'Подключение…',
-    }[status] || '';
+    }[effective] || '';
+}
+
+function setWsStatus(status) {
+    connectionState = status;
+    refreshStatusDot();
 }
 
 // Резервный режим: опрос раз в 3 секунды, если WebSocket недоступен.
@@ -295,7 +309,17 @@ function stopPolling() {
 function handleEvent(ev) {
     switch (ev.type) {
         case 'presence':
-            BelkaDirectory.presence(ev.data.user_id, ev.data.online, ev.data.status);
+            // Сервер рассылает presence и на свои  устройства: точка в панели
+            // должна меняться даже если статус выставлен в другой вкладке.
+            if (Number(ev.data.user_id) === Number(myId)) {
+                if (ev.data.raw_status) {
+                    presenceState = ev.data.raw_status;
+                    if (myProfile) myProfile.presence_status = presenceState;
+                    refreshStatusDot();
+                }
+            } else {
+                BelkaDirectory.presence(ev.data.user_id, ev.data.online, ev.data.status);
+            }
             break;
         case 'message_reactions':
             if (ev.data.conversation_id === activeConversationId) {
@@ -2475,7 +2499,7 @@ function messageElement(m) {
     if (bubbleEl && m.created_at > 0) {
         const stamp = document.createElement('span');
         stamp.className = 'message-time';
-        stamp.textContent = formatTime(m.created_at);
+        stamp.textContent = `${formatDate(m.created_at)} ${formatTime(m.created_at)}`;
         bubbleEl.append(stamp);
     }
     if (m.reply && typeof m.reply === 'object') {
@@ -3043,6 +3067,15 @@ function formatTime(ts) {
     return hh + ':' + mm;
 }
 
+// Дата рядом со временем внутри бабла: 18.12.26
+function formatDate(ts) {
+    const d = new Date(ts * 1000);
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const yy = String(d.getFullYear()).slice(-2);
+    return `${dd}.${mm}.${yy}`;
+}
+
 // ============================================================
 // Патчноуты: отдельная кнопка, админ может править любую запись.
 // ============================================================
@@ -3397,6 +3430,8 @@ async function loadProfile() {
     const res = await api('/me');
     if (!res.ok) return;
     myProfile = await res.json();
+    presenceState = myProfile.presence_status || 'online';
+    refreshStatusDot();
     renderIdentity();
     renderSettings();
     checkAdminUpdates();
@@ -3662,6 +3697,8 @@ $('#settings-presence')?.addEventListener('change', async (event) => {
         return;
     }
     if (myProfile) myProfile.presence_status = status;
+    presenceState = status;
+    refreshStatusDot();
     loadFriends();
 });
 

@@ -323,6 +323,10 @@ button.server-icon.selected {
     animation: status-pulse 1.2s ease-in-out infinite;
 }
 
+/* Выбранное присутствие: не беспокоить — янтарная, невидимка — серая. */
+.ws-status.dnd { background: #f4bd50; }
+.ws-status.invisible { background: var(--text-muted); opacity: .45; }
+
 @keyframes status-pulse {
     50% { opacity: 0.45; }
 }

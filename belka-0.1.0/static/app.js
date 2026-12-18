@@ -2376,18 +2376,15 @@ function messageElement(m) {
 
 async function messageContextMenu(messageEl, m) {
     const actions = [
-        { label: 'Ответить', value: 'reply' },
-        { label: 'Копировать сообщение', value: 'copy' },
-        { label: '👍', value: '👍' }, { label: '❤️', value: '❤️' },
-        { label: '😂', value: '😂' }, { label: '😮', value: '😮' },
-        { label: '😢', value: '😢' }, { label: '🙏', value: '🙏' },
-        { label: '🔥', value: '🔥' },
+        { label: BelkaI18n.t('Ответить'), value: 'reply' },
+        { label: BelkaI18n.t('Копировать сообщение'), value: 'copy' },
+        { label: BelkaI18n.t('Добавить реакцию'), value: 'react' },
     ];
     const own = m.user_id === myId;
     const canModerate = Boolean(myProfile?.is_admin
         || servers.find(({ id }) => id === activeServerId)?.permissions?.manage_server);
     if (own || canModerate) actions.push({ label: 'Удалить', value: 'delete', kind: 'danger' });
-    const action = await BelkaUI.modal({ title: 'Сообщение', body: escapeHtml(m.text), actions });
+    const action = await BelkaUI.modal({ title: BelkaI18n.t('Сообщение'), body: escapeHtml(m.text), actions });
     if (action === 'reply') {
         replyingTo = { id: m.id, author: m.username, text: m.text.slice(0, 240) };
         const replyLabel = {
@@ -2401,15 +2398,45 @@ async function messageContextMenu(messageEl, m) {
         $('#reply-banner').classList.remove('hidden');
         $('#message-input').focus();
     } else if (action === 'copy') {
-        try { await navigator.clipboard.writeText(m.text); toast('Скопировано'); }
+        try { await copyMessageText(m.text); toast(BelkaI18n.t('Скопировано')); }
         catch (_) { toast('Не удалось скопировать', 'error'); }
     } else if (action === 'delete') {
         await deleteMessageWithConfirm(messageEl, m);
-    } else if (['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥'].includes(action)) {
-        const res = await api(`/conversations/${activeConversationId}/messages/${m.id}/reactions`, 'POST', { emoji: action });
+    } else if (action === 'react') {
+        const emojis = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥'];
+        const emoji = await BelkaUI.modal({
+            title: BelkaI18n.t('Выберите реакцию'),
+            body: (() => {
+                const preview = document.createElement('div');
+                preview.className = 'reaction-preview';
+                preview.textContent = m.text;
+                return preview;
+            })(),
+            dialogClass: 'ui-reaction-dialog',
+            actions: emojis.map((value) => ({ label: value, value, kind: 'reaction' })),
+        });
+        if (!emojis.includes(emoji)) return;
+        const res = await api(`/conversations/${activeConversationId}/messages/${m.id}/reactions`, 'POST', { emoji });
         if (res.ok) renderMessageReactions(messageEl, await res.json());
         else toast(await errorText(res), 'error');
     }
+}
+
+async function copyMessageText(text) {
+    if (navigator.clipboard?.writeText && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return;
+    }
+    const field = document.createElement('textarea');
+    field.value = text;
+    field.setAttribute('readonly', '');
+    field.style.position = 'fixed';
+    field.style.opacity = '0';
+    document.body.appendChild(field);
+    field.select();
+    const copied = document.execCommand('copy');
+    field.remove();
+    if (!copied) throw new Error('Clipboard access unavailable');
 }
 
 function renderMessageReactions(messageEl, reactions) {

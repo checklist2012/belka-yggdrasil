@@ -62,12 +62,13 @@ const BelkaUI = (() => {
 
     // Одно окно: заголовок, содержимое и действия. Возвращает промис,
     // который резолвится значением нажатой кнопки.
-    function modal({ title = '', body = '', actions = [], dismissable = true, focusInput = true }) {
+    function modal({ title = '', body = '', actions = [], dismissable = true, focusInput = true, dialogClass = '' }) {
         const root = ensureLayer();
         root.hidden = false;
 
         const dialog = document.createElement('div');
         dialog.className = 'ui-dialog';
+        if (dialogClass) dialog.classList.add(...dialogClass.split(/\s+/).filter(Boolean));
         dialog.setAttribute('role', 'dialog');
         dialog.setAttribute('aria-modal', 'true');
         if (title) dialog.setAttribute('aria-label', title);

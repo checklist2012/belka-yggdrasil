@@ -807,6 +807,36 @@ button.link:hover {
     overflow: hidden;
     text-overflow: ellipsis;
 }
+.message-reactions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 7px;
+}
+.reaction-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 28px;
+    padding: 3px 9px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--surface) 88%, var(--accent));
+    color: var(--text);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.2;
+    cursor: pointer;
+    transition: background .14s ease, border-color .14s ease, transform .14s ease;
+}
+.reaction-chip:hover { transform: translateY(-1px); border-color: var(--accent); }
+.reaction-chip.mine {
+    border-color: color-mix(in srgb, var(--accent) 70%, var(--border));
+    background: color-mix(in srgb, var(--accent) 22%, var(--surface));
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 12%, transparent);
+}
 
 .composer input {
     flex: 1;
@@ -1586,10 +1616,62 @@ body.ui-blocked { overflow: hidden; }
 
 .ui-actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     justify-content: flex-end;
     margin-top: 16px;
 }
+.ui-actions .ui-button {
+    min-width: 0;
+    max-width: 100%;
+    white-space: nowrap;
+}
+.ui-actions:has(.ui-button.reaction) {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.ui-actions .ui-button.reaction {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1;
+    min-height: 56px;
+    padding: 8px;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--surface) 86%, var(--accent));
+    font-size: 27px;
+    line-height: 1;
+    box-shadow: inset 0 1px rgba(255,255,255,.05), 0 4px 12px rgba(0,0,0,.16);
+    transition: transform .14s ease, border-color .14s ease, background .14s ease, box-shadow .14s ease;
+}
+.ui-actions .ui-button.reaction:hover {
+    transform: translateY(-2px) scale(1.04);
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 20%, var(--surface));
+    box-shadow: 0 7px 18px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.ui-reaction-dialog {
+    width: min(340px, 100%);
+    overflow: hidden;
+    border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+    background:
+        radial-gradient(120% 90% at 50% -18%, color-mix(in srgb, var(--accent) 17%, transparent), transparent 68%),
+        var(--bg-darker);
+}
+.ui-reaction-dialog .ui-title { margin-bottom: 14px; }
+.ui-reaction-dialog .ui-body { min-width: 0; }
+.reaction-preview {
+    overflow: hidden;
+    max-height: 64px;
+    padding: 9px 11px;
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+.ui-reaction-dialog .ui-actions { margin-top: 15px; }
 .ui-button {
     padding: 9px 15px;
     border: 1px solid var(--border);

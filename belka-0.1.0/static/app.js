@@ -2342,6 +2342,14 @@ async function openConversation(id, label, kind = 'dm') {
     $('#show-keys').classList.toggle('hidden', id === null);
     $('#room-invite').classList.toggle('hidden', kind !== 'group');
     $('#room-invite').disabled = kind !== 'group';
+    const blockButton = $('#block-user');
+    const showBlock = kind === 'dm' && id !== null;
+    blockButton.classList.toggle('hidden', !showBlock);
+    if (showBlock) {
+        blockButton.textContent = BelkaI18n.t('Заблокировать');
+        blockButton.dataset.peer = '';
+        syncDmBlockButton(id);
+    }
 
     // Канал мог стать текущим (или перестать быть) — перерисовываем подсветку в сайдбаре.
     BelkaConsole.renderChannels();
@@ -3057,6 +3065,46 @@ $('#reply-cancel').onclick = () => {
     replyingTo = null;
     $('#reply-banner').classList.add('hidden');
 };
+
+async function syncDmBlockButton(conversationId) {
+    const button = $('#block-user');
+    try {
+        const membersResponse = await api(`/conversations/${conversationId}/members`);
+        if (!membersResponse.ok) return;
+        const members = await membersResponse.json();
+        const peer = members.find((member) => Number(member.user_id) !== Number(myId));
+        if (!peer || activeConversationId !== conversationId || activeConversationKind !== 'dm') return;
+        button.dataset.peer = String(peer.user_id);
+        const profileResponse = await api(`/users/${peer.user_id}/profile`);
+        const profile = profileResponse.ok ? await profileResponse.json() : {};
+        const blocked = Boolean(profile.blocked_by_me);
+        button.textContent = BelkaI18n.t(blocked ? 'Разблокировать' : 'Заблокировать');
+        button.onclick = async () => {
+            const shouldBlock = !blocked;
+            if (shouldBlock && !await BelkaUI.confirm(
+                BelkaI18n.t('Заблокировать этого пользователя? Дружба будет удалена; личные сообщения и новые приглашения в группы станут недоступны.'),
+                { title: BelkaI18n.t('Заблокировать'), danger: true, okLabel: BelkaI18n.t('Заблокировать') },
+            )) return;
+            button.disabled = true;
+            try {
+                const result = await api(`/users/${peer.user_id}/block`, shouldBlock ? 'POST' : 'DELETE');
+                if (!result.ok) throw new Error(await errorText(result));
+                await syncDmBlockButton(conversationId);
+                toast(BelkaI18n.t(shouldBlock ? 'Пользователь заблокирован' : 'Пользователь разблокирован'));
+            } catch (error) {
+                toast(error.message, 'error');
+            } finally {
+                button.disabled = false;
+            }
+        };
+    } catch (error) {
+        toast(error.message, 'error');
+    } finally {
+        if (activeConversationKind === 'dm' && activeConversationId === conversationId) {
+            button.classList.remove('hidden');
+        }
+    }
+}
 
 async function postEncryptedMessage(session, conversationId, text, voiceId = null) {
     BelkaSounds.suppressOwn();

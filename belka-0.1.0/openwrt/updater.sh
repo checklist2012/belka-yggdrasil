@@ -41,7 +41,7 @@ latest=$(fetch "$API" 2>/dev/null | grep -o '"tag_name": "[^"]*"' | head -1 | cu
 [ -n "$latest" ] || { log "no release info (network/token issue)"; exit 0; }
 log "latest=$latest"
 cur=$(cat "$VERSION_FILE" 2>/dev/null || echo none)
-[ "$latest" = "$cur" ] && { log "already on $cur"; exit 0; }
+[ "$latest" = "$cur" ] && [ "${BELKA_FORCE_UPDATE:-0}" != 1 ] && { log "already on $cur"; exit 0; }
 
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT

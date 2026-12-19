@@ -5704,6 +5704,7 @@ async fn github_latest_release(repo: &str, token: Option<&str>) -> Option<serde_
 async fn admin_install_update(
     State(state): State<AppState>,
     headers: HeaderMap,
+    axum::extract::Query(query): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     let (id, _) = current_user(&headers, &state.pool).await?;
     if !is_admin(&state.pool, id).await? {
@@ -5722,9 +5723,11 @@ async fn admin_install_update(
     // в том же процессе, systemd убьёт и сам скрипт — поэтому отделяемся и
     // даём серверу спокойно ответить клиенту до начала замены файлов.
     let safe = script.replace('\'', "'\\''");
+    let force = query.get("force").is_some_and(|v| v == "1");
     let status = tokio::process::Command::new("sh")
         .arg("-c")
         .arg(format!("nohup sh -c 'sleep 2; sh \"{}\"' >/tmp/belka-install.log 2>&1 &", safe))
+        .env("BELKA_FORCE_UPDATE", if force { "1" } else { "0" })
         .status()
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;

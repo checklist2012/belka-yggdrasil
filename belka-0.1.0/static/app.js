@@ -411,6 +411,9 @@ function handleEvent(ev) {
             // Новое сообщение — показываем, если его беседа открыта.
             if (ev.data.conversation_id === activeConversationId) {
                 appendLiveMessage(ev.data);
+                // Открытая беседа считается прочитанной: иначе сервер копил бы
+                // непрочитанные даже за сообщения, которые ты уже видишь.
+                markActiveConversationRead();
             } else {
                 void loadConversations();
             }
@@ -2956,6 +2959,22 @@ function applyMessageAuthorGrouping(box) {
     }
 }
 
+// Счётчик непрочитанных берётся только с сервера: локально он не копится.
+let readMarkPending = 0;
+function markActiveConversationRead() {
+    const id = activeConversationId;
+    if (id === null || document.hidden) return;
+    const now = Date.now();
+    if (now - readMarkPending < 700) return;
+    readMarkPending = now;
+    api(`/conversations/${id}/read`, 'POST', {}).then((res) => {
+        if (res.ok && activeConversationId === id) {
+            conversationsSig = '';
+            void loadConversations();
+        }
+    }).catch(() => {});
+}
+
 function updateComposer() {
     const count = [...$('#message-input').value].length;
     const limit = Number(document.documentElement.dataset.messageLimit || 500);
@@ -3027,6 +3046,7 @@ async function sendMessage() {
     } finally {
         sending.delete(conversationId);
         updateComposer();
+        if (conversationId === activeConversationId) markActiveConversationRead();
     }
 }
 
@@ -3063,6 +3083,7 @@ async function sendEncryptedText(text, voiceId = null) {
     } finally {
         sending.delete(conversationId);
         updateComposer();
+        if (conversationId === activeConversationId) markActiveConversationRead();
     }
 }
 
@@ -4231,6 +4252,9 @@ $('#login-totp').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.isComposing) authenticate(false);
 });
 
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && activeConversationId !== null) markActiveConversationRead();
+});
 $('#message-input').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.isComposing) sendMessage();
 });

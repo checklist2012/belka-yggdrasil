@@ -277,7 +277,7 @@ function refreshStatusDot() {
     el.title = {
         online: 'Соединение установлено — сообщения приходят мгновенно',
         dnd: 'Не беспокоить — уведомления приглушены',
-        invisible: 'невидимка — другие видят вас не в сети',
+        invisible: BelkaI18n.t('Невидимка — другие видят вас не в сети'),
         offline: 'Соединение потеряно — обновление каждые 2 сек',
         connecting: 'Подключение…',
     }[effective] || '';
@@ -937,7 +937,7 @@ function acceptIncomingCall() {
     if (inviteId) {
         // Принятие серверного приглашения само добавляет на сервер и в канал.
         api(`/call-invites/${inviteId}/accept`, 'POST', {}).then((res) => {
-            if (!res.ok || callState !== 'active') { resetCallUi('Не удалось принять приглашение'); return; }
+            if (!res.ok || callState !== 'active') { resetCallUi(BelkaI18n.t('Не удалось принять приглашение')); return; }
             return joinCallWithRetry(conversationId);
         }).then((joined) => {
             if (joined === false && callState === 'active') endCall();

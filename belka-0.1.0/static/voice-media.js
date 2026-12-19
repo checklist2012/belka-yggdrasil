@@ -65,6 +65,8 @@ const BelkaMedia = (() => {
         error = '';
         for (const source of sources.values()) source.stop();
         sources.clear();
+        // На реконнекте не проигрываем кадры, пришедшие до смены тикета.
+        for (const peer of peerConnections.values()) peer.media?.queues?.clear();
         context?.suspend().catch(() => {});
     }
 
@@ -326,9 +328,11 @@ const BelkaMedia = (() => {
         // a small queue so a late frame cannot build up seconds of delay.
         const queues = peer.media.queues;
         const queue = queues.get(kind) || [];
-        const cap = (kind === MIC || kind === SCREEN_AUDIO) ? 12 : 5;
+        const cap = (kind === MIC || kind === SCREEN_AUDIO) ? 8 : 5;
         if (queue.length >= cap) return;
-        queue.push(packet);
+        // Вместе с кадром храним время получения: просроченные кадры
+        // выбрасываются, иначе после обрыва они проигрываются пачкой.
+        queue.push({ packet, at: performance.now() });
         queues.set(kind, queue);
         if (queue.length === 1) drain(id, peer, kind, queue);
     }
@@ -336,8 +340,11 @@ const BelkaMedia = (() => {
     async function drain(id, peer, kind, queue) {
         const activeRoom = room;
         while (queue.length && peerConnections.get(id) === peer && room === activeRoom) {
+            // Жёсткая граница 150 мс, как в Android: не ускоряем старый звук.
+            while (queue.length && performance.now() - queue[0].at > 150) queue.shift();
+            if (!queue.length) break;
             try {
-                const data = await BelkaCrypto.openMedia(peer.media.key, activeRoom, id, myId, kind, queue[0]);
+                const data = await BelkaCrypto.openMedia(peer.media.key, activeRoom, id, myId, kind, queue[0].packet);
                 if (peerConnections.get(id) !== peer || room !== activeRoom) break;
                 if (kind === MIC || kind === SCREEN_AUDIO) play(peer, kind, data);
                 else await draw(id, peer, kind, data);

@@ -329,15 +329,20 @@ function handleEvent(ev) {
         case 'presence':
             // Сервер рассылает presence и на свои  устройства: точка в панели
             // должна меняться даже если статус выставлен в другой вкладке.
-            if (Number(ev.data.user_id) === Number(myId)) {
-                if (ev.data.raw_status) {
-                    presenceState = ev.data.raw_status;
+            const uid = Number(ev.data.user_id);
+            const raw = ev.data.raw_status || ev.data.status;
+            if (uid === Number(myId)) {
+                if (raw) {
+                    presenceState = raw;
                     if (myProfile) myProfile.presence_status = presenceState;
                     refreshStatusDot();
                 }
             } else {
-                BelkaDirectory.presence(ev.data.user_id, ev.data.online, ev.data.status);
+                BelkaDirectory.presence(uid, ev.data.online, ev.data.status);
             }
+            // Панель «Участники» живёт в BelkaDirectory — без этого статус
+            // оставался прежним до перезагрузки списка.
+            BelkaDirectory.serverPresence(uid, ev.data.online, raw);
             break;
         case 'message_reactions':
             if (ev.data.conversation_id === activeConversationId) {
@@ -3767,6 +3772,7 @@ $('#settings-presence')?.addEventListener('change', async (event) => {
     presenceState = status;
     refreshStatusDot();
     loadFriends();
+    BelkaDirectory.refresh();
 });
 
 async function openBadgeRequest() {

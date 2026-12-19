@@ -344,6 +344,16 @@ const BelkaDirectory = (() => {
         $('#server-roster-title').textContent = `Участники · ${members.filter((user) => user.online).length} онлайн`;
     }
 
+    // Статус в панели «Участники»: обновляем без запроса к серверу,
+    // чтобы смена presence отображалась сразу.
+    function serverPresence(user, online, status) {
+        const member = members.find((item) => item.user_id === user);
+        if (!member) return;
+        member.online = online;
+        member.presence_status = status;
+        draw();
+    }
+
     async function refresh() {
         const server = activeServerId;
         const serial = ++request;
@@ -395,5 +405,5 @@ const BelkaDirectory = (() => {
         $('#server-roster-close').onclick = toggle;
     }
 
-    return { bind, sync, refresh, link, openProfile, status, presence };
+    return { bind, sync, refresh, link, openProfile, status, presence, serverPresence };
 })();

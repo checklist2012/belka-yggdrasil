@@ -2904,7 +2904,21 @@ function matchOnlyInvite(text, code) {
 function renderMessages(messages) {
     const box = $('#messages');
     const atBottom = box.scrollHeight - box.clientHeight - box.scrollTop < 50;
-    const scrollTop = box.scrollTop;
+    // Keep the same message in view instead of restoring a raw pixel offset:
+    // a re-render can change the height above it and scroll the chat backwards.
+    const boxTop = box.getBoundingClientRect().top;
+    let anchorId = null;
+    let anchorOffset = 0;
+    if (!atBottom) {
+        for (const el of box.querySelectorAll('[data-id]')) {
+            const rect = el.getBoundingClientRect();
+            if (rect.bottom > boxTop + 1) {
+                anchorId = el.dataset.id;
+                anchorOffset = rect.top - boxTop;
+                break;
+            }
+        }
+    }
     box.innerHTML = '';
 
     if (messages.length === 0) {
@@ -2922,7 +2936,15 @@ function renderMessages(messages) {
         bulkRendering = false;
     }
     applyMessageAuthorGrouping(box);
-    box.scrollTop = atBottom ? box.scrollHeight : scrollTop;
+    if (atBottom) {
+        box.scrollTop = box.scrollHeight;
+    } else if (anchorId !== null) {
+        const anchor = box.querySelector(`[data-id="${anchorId}"]`);
+        if (anchor) {
+            box.scrollTop = Math.max(0, box.scrollTop
+                + anchor.getBoundingClientRect().top - boxTop - anchorOffset);
+        }
+    }
 }
 
 function applyMessageAuthorGrouping(box) {

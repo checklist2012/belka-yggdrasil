@@ -3035,6 +3035,7 @@ $('#reply-cancel').onclick = () => {
 };
 
 async function postEncryptedMessage(session, conversationId, text, voiceId = null) {
+    BelkaSounds.suppressOwn();
     const members = await conversationKeys(conversationId);
     const payload = await BelkaCrypto.encrypt(session, conversationId, text, members);
     if (cryptoSession !== session) throw new Error('Сеанс завершён');
@@ -3047,6 +3048,7 @@ async function postEncryptedMessage(session, conversationId, text, voiceId = nul
 
 async function sendEncryptedText(text, voiceId = null) {
     if (activeConversationId === null || textMuteUntil > Date.now()) return;
+    BelkaSounds.suppressOwn();
     const conversationId = activeConversationId;
     const session = cryptoSession;
     const isCurrent = () => activeConversationId === conversationId && cryptoSession === session;

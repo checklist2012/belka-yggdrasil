@@ -12,6 +12,8 @@ const BelkaSounds = (() => {
     let ctx = null;
     let ringBuffer = null;
     let notifBuffer = null;
+    // Собственные отправки не должны давать звук уведомления.
+    let ownSendUntil = 0;
     let loading = null;
     let ringSource = null;
     let ringing = false;
@@ -83,6 +85,7 @@ const BelkaSounds = (() => {
     }
 
     async function notify() {
+        if (Date.now() < ownSendUntil) return;
         if (muted || ringing || Date.now() - lastNotice < 800) return;
         lastNotice = Date.now();
         if (!await loadBuffers() || muted || ringing) return;
@@ -127,5 +130,6 @@ const BelkaSounds = (() => {
         void enable();
     }, { capture: true });
     render();
-    return { ring, stopRing, notify };
+    function suppressOwn(ms = 1500) { ownSendUntil = Date.now() + ms; }
+    return { ring, stopRing, notify, suppressOwn };
 })();

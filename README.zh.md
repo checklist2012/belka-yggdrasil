@@ -37,7 +37,7 @@ Belka 是一款与 Discord 相当的即时通讯与语音聊天软件，但完�
 - **一键更新**——管理员在网页或 Android 设置里按「从 GitHub 安装更新」，服务器自行升级，无需在 VPS 上手写脚本。
 - **网站安全**——Content-Security-Policy、带 HttpOnly/SameSite=Strict 的 cookie、Origin 校验，以及 HTTP 端口防开放重定向。
 - **管理员限额与清理**——Belka 管理员可设置实例限额（消息长度、聊天消息数上限、频道、语音、群组）、开关每周自动清理，并可立即清空所有消息；Android 中同样可用。
-- **WebRTC（实验性）**——管理员在设置中勾选一次即可为所有客户端启用 P2P 媒体；不支持 WebRTC 的客户端自动继续使用 websocket 中继，失败时自动回退 websocket 中继。
+- **双通话传输**——WebSocket 媒体中继（主用，Yggdrasil 也可用）与 WebRTC（点对点，管理员开启；SDP/ICE 经 `voice_signal`，失败自动回退中继）。
 - **服务器自动更新**：VPS 与路由器每天检查 GitHub 并自动安装新版本；管理员会看到更新提醒，并可点击「立即检查 GitHub 更新」。
 
 - **服务器、频道与私聊**——文字频道、语音房、带权限的角色、好友、邀请链接。
@@ -122,7 +122,7 @@ Yggdrasil 是架设在普通互联网之上的网状网络：每个参与者都�
   设备能读取它。
 - 每个会话都有自己的密钥（AES-GCM 256）；新成员读不到旧历史——他没有那些密钥。
 
-### 通话：默认 WebSocket 中继，可选 WebRTC
+### 通话：两种传输——WebSocket 中继与 WebRTC
 
 通话媒体（麦克风 PCM 24 kHz、摄像头与屏幕共享的 JPEG 帧、屏幕音频）默认以
 **二进制帧通过服务器媒体中继、走同一条 WebSocket**：服务器分音频/视频通道，
@@ -131,7 +131,7 @@ VAD 门限剪静音，并跳过不变的帧。在网状网络里这比经典 Web
 
 普通网络有备用路径：`BELKA_MEDIA_TRANSPORT=webrtc` 开启经典的
 **WebRTC 点对点**（STUN/TURN，服务器分发 ICE 服务器）。没有 AudioWorklet 的
-浏览器会自动回退到 WebRTC 路径。两种模式信令都是 WebSocket。
+WebRTC 失败时客户端会留在 WebSocket 中继上。两种模式信令都是 WebSocket。
 
 ### 其他细节
 
@@ -369,3 +369,15 @@ Android 客户端自更新。推荐由路由器供电的 SSD/HDD；专用磁盘�
 
 MIT——见仓库根目录的 `LICENSE` 文件。
 第三方组件（Yggdrasil 等）——见各目录中的其许可证。
+
+
+---
+
+### 传输现状（修正旧文档）
+
+Belka 有**两种可用的通话传输**，而不是「WebSocket 加一个实验开关」：
+
+1. **WebSocket 中继**——主路径。`/ws` 负责消息事件与信令；媒体走独立的 `/voice-media/{id}` WebSocket，二进制帧为 8 字节目标 id + 1 字节类型 + 12 字节 IV + AES-GCM。服务端拆分音频（0/3）与视频（1/2），VAD 剪静音，丢弃过期帧，不缓存。Yggdrasil 下无需端口映射即可工作。
+2. **WebRTC**——第二路径，管理员通过 `media_transport = webrtc`（env `BELKA_MEDIA_TRANSPORT`）开启。SDP/ICE 放在 `voice_signal.signal.rtc` 中。`/rtc-config` 下发 ICE 服务器。Android 上 WebRTC 只接收（`caps{send:false,recv:true}`），麦克风始终走中继以免双重声音。WebRTC 失败时留在中继。
+
+两种模式的信令都是 `/ws`；媒体**不在同一个 WebSocket 上**。

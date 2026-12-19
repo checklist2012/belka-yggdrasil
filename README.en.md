@@ -38,7 +38,7 @@ first, then the architecture and the self-deploying installer.
 - **One-click updates** — the admin presses “Install updates from GitHub” in the web or Android settings and the server upgrades itself; no manual VPS scripts.
 - **Web hardening** — Content-Security-Policy, cookies with HttpOnly/SameSite=Strict, Origin validation and protection against open redirects on the HTTP port.
 - **Admin limits & cleanup** — a Belka administrator tunes instance limits (message length, messages per chat before wipe, channels, voice, groups), toggles weekly auto-cleanup and can wipe all messages now; same in Android.
-- **WebRTC (experimental)** — an administrator enables P2P media with one checkbox; Android and web connect directly (SDP/ICE via `voice_signal`), with the websocket relay as fallback.
+- **Two call transports** — WebSocket media relay (primary, works everywhere including Yggdrasil) and WebRTC (P2P, enabled by an administrator; SDP/ICE go through `voice_signal`, with automatic fallback to the relay).
 - **Server auto-updates**: the VPS and router check GitHub daily and install fresh releases themselves; the administrator sees an update reminder and can press "Check GitHub updates now".
 
 - **Servers, channels and direct messages** — text channels, voice rooms,
@@ -136,11 +136,11 @@ after pressing "answer".
 - Every conversation has its own key (AES-GCM 256); a new member cannot read
   the old history — they have no keys for it.
 
-### Calls: WebSocket relay by default, WebRTC as an option
+### Calls: two transports — WebSocket relay and WebRTC
 
 Call media (microphone PCM 24 kHz, camera and screen-share JPEG frames, screen
 audio) by default goes as **binary frames through the server media relay** over
-the same WebSocket: the server splits audio/video lanes, cuts silence (VAD gate)
+a separate WebSocket `/voice-media/{id}`: the server splits audio/video lanes, cuts silence (VAD gate)
 and drops unchanged frames. In a mesh network this is more reliable than classic
 WebRTC: no NAT to punch, all participants are reachable through the node anyway.
 
@@ -426,3 +426,15 @@ If Belka is useful to you, you can support its creators and developers directly 
 
 MIT — see the `LICENSE` file at the repository root.
 Third-party components (Yggdrasil etc.) — see their licenses in the respective directories.
+
+
+---
+
+### Current transport state (correction of older documentation)
+
+Belka has **two working call transports**, not "WebSocket plus an experimental checkbox":
+
+1. **WebSocket relay** — primary path. The control channel `/ws` carries chat events and signaling; media uses a separate WebSocket `/voice-media/{id}` with binary frames (8-byte target id + 1-byte kind + 12-byte IV + AES-GCM). The server splits audio (0/3) and video (1/2), gates silence, drops stale frames, never buffers. Works over Yggdrasil without port forwarding.
+2. **WebRTC** — second path, enabled by an administrator via `media_transport = webrtc` (env `BELKA_MEDIA_TRANSPORT`). SDP/ICE travel inside `voice_signal` as `signal.rtc`. `/rtc-config` provides ICE servers (default STUN, router TURN). On Android WebRTC is receive-only (`caps{send:false,recv:true}`): the microphone always goes over the relay to avoid double audio. If WebRTC fails, the client stays on the relay.
+
+Signaling in both modes is `/ws`. Media is **not** on the same socket.

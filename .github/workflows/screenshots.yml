@@ -22,7 +22,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p /tmp/belka-rel /tmp/belka-unpack
-          gh release download v2.55 --repo checklist2012/belka-clearnet \
+          gh release download v2.56 --repo checklist2012/belka-clearnet \
             --pattern 'belka-clearnet-x86_64.tar.gz' --dir /tmp/belka-rel --clobber
           tar -xzf /tmp/belka-rel/belka-clearnet-x86_64.tar.gz -C /tmp/belka-unpack
 

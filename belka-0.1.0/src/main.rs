@@ -731,6 +731,12 @@ async fn main() {
             "Исправлен hover интерфейса звонка при демонстрации экрана.\nСигналинг стал легче: меньше трафика и нагрузки.\nУскорена передача кадров видео.",
         ),
         (
+            "2.56",
+            "Звонки и админка",
+            "Приглашение в звонок на сервере приходит как настоящий входящий звонок: экран «тебе звонят», рингтон и кнопки принять/отклонить — в сайтовой и Android-версии. Лишний пункт в главном меню убран. Заголовок раздела админских обновлений исправлен с «Limits & cleanup». Скриншоты сайта пересняты.
+",
+        ),
+        (
             "2.55",
             "Проверка обновлений и звонки",
             "Проверка обновлений больше не показывает старые релизы с большим versionCode: сравнение идёт по версии и по коду. Версия APK поднята до 77. Восстановлен индикатор говорящего в звонке Android. Пересняты скриншоты.
@@ -876,7 +882,7 @@ async fn main() {
     let stored_versions: Vec<String> = sqlx::query_scalar("SELECT version FROM patch_notes")
         .fetch_all(&pool).await.unwrap_or_default();
     for version in stored_versions {
-        if version_tuple(&version).is_some_and(|value| value > (2, 55, 0)) {
+        if version_tuple(&version).is_some_and(|value| value > (2, 56, 0)) {
             sqlx::query("DELETE FROM patch_notes WHERE version = ?")
                 .bind(version).execute(&pool).await.unwrap();
         }
@@ -4441,12 +4447,16 @@ async fn create_call_invite(
         sqlx::query_scalar("SELECT last_insert_rowid()")
             .fetch_one(&state.pool).await.map_err(db_err)?
     };
+    let inviter_name: String = sqlx::query_scalar(
+        "SELECT COALESCE(NULLIF(display_name, ''), username) FROM users WHERE id = ?",
+    ).bind(from).fetch_one(&state.pool).await.unwrap_or_default();
     broadcast(&state.tx, vec![req.to_user], serde_json::json!({
         "type": "call_invite",
         "data": {
             "invite_id": id, "server_id": server_id,
             "voice_conversation_id": req.voice_conversation_id,
-            "from_user": from, "channel_name": channel_name
+            "from_user": from, "channel_name": channel_name,
+            "inviter_name": inviter_name
         }
     }));
     Ok(Json(serde_json::json!({ "ok": true, "id": id })))
@@ -5656,7 +5666,7 @@ fn instances_file_cached(
 
 /// Версия этого сервера. Поддерживать вровень с релизом (тот же номер,
 /// что у Android versionName), сверяется в /admin/update-check.
-const SERVER_VERSION: &str = "2.55";
+const SERVER_VERSION: &str = "2.56";
 
 fn version_tuple(text: &str) -> Option<(u64, u64, u64)> {
     let clean = text.trim().trim_start_matches('v');

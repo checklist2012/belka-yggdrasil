@@ -731,6 +731,12 @@ async fn main() {
             "Исправлен hover интерфейса звонка при демонстрации экрана.\nСигналинг стал легче: меньше трафика и нагрузки.\nУскорена передача кадров видео.",
         ),
         (
+            "2.55",
+            "Проверка обновлений и звонки",
+            "Проверка обновлений больше не показывает старые релизы с большим versionCode: сравнение идёт по версии и по коду. Версия APK поднята до 77. Восстановлен индикатор говорящего в звонке Android. Пересняты скриншоты.
+",
+        ),
+        (
             "2.54",
             "Звонки, иконки и статусы",
             "В сайтовой и Android-локализации исправлен заголовок «Приглашения в звонки». В Android починены svg-иконки звонка (наушники с дужкой и понятные настройки), зазоры между кнопками и отображение сигналинга. Кнопки выхода и удаления аккаунта стали читаемыми на мягком акценте original-темы. Исправлено определение текущей сети в настройках. Версия 2.54 выбрана намеренно: уведомления об удалённых 2.52/2.53 больше не появятся. Сделаны новые скриншоты сайта и приложения.",
@@ -870,7 +876,7 @@ async fn main() {
     let stored_versions: Vec<String> = sqlx::query_scalar("SELECT version FROM patch_notes")
         .fetch_all(&pool).await.unwrap_or_default();
     for version in stored_versions {
-        if version_tuple(&version).is_some_and(|value| value > (2, 54, 0)) {
+        if version_tuple(&version).is_some_and(|value| value > (2, 55, 0)) {
             sqlx::query("DELETE FROM patch_notes WHERE version = ?")
                 .bind(version).execute(&pool).await.unwrap();
         }
@@ -5650,7 +5656,7 @@ fn instances_file_cached(
 
 /// Версия этого сервера. Поддерживать вровень с релизом (тот же номер,
 /// что у Android versionName), сверяется в /admin/update-check.
-const SERVER_VERSION: &str = "2.54";
+const SERVER_VERSION: &str = "2.55";
 
 fn version_tuple(text: &str) -> Option<(u64, u64, u64)> {
     let clean = text.trim().trim_start_matches('v');
@@ -5809,8 +5815,16 @@ async fn admin_update_check(
         }
     };
     let local = android_update_info_cached(&state).await;
+    // Раньше сравнивался только versionCode: stale sidecar 2.51 (код 54)
+    // затмевал актуальную 2.54 (код 44) и показывал ложное «обновитесь».
+    // Релиз считается новым только если новее и имя версии, и код.
     let apk_update = match (&apk_latest, &local) {
-        (Some((latest_code, _)), Some(local_info)) => *latest_code > local_info.version_code,
+        (Some((latest_code, latest_name)), Some(local_info)) => {
+            let name_newer = version_tuple(latest_name).zip(version_tuple(&local_info.version_name))
+                .map(|(latest, current)| latest > current)
+                .unwrap_or(true);
+            name_newer && *latest_code > local_info.version_code
+        }
         (Some(_), None) => false,
         _ => false,
     };

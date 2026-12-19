@@ -417,7 +417,10 @@ function handleEvent(ev) {
             break;
         case 'message':
             conversationActivity.set(ev.data.conversation_id, ev.data.created_at || Date.now() / 1000);
-            if (ev.data.from_user !== myId) {
+            // Приводим к числам: сервер шлёт число, а myId мог остаться
+            // строкой после восстановления сессии — из-за этого звук
+            // проигрывался даже на собственном сообщении.
+            if (Number(ev.data.from_user) !== Number(myId)) {
                 BelkaSounds.notify();
                 showMessageNotification(ev.data);
             }
@@ -465,9 +468,11 @@ function handleEvent(ev) {
             break;
 
         case 'friend_request':
-            BelkaSounds.notify();
-            // Нам пришла заявка в друзья — обновляем список заявок.
-            if (ev.data.to_user === myId) loadRequests();
+            // Звук только для входящей заявки, не для своей же отправленной.
+            if (Number(ev.data.to_user) === Number(myId)) {
+                BelkaSounds.notify();
+                loadRequests();
+            }
             break;
         case 'room_invite':
             loadRoomInvites();

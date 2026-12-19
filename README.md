@@ -193,7 +193,7 @@ curl -fsSL https://raw.githubusercontent.com/checklist2012/belka-yggdrasil/main/
 Разбор: `curl -fsSL …` качает скрипт с GitHub, `| sh` запускает его.
 Скрипт работает без вопросов и без правок файла; настройки при желании —
 env перед командой: `BELKA_REPO=owner/belka-yggdrasil` (свой форк),
-`BELKA_RELEASE=v2.40` (конкретная версия вместо самой свежей).
+`BELKA_RELEASE=v2.54` (конкретная версия вместо самой свежей).
 
 ### Шаг 2. Что установщик делает дальше (по порядку)
 

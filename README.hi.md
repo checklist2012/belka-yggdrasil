@@ -188,7 +188,7 @@ curl -fsSL https://raw.githubusercontent.com/checklist2012/belka-yggdrasil/main/
 विवरण: `curl -fsSL …` GitHub से स्क्रिप्ट डाउनलोड करता है, `| sh` उसे चलाता है।
 स्क्रिप्ट बिना प्रश्नों और फ़ाइल संपादन के काम करती है; वैकल्पिक सेटिंग्स कमांड से
 पहले env के रूप में: `BELKA_REPO=owner/belka-yggdrasil` (आपका फ़ोर्क),
-`BELKA_RELEASE=v2.40` (सबसे ताज़ा के बजाय कोई विशिष्ट संस्करण)।
+`BELKA_RELEASE=v2.54` (सबसे ताज़ा के बजाय कोई विशिष्ट संस्करण)।
 
 ### चरण 2. इंस्टॉलर आगे क्या करता है (क्रम से)
 

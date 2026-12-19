@@ -4163,11 +4163,14 @@ async function forceCheckUpdates() {
         if (!res.ok) throw new Error(await errorText(res));
         const info = await res.json();
         const parts = [];
-        if (info.server_update) parts.push(`Новая версия сервера: ${info.server_latest}`);
-        else parts.push(`Сервер актуален: ${info.server_local}`);
-        if (info.apk_update) parts.push(`Новая версия Android: ${info.apk_latest?.versionName || ''}`);
-        else if (info.apk_local) parts.push(`Android актуален: ${info.apk_local.versionName}`);
-        parts.push(`Токен GitHub: ${info.token ? 'настроен' : 'не задан (для приватного репозитория нужен)'}`);
+        // Подписи переводим по частям: строка целиком с подставленной версией
+        // не совпадает с ключом словаря и оставалась русской.
+        const tr = (key) => BelkaI18n.t(key);
+        if (info.server_update) parts.push(`${tr('Новая версия сервера:')} ${info.server_latest}`);
+        else parts.push(`${tr('Сервер актуален:')} ${info.server_local}`);
+        if (info.apk_update) parts.push(`${tr('Новая версия Android:')} ${info.apk_latest?.versionName || ''}`);
+        else if (info.apk_local) parts.push(`${tr('Android актуален:')} ${info.apk_local.versionName}`);
+        parts.push(`${tr('Токен GitHub:')} ${tr(info.token ? 'настроен' : 'не задан (для приватного репозитория нужен)')}`);
         if (status) status.textContent = parts.join(' · ');
     } catch (error) {
         if (status) status.textContent = String(error?.message || error);

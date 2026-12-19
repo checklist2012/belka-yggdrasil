@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 pub const GROUP_CAPACITY: i64 = 20;
 /// Слишком долгий grace заставлял web-script ждать минуту после обрыва,
 /// пока voice_signal и медиа молча отбрасывались для reconnecting-пира.
-pub const RECONNECT_GRACE: Duration = Duration::from_secs(12);
+pub const RECONNECT_GRACE: Duration = Duration::from_secs(30);
 
 struct Call {
     since: tokio::time::Instant,

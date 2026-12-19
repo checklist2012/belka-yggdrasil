@@ -5708,17 +5708,20 @@ async fn admin_install_update(
     if !std::path::Path::new(&script).exists() {
         return Err((StatusCode::NOT_FOUND, format!("Не найден скрипт обновления: {script}")));
     }
-    let out = tokio::time::timeout(
-        std::time::Duration::from_secs(180),
-        tokio::process::Command::new("sh").arg(&script).output(),
-    ).await.map_err(|_| (StatusCode::GATEWAY_TIMEOUT, "Обновление слишком долгое".to_string()))?
-     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if !out.status.success() {
-        return Err((StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Обновление не удалось: {}", String::from_utf8_lossy(&out.stderr).trim())));
+    // Апдейтер заменяет бинарник и перезапускает сервис. Если запускать его
+    // в том же процессе, systemd убьёт и сам скрипт — поэтому отделяемся и
+    // даём серверу спокойно ответить клиенту до начала замены файлов.
+    let safe = script.replace('\'', "'\\''");
+    let status = tokio::process::Command::new("sh")
+        .arg("-c")
+        .arg(format!("nohup sh -c 'sleep 2; sh \"{}\"' >/tmp/belka-install.log 2>&1 &", safe))
+        .status()
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if !status.success() {
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, "Не удалось запустить обновление".into()));
     }
-    Ok(Json(serde_json::json!({ "ok": true, "output": text })))
+    Ok(Json(serde_json::json!({ "ok": true, "output": "Обновление запущено" })))
 }
 
 async fn admin_update_check(

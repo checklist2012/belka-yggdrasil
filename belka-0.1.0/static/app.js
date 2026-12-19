@@ -1992,7 +1992,9 @@ async function joinServer(code, confirmed = false) {
 async function deleteConversationWithConfirm(id, label, what = 'диалог') {
     const action = await BelkaUI.modal({
         title: label,
-        body: `<p class="ui-text">Удалить ${what} безвозвратно? Сообщения и вся информация будут удалены с сервера у всех участников.</p>`,
+        body: `<p class="ui-text">${BelkaI18n.t(what === 'группу'
+            ? 'Удалить группу безвозвратно? Сообщения и вся информация будут удалены с сервера у всех участников.'
+            : 'Удалить диалог безвозвратно? Сообщения и вся информация будут удалены с сервера у всех участников.')}</p>`,
         actions: [
             { label: 'Отмена', value: null },
             { label: `Удалить ${what}`, value: 'delete', kind: 'danger' },

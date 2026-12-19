@@ -51,6 +51,12 @@ log "downloading $url"
 fetch "$url" > "$d/$ASSET"
 log "installing $ASSET"
 sh "$d/$ASSET" >> "$LOG_FILE" 2>&1 || { log "install failed"; exit 1; }
+# После установки актуального пакета чистим старые APK/версии на флешке,
+# чтобы уведомление об обновлении не показывало удалённые релизы.
+if [ -d /mnt/flash ]; then
+	find /mnt/flash -maxdepth 1 -type f \( -name '*.apk' -o -name 'android-latest.json' -o -name 'version.txt' -o -name '*.run' \) 		! -name 'belka.apk' ! -name 'android-latest.json' -delete 2>/dev/null || true
+	rm -rf /mnt/flash/updates /mnt/flash/belka-update* 2>/dev/null || true
+fi
 printf '%s' "$latest" > "$VERSION_FILE"
 log "updated to $latest"
 logger -t belka-updater "updated to $latest" 2>/dev/null || true

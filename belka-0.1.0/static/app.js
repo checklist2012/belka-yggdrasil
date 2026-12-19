@@ -308,6 +308,16 @@ function stopPolling() {
 // Обрабатывает событие реального времени, пришедшее по WebSocket.
 function handleEvent(ev) {
     switch (ev.type) {
+        case 'call_invite':
+            loadCallInvites();
+            toast(BelkaI18n.t('Приглашение в звонок на сервере'));
+            break;
+        case 'call_invite_accepted':
+            toast(BelkaI18n.t('Приглашение в звонок принято'));
+            break;
+        case 'call_declined':
+            toast(BelkaI18n.t('Приглашение в звонок отклонено'));
+            break;
         case 'presence':
             // Сервер рассылает presence и на свои  устройства: точка в панели
             // должна меняться даже если статус выставлен в другой вкладке.
@@ -1730,7 +1740,7 @@ function startSocialSync() {
         }
         // Свёрнутая вкладка списки не смотрит: не гоняем трафик и рендеры впустую.
         if (document.hidden) return;
-        Promise.all([loadServers(), loadRequests(), loadRoomInvites(), loadFriends(), loadConversations(), BelkaDirectory.refresh()]).catch(() => {});
+        Promise.all([loadServers(), loadRequests(), loadRoomInvites(), loadFriends(), loadConversations(), BelkaDirectory.refresh(), loadCallInvites()]).catch(() => {});
     }, 15_000);
 }
 
@@ -2128,6 +2138,64 @@ async function loadRoomInvites() {
                 if (!reply.ok) return;
                 await loadRoomInvites();
                 if (action === 'accept') await loadConversations();
+            };
+            actions.appendChild(button);
+        }
+        row.appendChild(actions);
+        list.appendChild(row);
+    }
+}
+
+
+async function loadCallInvites() {
+    const res = await api('/call-invites');
+    if (!res.ok) return;
+    const list = $('#call-invite-list');
+    if (!list) return;
+    list.replaceChildren();
+    const invites = await res.json();
+    for (const invite of invites) {
+        const row = document.createElement('div');
+        row.className = 'list-item';
+        const label = document.createElement('span');
+        label.className = 'label';
+        const text = {
+            en: '{inviter} invites you to a call in #{channel} on {server}',
+            zh: '{inviter} 邀请你加入 {server} 的语音频道 #{channel}',
+            hi: '{inviter} ने {server} के वॉइस चैनल #{channel} में कॉल के लिए आमंत्रित किया',
+            ru: '{inviter} зовёт в звонок #{channel} на сервере {server}',
+        }[BelkaI18n.lang] || '{inviter} invites you to a call in #{channel}';
+        label.textContent = text
+            .replace('{inviter}', invite.inviter_name)
+            .replace('{channel}', invite.channel_name)
+            .replace('{server}', invite.server_name);
+        row.appendChild(label);
+        const actions = document.createElement('span');
+        actions.className = 'actions';
+        for (const [action, title] of [['accept', BelkaI18n.t('Принять')], ['decline', BelkaI18n.t('Отклонить')]]) {
+            const button = document.createElement('button');
+            button.className = action === 'accept' ? 'btn-accept' : 'btn-decline';
+            button.title = title;
+            button.textContent = action === 'accept' ? '✓' : '✗';
+            button.onclick = async () => {
+                button.disabled = true;
+                const reply = await api(`/call-invites/${invite.id}/${action}`, 'POST');
+                if (!reply.ok) {
+                    toast(await errorText(reply), 'error');
+                    button.disabled = false;
+                    return;
+                }
+                await loadCallInvites();
+                if (action === 'decline') return;
+                // Принятие само вводит в сервер и голосовой канал.
+                const data = await reply.json().catch(() => ({}));
+                if (data.server_id) {
+                    await loadServers();
+                    const server = servers.find((item) => item.id === data.server_id);
+                    if (server) await selectServer(server);
+                    await loadConversations();
+                    if (data.voice_conversation_id) await joinVoiceChat(data.voice_conversation_id);
+                }
             };
             actions.appendChild(button);
         }
@@ -3032,7 +3100,7 @@ async function inviteRoomMember() {
         return;
     }
 
-    toast(`${username.trim()} добавлен(а) в группу`);
+    toast('Отправлено приглашение в группу!');
 }
 
 async function startDm(username) {
@@ -3313,10 +3381,20 @@ $('#voice-rec-send')?.addEventListener('click', () => { void finishVoiceRecord(t
 $('#btn-sidebar').onclick = () => $('.sidebar').classList.toggle('mobile-open');
 $('#voice-leave').onclick = () => leaveVoiceChat();
 $('#voice-invite').onclick = async () => {
-    const id = callConversationId;
+    const id = voiceConversationId ?? callConversationId;
     if (id === null || callState !== 'active') return;
     const username = (await BelkaUI.prompt({ title: 'Добавить друга в звонок', label: 'Ник друга', maxlength: 32 }))?.trim();
-    if (username && callConversationId === id) sendWsCommand({ type: 'call_add', conversation_id: id, username });
+    if (!username || (voiceConversationId ?? callConversationId) !== id) return;
+    if (activeServerId !== null) {
+        const found = await api('/users?query=' + encodeURIComponent(username));
+        const user = found.ok ? (await found.json()).find((item) => item.username === username) : null;
+        if (!user) { toast(BelkaI18n.t('Пользователь не найден'), 'error'); return; }
+        const res = await api('/call-invites', 'POST', { voice_conversation_id: id, to_user: user.id });
+        if (!res.ok) toast(await errorText(res), 'error');
+        else toast(BelkaI18n.t('Приглашение в группу!'));
+        return;
+    }
+    sendWsCommand({ type: 'call_add', conversation_id: id, username });
 };
 $('#voice-quick-leave').onclick = () => leaveVoiceChat();
 $('#voice-join-group').onclick = async () => { if (await ensureSecureContext()) startCall(); };

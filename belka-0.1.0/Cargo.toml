@@ -52,5 +52,9 @@ tokio-util = { version = "0.7", features = ["io"] }
 
 # Меньше размер бинаря и чуть быстрее старт: символы не нужны в проде.
 [profile.release]
+# Меньше бинарник без потери стабильности: panic оставляем unwind,
+# чтобы одна ошибочная задача не роняла весь сервер.
+opt-level = "z"
 strip = true
 lto = "thin"
+codegen-units = 1

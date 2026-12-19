@@ -109,6 +109,11 @@ fi
 # Android APK для самообновления: сервер отдаёт его из /mnt/flash/belka.apk.
 if [ -f "$HERE/belka.apk" ]; then
 	if [ -d /mnt/flash ] && [ -w /mnt/flash ]; then
+		# Убираем следы старых обновлений (2.40.1, 2.51 и т.п.): иначе сервер
+		# продолжал бы предлагать уже удалённые версии с флешки.
+		rm -f /mnt/flash/*.apk /mnt/flash/android-latest.json /mnt/flash/version.txt
+		rm -f /mnt/flash/*.run /mnt/flash/belka-*.new 2>/dev/null || true
+		rm -rf /mnt/flash/updates /mnt/flash/belka-update* 2>/dev/null || true
 		cp "$HERE/belka.apk" /mnt/flash/belka.apk
 		[ -f "$HERE/android-latest.json" ] && cp "$HERE/android-latest.json" /mnt/flash/android-latest.json
 		echo "Android APK for updates: /mnt/flash/belka.apk"

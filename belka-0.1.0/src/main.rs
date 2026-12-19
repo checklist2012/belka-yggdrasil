@@ -440,6 +440,27 @@ async fn main() {
         .await
         .unwrap();
 
+    // Приглашения в голосовой канал сервера: принимающий попадает и на
+    // сервер, и в сам канал, поэтому тип отдельный от приглашений в группу.
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS call_invites (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            server_id INTEGER NOT NULL,
+            voice_conversation_id INTEGER NOT NULL,
+            from_user INTEGER NOT NULL,
+            to_user INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at INTEGER NOT NULL
+        )",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("CREATE INDEX IF NOT EXISTS call_invites_target ON call_invites (to_user, status, id)")
+        .execute(&pool)
+        .await
+        .unwrap();
+
     // В старых выпусках публичное вступление пропускало каналы. Состав
     // сервера — источник прав; E2E использует восстановленный состав канала.
     sqlx::query(
@@ -690,56 +711,6 @@ async fn main() {
     // Патчноуты 2.15–2.19: кратко о релизах Android/сайта, добавляются один раз.
     for (version, title, body) in [
         (
-            "2.51",
-            "Логотип и спокойные реакции",
-            "Логотип заменён на минималистичный знак из одобренного наброска: одни глаза, нос и рот, отцентрированные и работающие через currentColor на всех темах. Реакции в звонке упрощены: кнопки остались, но перископная анимация разлетающихся сердечек убрана. Восстановлены семантические акценты звонка (красная трубка сброса).",
-        ),
-        (
-            "2.50",
-            "Новая белка и страница HTTPS",
-            "Логотип перерисован в мягком apple-стиле: круглая мордочка, большие глаза с бликами, маленький рот — тот же SVG на сайте, в уведомлениях и иконке Android. Страница HTTP→HTTPS на 8081 приведена к палитре и типографике Belka. Галочки в настройках и админке больше не нативные.",
-        ),
-        (
-            "2.49",
-            "Монохром и чистая геометрия",
-            "Палитры и акценты стали ближе к белому монохрому с лёгким оттенком при сохранении тёмного вайба; исправлен акцент на сайте при смене темы. Кнопки Android перестали быть сероватыми, аватарка сообщения увеличена, шрифт приведён к системному Helvetica-подобному, жирный текст в кнопках убран. Все SVG-иконки переведены в единый симметричный стиль без изменения логотипа; в квадратной теме исправлены аватарки и панель пользователя. Watch together приведён к Belka UI. Удалены мёртвый код и распутаны самые спагетти-места.",
-        ),
-        (
-            "2.48",
-            "Единая тема и зазоры",
-            "Вместо двух независимых выборов — одна тема: в каждой из 12 палитр фон и мягкий акцент уже подобраны друг к другу, отдельный круг цветов удалён. Кнопки стали менее кричащими. Увеличены зазоры между аватаркой и сообщением и внутри бабла вокруг реакций. SVG-иконки отцентрированы в кнопках и плитках и в скруглённой, и в квадратной геометрии.",
-        ),
-        (
-            "2.47",
-            "Вход, темы и стабильность",
-            "Исправлена «ошибка базы данных» при входе: поле display_name теперь имеет псевдоним в SQL, вход и WS/сигналинг звонков работают. 12 фоновых тем в три ряда с ярко выделенной выбранной; аватарка-эмодзи по центру бабла. Списки чатов и друзей открываются мгновенно из кэша и обновляются параллельно; убраны лишние запросы на пустой поиск и при presence. В звонках снова подсвечивается речь. Стабильность роутера: TLS-фронт не абортируется при panic, TCP keepalive 30 c режет мёртвые пиры, реперы висячих звонков и TTL-чистка лимитов, WAL-checkpoint и уборка старых IP раз в сутки; лимит файловых дескрипторов поднят до 4096.",
-        ),
-        (
-            "2.46",
-            "Цвета, аватарки и APK",
-            "Все поверхности и модалки подчиняются квадратной/скруглённой темы; цвета бэкграунда и кнопок динамические, добавлены CS-янтарный акцент и steam-зелёная тема. Аватарки-эмодзи — отдельные микробаблы рядом с сообщением, время внутри бабла. Чат внутри звонка удалён. APK из релиза belka-android теперь обязателен для .run; устранён спам «новая версия APK» при наличии актуального файла.",
-        ),
-        (
-            "2.45",
-            "Звук, списки и группа",
-            "Bluetooth hot-plug и принятие звонка теперь сразу переводят звук на гарнитуру (Android и сайт). Устранено «ц-ц-ц» в голосе Android: keepalive шлёт цифровую тишину.\nВосстановлены подписи и аватарки в списках чатов и друзей, счётчик непрочитанных корректно обнуляется. Добавление в группу — список друзей с аватарками; вебка увеличивается только локально.\n«Беседа» переименована в «группу», смена ника доступна раз в час, настройки сайта приведены к Belka UI.",
-        ),
-        (
-            "2.44",
-            "Звонки, никнеймы и обновления",
-            "Сообщения одного автора столбятся без привязки к минуте: ника сверху нет, время и дата — внизу бабла. Добавление друга в личный звонок превращает его в групповой и звонит приглашённому. Исправлено микрофон: WebRTC больше не глушит рабочий WS-релей без реального звука; повтор offer/ICE при потере сигнала; grace-окно 12 секунд; STUN по умолчанию.\nСмена ника отделена от логина — E2E и друзья не ломаются. Голосовое после прослушивания исчезает у всех. Кнопка обновления сама выбирает совместимый с сервером APK с роутера или GitHub. Убраны мёртвый гостевой код и неиспользуемые строки; README описаны как текущее состояние, а не патчноуты.",
-        ),
-        (
-            "2.43",
-            "Удаление и обновления",
-            "Публичный номер аккаунта теперь без дыр: после удаления пользователя номера следующих «съезжают», хотя внутренний id остаётся прежним (иначе ломаются E2E-ключи и сессии).\nПолное удаление: сервер чистит реакции, приглашения, блокировки, голосовые файлы и живые токены; кнопка «Проверить обновления» в Android снова скачивает APK с сервера; устранена ошибка, когда диалог обновления больше не открывался.\nДобавлено самоудаление аккаунта с паролем/TOTP в Android и на сайте, отзыв голосовых сообщений и удаление патчноутов.",
-        ),
-        (
-            "2.42",
-            "Стопки, реакции и тестеры",
-            "Android: сообщения одного автора в одну минуту собираются в стопку — ник, время и дата больше не повторяются в каждом сообщении. Клик по цитате ответа переносит к исходному сообщению. В меню реакций добавлены 👎, 👏 и 🤔; можно поставить до 10 разных реакций, свои выделены. Исправлена смена языка при частых переключениях и зазор между кнопками «+» и «позвонить». Файлообмен на Yggdrasil идёт напрямую от IP телефона, минуя встроенный yggstack.\nСайт: список участников группы больше не пропадает при повторном открытии чата; цитаты ответов кликабельны; реакции поддерживают несколько эмодзи и эмодзи 👎.\nДобавлен значок «Тестер» и кнопка выдачи в админском меню Android и сайта. HTTP-страница на 8081 оформлена в акцентах и с логотипом Belka. Обновлена документация и исправлен установщик.",
-        ),
-        (
             "2.15",
             "Обновления в приложении",
             "Появилась проверка обновлений: Настройки → Обновления.\nПриложение само скачивает и ставит новую версию.\nНа сайте — кнопка «Мастерская» со ссылкой на Android-клиент.",
@@ -760,19 +731,9 @@ async fn main() {
             "Исправлен hover интерфейса звонка при демонстрации экрана.\nСигналинг стал легче: меньше трафика и нагрузки.\nУскорена передача кадров видео.",
         ),
         (
-            "2.41",
-            "Приглашения, история и интерфейс",
-            "В Android входящие заявки в друзья и приглашения в групповые беседы отображаются отдельными виджетами в соответствующих разделах. Участники групп видны в списке чатов; ответы «принять/отклонить» убирают приглашение из виджета. Удалён дублирующий пункт удаления сервера и показ технического ранга роли. История чата загружается автоматически при прокрутке вверх; сообщения одного автора собираются в стопку, время и датапоказываются внизу. Информер HTTP объясняет, зачем для WebRTC и защищённого WebSocket (WSS) нужен HTTPS.",
-        ),
-        (
-            "2.40.1",
-            "Исправления APK и реакций",
-            "Установщик всегда кладёт Android APK в каталог обновлений сервера, копирует его на смонтированную флешку и синхронизирует APK при позднем подключении USB. Меню реакций теперь оформлено в стиле Belka, кнопки не выходят за пределы окна; «Копировать» и «Ответить» доступны в контекстном меню.",
-        ),
-        (
             "2.40",
-            "Приглашения, реакции и статусы",
-            "Добавлены приглашения в групповые беседы с подтверждением, участники групп, реакции и статусы присутствия. В Android исправлен выбор Bluetooth-аудио во время звонка, добавлены быстрые действия для приглашений и звонков.",
+            "Приглашения, темы и безопасность",
+            "Приглашение в группу теперь честно говорит «Отправлено приглашение в группу!» — человек попадёт в группу только после принятия. Три темы (коричневая, зелёная, синяя) и единый стиль иконок сайта и Android. Время сообщения дополнено датой (18.12.26), точки присутствия и статус «невидимка» синхронизируются между устройствами. Файлы заливаются только на GoFile с предупреждением до загрузки. Сайт получил CSP, безопасные куки и защиту от открытого редиректа; исправлена локализация статуса «Тестер». Уведомления об удалённых версиях и старые APK на роутере убираются автоматически.",
         ),
         (
             "2.39",
@@ -862,7 +823,7 @@ async fn main() {
         (
             "2.23",
             "Инстансы и файловый обмен",
-            "После выбора сети можно выбрать конкретный сервер — список приходит сам, можно добавить свой.\nВыбор инстанса — именно для нативных клиентов: в веб-версии открой адрес своего инстанса в браузере.\nФайлообмен: основной GoFile, запасной Filebin, старые сервисы убраны.\nИсправлено соединение звонка после ответа при обрывах связи.",
+            "После выбора сети можно выбрать конкретный сервер — список приходит сам, можно добавить свой.\nВыбор инстанса — именно для нативных клиентов: в веб-версии открой адрес своего инстанса в браузере.\nФайлообмен: только GoFile, старые сервисы убраны.\nИсправлено соединение звонка после ответа при обрывах связи.",
         ),
         (
             "2.22",
@@ -899,12 +860,23 @@ async fn main() {
         .unwrap();
     }
 
+    // Патчноуты удалённых релизов (2.41–2.51) оставались в базе и показывали
+    // «доступно обновление» даже после того, как релизы исчезли с GitHub.
+    let stored_versions: Vec<String> = sqlx::query_scalar("SELECT version FROM patch_notes")
+        .fetch_all(&pool).await.unwrap_or_default();
+    for version in stored_versions {
+        if version_tuple(&version).is_some_and(|value| value > (2, 40, 0)) {
+            sqlx::query("DELETE FROM patch_notes WHERE version = ?")
+                .bind(version).execute(&pool).await.unwrap();
+        }
+    }
+
     // Уточнение формулировки 2.23 уже на живых базах (админские правки не трогаем):
     // выбор инстанса — функция нативных клиентов, на вебе инстанс открывается по URL.
     sqlx::query(
         "UPDATE patch_notes SET body = ? WHERE version = '2.23' AND updated_by = 'Belka' AND body LIKE '%выбрать конкретный сервер%'",
     )
-    .bind("После выбора сети можно выбрать конкретный сервер — список приходит сам, можно добавить свой.\nВыбор инстанса — именно для нативных клиентов: в веб-версии открой адрес своего инстанса в браузере.\nФайлообмен: основной GoFile, запасной Filebin, старые сервисы убраны.\nИсправлено соединение звонка после ответа при обрывах связи.")
+    .bind("После выбора сети можно выбрать конкретный сервер — список приходит сам, можно добавить свой.\nВыбор инстанса — именно для нативных клиентов: в веб-версии открой адрес своего инстанса в браузере.\nФайлообмен: только GoFile, старые сервисы убраны.\nИсправлено соединение звонка после ответа при обрывах связи.")
     .execute(&pool)
     .await
     .unwrap();
@@ -1008,6 +980,9 @@ async fn main() {
         .route("/room-invites", get(list_room_invites))
         .route("/room-invites/{id}/accept", post(accept_room_invite))
         .route("/room-invites/{id}/decline", post(decline_room_invite))
+        .route("/call-invites", get(list_call_invites).post(create_call_invite))
+        .route("/call-invites/{id}/accept", post(accept_call_invite))
+        .route("/call-invites/{id}/decline", post(decline_call_invite))
         .route("/dm", post(start_dm))
         .route("/conversations", get(list_conversations))
         .route("/conversations/{id}/members", get(list_conversation_members))
@@ -4350,6 +4325,184 @@ async fn decline_room_invite(
     Ok(StatusCode::OK)
 }
 
+
+// ============================================================
+// Приглашения в голосовой канал сервера
+// ============================================================
+
+#[derive(Serialize)]
+struct CallInvite {
+    id: i64,
+    server_id: i64,
+    voice_conversation_id: i64,
+    server_name: String,
+    channel_name: String,
+    inviter_name: String,
+    created_at: i64,
+}
+
+#[derive(Deserialize)]
+struct CallInviteRequest {
+    voice_conversation_id: i64,
+    to_user: i64,
+}
+
+async fn list_call_invites(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<CallInvite>>, (StatusCode, String)> {
+    let (user_id, _) = current_user(&headers, &state.pool).await?;
+    let rows = sqlx::query_as::<_, (i64, i64, i64, String, String, String, i64)>(
+        "SELECT i.id, i.server_id, i.voice_conversation_id, s.name, c.name,
+                COALESCE(NULLIF(u.display_name, ''), u.username), i.created_at
+         FROM call_invites i
+         JOIN servers s ON s.id = i.server_id
+         JOIN conversations c ON c.id = i.voice_conversation_id
+         JOIN users u ON u.id = i.from_user
+         WHERE i.to_user = ? AND i.status = 'pending'
+         ORDER BY i.id DESC",
+    )
+    .bind(user_id)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(db_err)?;
+    Ok(Json(rows.into_iter().map(
+        |(id, server_id, voice_conversation_id, server_name, channel_name, inviter_name, created_at)| {
+            CallInvite { id, server_id, voice_conversation_id, server_name, channel_name, inviter_name, created_at }
+        },
+    ).collect()))
+}
+
+async fn create_call_invite(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<CallInviteRequest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let (from, _) = current_user(&headers, &state.pool).await?;
+    let channel: Option<(i64, String)> = sqlx::query_as(
+        "SELECT server_id, name FROM conversations
+         WHERE id = ? AND server_id IS NOT NULL AND channel_type = 'voice'",
+    )
+    .bind(req.voice_conversation_id)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(db_err)?;
+    let Some((server_id, channel_name)) = channel else {
+        return Err(bad_request("Канал для звонка не найден"));
+    };
+    let is_member: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM server_members WHERE server_id = ? AND user_id = ?)",
+    )
+    .bind(server_id).bind(from)
+    .fetch_one(&state.pool).await.map_err(db_err)?;
+    if !is_member {
+        return Err(forbidden("Только участник сервера может звать в его голосовой канал"));
+    }
+    if req.to_user == from {
+        return Err(bad_request("Нельзя звать самого себя"));
+    }
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM users WHERE id = ?)",
+    ).bind(req.to_user).fetch_one(&state.pool).await.map_err(db_err)?;
+    if !exists {
+        return Err(bad_request("Пользователь не найден"));
+    }
+    let pending: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM call_invites WHERE server_id = ? AND voice_conversation_id = ?
+         AND from_user = ? AND to_user = ? AND status = 'pending')",
+    )
+    .bind(server_id).bind(req.voice_conversation_id).bind(from).bind(req.to_user)
+    .fetch_one(&state.pool).await.map_err(db_err)?;
+    let id: i64 = if pending {
+        sqlx::query_scalar(
+            "SELECT id FROM call_invites WHERE server_id = ? AND voice_conversation_id = ?
+             AND from_user = ? AND to_user = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",
+        )
+        .bind(server_id).bind(req.voice_conversation_id).bind(from).bind(req.to_user)
+        .fetch_one(&state.pool).await.map_err(db_err)?
+    } else {
+        sqlx::query(
+            "INSERT INTO call_invites (server_id, voice_conversation_id, from_user, to_user, status, created_at)
+             VALUES (?, ?, ?, ?, 'pending', ?)",
+        )
+        .bind(server_id).bind(req.voice_conversation_id).bind(from).bind(req.to_user)
+        .bind(now_ts()).execute(&state.pool).await.map_err(db_err)?;
+        sqlx::query_scalar("SELECT last_insert_rowid()")
+            .fetch_one(&state.pool).await.map_err(db_err)?
+    };
+    broadcast(&state.tx, vec![req.to_user], serde_json::json!({
+        "type": "call_invite",
+        "data": {
+            "invite_id": id, "server_id": server_id,
+            "voice_conversation_id": req.voice_conversation_id,
+            "from_user": from, "channel_name": channel_name
+        }
+    }));
+    Ok(Json(serde_json::json!({ "ok": true, "id": id })))
+}
+
+async fn accept_call_invite(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(invite_id): Path<i64>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let (user_id, _) = current_user(&headers, &state.pool).await?;
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await.map_err(db_err)?;
+    let invite: Option<(i64, i64, i64)> = sqlx::query_as(
+        "SELECT server_id, voice_conversation_id, from_user FROM call_invites
+         WHERE id = ? AND to_user = ? AND status = 'pending'",
+    )
+    .bind(invite_id).bind(user_id).fetch_optional(&mut *tx).await.map_err(db_err)?;
+    let Some((server_id, voice_conversation_id, from_user)) = invite else {
+        return Err((StatusCode::NOT_FOUND, "Приглашение не найдено".into()));
+    };
+    add_server_member(&mut tx, server_id, user_id).await?;
+    sqlx::query("UPDATE call_invites SET status = 'accepted' WHERE id = ?")
+        .bind(invite_id).execute(&mut *tx).await.map_err(db_err)?;
+    let server_name: String = sqlx::query_scalar("SELECT name FROM servers WHERE id = ?")
+        .bind(server_id).fetch_one(&mut *tx).await.map_err(db_err)?;
+    let channel_name: String = sqlx::query_scalar("SELECT name FROM conversations WHERE id = ?")
+        .bind(voice_conversation_id).fetch_one(&mut *tx).await.map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+
+    let audience: Vec<i64> = sqlx::query_scalar("SELECT user_id FROM server_members WHERE server_id = ?")
+        .bind(server_id).fetch_all(&state.pool).await.unwrap_or_default();
+    broadcast(&state.tx, audience, serde_json::json!({
+        "type": "server_roster_changed", "data": { "server_id": server_id }
+    }));
+    broadcast(&state.tx, vec![from_user], serde_json::json!({
+        "type": "call_invite_accepted",
+        "data": { "invite_id": invite_id, "user_id": user_id, "server_id": server_id,
+                  "voice_conversation_id": voice_conversation_id }
+    }));
+    publish_presence(&state, user_id).await;
+    Ok(Json(serde_json::json!({
+        "ok": true, "server_id": server_id, "voice_conversation_id": voice_conversation_id,
+        "server_name": server_name, "channel_name": channel_name
+    })))
+}
+
+async fn decline_call_invite(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(invite_id): Path<i64>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let (user_id, _) = current_user(&headers, &state.pool).await?;
+    let from_user: Option<i64> = sqlx::query_scalar(
+        "SELECT from_user FROM call_invites WHERE id = ? AND to_user = ? AND status = 'pending'",
+    )
+    .bind(invite_id).bind(user_id).fetch_optional(&state.pool).await.map_err(db_err)?;
+    let Some(from_user) = from_user else {
+        return Err((StatusCode::NOT_FOUND, "Приглашение не найдено".into()));
+    };
+    sqlx::query("UPDATE call_invites SET status = 'declined' WHERE id = ?")
+        .bind(invite_id).execute(&state.pool).await.map_err(db_err)?;
+    broadcast(&state.tx, vec![from_user], serde_json::json!({
+        "type": "call_declined", "data": { "invite_id": invite_id, "user_id": user_id }
+    }));
+    Ok(StatusCode::OK)
+}
+
 // ============================================================
 // Личные сообщения (DM)
 // ============================================================
@@ -5492,7 +5645,7 @@ fn instances_file_cached(
 
 /// Версия этого сервера. Поддерживать вровень с релизом (тот же номер,
 /// что у Android versionName), сверяется в /admin/update-check.
-const SERVER_VERSION: &str = "2.39";
+const SERVER_VERSION: &str = "2.40";
 
 fn version_tuple(text: &str) -> Option<(u64, u64, u64)> {
     let clean = text.trim().trim_start_matches('v');
@@ -5599,13 +5752,16 @@ async fn admin_update_check(
     } else {
         "checklist2012/belka-yggdrasil"
     };
+    // Ключ кэша включает текущую версию: после апгрейда старый ответ с
+    // «доступна версия 2.51» не может долго жить в памяти сервера.
+    let cache_key = format!("{server_repo}@{SERVER_VERSION}");
     let cached = cache
         .lock()
         .ok()
         .and_then(|slot| slot.clone())
-        .filter(|(at, _, _, _)| {
+        .filter(|(at, key, _, _)| {
             let force = query.get("force").is_some_and(|v| v == "1");
-            !force && at.elapsed() < TTL
+            !force && at.elapsed() < TTL && key == &cache_key
         });
     let (apk_latest, server_latest) = match cached {
         Some((_, _, apk, server)) => (apk, server),
@@ -5642,7 +5798,7 @@ async fn admin_update_check(
                 .and_then(|r| r.get("tag_name").and_then(|t| t.as_str()).map(str::to_string))
                 .unwrap_or_default();
             if let Ok(mut slot) = cache.lock() {
-                *slot = Some((Instant::now(), server_repo.to_string(), apk_latest.clone(), server_latest.clone()));
+                *slot = Some((Instant::now(), cache_key.clone(), apk_latest.clone(), server_latest.clone()));
             }
             (apk_latest, server_latest)
         }

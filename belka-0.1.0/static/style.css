@@ -2372,18 +2372,32 @@ button:disabled {
 .voice-status-text { font-size: 12px; color: var(--muted); }
 .voice-played { opacity: .65; }
 
-/* Belka 2.42: иконки в композере не должны раздуваться до ширины текстовых
-   кнопок и наезжать на соседние элементы (в том числе на «Позвонить»). */
-.composer { gap: 12px; }
-#btn-attach, #btn-voice {
-    min-width: 40px;
-    width: 40px;
-    flex: 0 0 40px;
-    padding: 6px;
+/* Квадратные иконки-кнопки как в Android: одинаковый размер, зазоры и
+   аккуратно подкрашенные SVG — ничего не склеивается и не наезжает. */
+.composer { gap: 8px; }
+#btn-attach, #btn-voice, #btn-send {
+    min-width: 48px;
+    width: 48px;
+    height: 48px;
+    flex: 0 0 48px;
+    padding: 0;
+    margin-left: 6px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
 }
+#btn-attach svg, #btn-voice svg, #btn-send svg {
+    width: 21px;
+    height: 21px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: color-mix(in srgb, var(--text) 90%, var(--accent));
+}
+#btn-send, #btn-send svg { color: var(--accent-ink); }
+#btn-send svg { stroke: var(--accent-ink); }
 .chat-tools { column-gap: 12px; }
 #room-invite { margin-left: 6px; }
 /* Сообщения одного автора в минуту — одна стопка без повтора ника/даты. */

@@ -731,12 +731,6 @@ async fn main() {
             "Исправлен hover интерфейса звонка при демонстрации экрана.\nСигналинг стал легче: меньше трафика и нагрузки.\nУскорена передача кадров видео.",
         ),
         (
-            "2.56.1",
-            "Звук уведомлений",
-            "Звук уведомления о сообщении больше не проигрывается при отправке своего сообщения — только когда пишут другие. То же для заявки в друзья: звук только если заявка пришла вам.
-",
-        ),
-        (
             "2.56",
             "Звонки и админка",
             "Приглашение в звонок на сервере приходит как настоящий входящий звонок: экран «тебе звонят», рингтон и кнопки принять/отклонить — в сайтовой и Android-версии. Лишний пункт в главном меню убран. Заголовок раздела админских обновлений исправлен с «Limits & cleanup». Скриншоты сайта пересняты.
@@ -888,7 +882,7 @@ async fn main() {
     let stored_versions: Vec<String> = sqlx::query_scalar("SELECT version FROM patch_notes")
         .fetch_all(&pool).await.unwrap_or_default();
     for version in stored_versions {
-        if version_tuple(&version).is_some_and(|value| value > (2, 56, 1)) {
+        if version_tuple(&version).is_some_and(|value| value > (2, 56, 0)) {
             sqlx::query("DELETE FROM patch_notes WHERE version = ?")
                 .bind(version).execute(&pool).await.unwrap();
         }
@@ -5672,7 +5666,7 @@ fn instances_file_cached(
 
 /// Версия этого сервера. Поддерживать вровень с релизом (тот же номер,
 /// что у Android versionName), сверяется в /admin/update-check.
-const SERVER_VERSION: &str = "2.56.1";
+const SERVER_VERSION: &str = "2.56";
 
 fn version_tuple(text: &str) -> Option<(u64, u64, u64)> {
     let clean = text.trim().trim_start_matches('v');

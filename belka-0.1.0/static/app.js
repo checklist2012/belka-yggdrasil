@@ -417,10 +417,11 @@ function handleEvent(ev) {
             break;
         case 'message':
             conversationActivity.set(ev.data.conversation_id, ev.data.created_at || Date.now() / 1000);
-            // Приводим к числам: сервер шлёт число, а myId мог остаться
-            // строкой после восстановления сессии — из-за этого звук
-            // проигрывался даже на собственном сообщении.
-            if (Number(ev.data.from_user) !== Number(myId)) {
+            // Сервер присылает поле user_id (не from_user): старая проверка
+            // сравнивала undefined и проигрывала звук даже на своём сообщении
+            // в личке, группе и текстовом канале.
+            const sender = Number(ev.data.user_id ?? ev.data.from_user);
+            if (Number.isFinite(sender) && sender !== Number(myId)) {
                 BelkaSounds.notify();
                 showMessageNotification(ev.data);
             }

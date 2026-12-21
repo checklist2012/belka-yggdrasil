@@ -10,13 +10,12 @@ TLS_PROG=/usr/sbin/belka-tlswrap
 TLS_DIR=/etc/belka/tls
 
 start_service() {
-	local enabled data http_port backend_port https_addr https_port ice turn_bind ip lan_device lan_ips turn_source bootstrap attachment_quota
+	local enabled data http_port backend_port https_addr https_port ice turn_bind ip lan_device lan_ips turn_source bootstrap
 
 	config_load belka
 	config_get_bool enabled main enabled 1
 	[ "$enabled" -eq 1 ] || return 0
 	config_get data      main data       '/etc/belka/data'
-	config_get attachment_quota main attachment_quota_bytes 33554432
 	config_get http_port main http_port  '8081'
 	config_get https_addr main https_addr ':8443'
 	config_get backend_port main backend_port '18081'
@@ -60,7 +59,6 @@ start_service() {
 	procd_set_param env "BELKA_ADDR=127.0.0.1:$backend_port" "BELKA_DATA_DIR=$data" \
 		"BELKA_SECURE_COOKIE=1" "BELKA_REDIRECT_ADDR=[::]:$http_port" "BELKA_HTTPS_PORT=$https_port" \
 		"BELKA_ICE_SERVERS=$ice" "BELKA_BOOTSTRAP_CODE=$bootstrap" \
-		"BELKA_ATTACHMENT_QUOTA_BYTES=$attachment_quota" \
 		"BELKA_TURN_BIND=$turn_bind" "BELKA_TURN_TLS_SOURCE=$turn_source"
 	procd_set_param respawn 3600 5 5
 	procd_set_param stderr 1

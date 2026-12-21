@@ -2800,7 +2800,6 @@ function callMessageElement(m) {
 function messageElement(m) {
     if (m && m.system && m.system.kind === 'call') return callMessageElement(m);
     const voice = parseVoiceMarker(m.text);
-    const file = window.BelkaFiles?.card(m.text);
     const own = m.user_id === myId;
     const div = document.createElement('div');
     div.className = 'message' + (own ? ' own' : '') + (bulkRendering ? ' no-anim' : '');
@@ -2811,7 +2810,7 @@ function messageElement(m) {
     div.innerHTML = `
         <div class="message-row">
             <span class="message-avatar">${escapeHtml(m.avatar_emoji || '')}</span>
-            <div class="msg-body"><div class="bubble">${escapeHtml(voice ? 'Голосовое сообщение' : file?.id ? `📎 ${file.name}` : m.text)}</div></div>
+            <div class="msg-body"><div class="bubble">${escapeHtml(voice ? 'Голосовое сообщение' : m.text)}</div></div>
         </div>
     `;
     const bubbleEl = div.querySelector('.bubble');
@@ -2845,8 +2844,8 @@ function messageElement(m) {
     (div.querySelector('.msg-body') || div).prepend(author);
     if (voice) appendVoiceCards(div, voice, own);
     else {
-        if (!file?.id) appendInviteCards(div, m.text);
-        if (file) appendFileCards(div, file);
+        appendInviteCards(div, m.text);
+        appendFileCards(div, m.text);
     }
     if (m.reactions?.length) renderMessageReactions(div, m.reactions);
     div.oncontextmenu = (event) => {
@@ -2858,8 +2857,7 @@ function messageElement(m) {
 
 async function messageContextMenu(messageEl, m) {
     const voice = parseVoiceMarker(m.text);
-    const file = window.BelkaFiles?.card(m.text);
-    const text = voice ? 'Голосовое сообщение' : file?.id ? `📎 ${file.name}` : m.text;
+    const text = voice ? 'Голосовое сообщение' : m.text;
     const actions = [
         { label: BelkaI18n.t('Ответить'), value: 'reply' },
         { label: BelkaI18n.t('Копировать сообщение'), value: 'copy' },
@@ -3138,31 +3136,14 @@ function appendInviteCards(message, text) {
 // Карточка полученного файла — как у инвайтов: имя, предупреждение
 // всегда на виду, кнопки «Открыть» (только если браузер умеет показать)
 // и «Скачать». Ссылки на неизвестные сайты карточку не получают.
-function appendFileCards(message, info) {
+function appendFileCards(message, text) {
+    const info = window.BelkaFiles?.card(text);
+    if (!info) return;
     const card = document.createElement('div');
     card.className = 'file-card';
     const name = document.createElement('div');
     name.className = 'file-card-name';
     name.textContent = `📎 ${info.name}${info.sizeText ? ` (${info.sizeText})` : ''}`;
-    if (info.id) {
-        message.querySelector('.bubble')?.remove();
-        const download = document.createElement('button');
-        download.type = 'button';
-        download.textContent = 'Скачать';
-        download.onclick = async () => {
-            download.disabled = true;
-            const session = cryptoSession;
-            const room = activeConversationId;
-            try {
-                await BelkaFiles.download(info, () => cryptoSession === session && activeConversationId === room);
-            } catch (error) {
-                if (cryptoSession === session && activeConversationId === room) toast(error.message, 'error');
-            } finally { download.disabled = false; }
-        };
-        card.append(name, download);
-        (message.querySelector('.msg-body') || message).append(card);
-        return;
-    }
     const warn = document.createElement('p');
     warn.className = 'file-card-warn';
     warn.textContent = '⚠ Не открывайте файлы от незнакомых людей — они могут содержать вирусы. '
@@ -3390,18 +3371,38 @@ async function syncDmBlockButton(conversationId) {
     }
 }
 
-async function postEncryptedMessage(session, conversationId, text, voiceId = null, attachmentId = null) {
+async function postEncryptedMessage(session, conversationId, text, voiceId = null) {
     BelkaSounds.suppressOwn();
     const members = await conversationKeys(conversationId);
     const payload = await BelkaCrypto.encrypt(session, conversationId, text, members);
     if (cryptoSession !== session) throw new Error('Сеанс завершён');
-    const data = { payload };
-    if (voiceId !== null) data.voice_id = voiceId;
-    if (attachmentId !== null) data.attachment_id = attachmentId;
-    const res = await api(`/conversations/${conversationId}/messages`, 'POST', data);
+    const res = await api(`/conversations/${conversationId}/messages`, 'POST',
+        voiceId === null ? { payload } : { payload, voice_id: voiceId });
     if (res.status === 429) refreshMessageMute();
     if (!res.ok) throw new Error(await errorText(res));
     return res.json();
+}
+
+async function sendEncryptedText(text, voiceId = null) {
+    if (activeConversationId === null || textMuteUntil > Date.now()) return;
+    BelkaSounds.suppressOwn();
+    const conversationId = activeConversationId;
+    const session = cryptoSession;
+    const isCurrent = () => activeConversationId === conversationId && cryptoSession === session;
+    sending.add(conversationId);
+    updateComposer();
+    $('#message-status').textContent = '';
+    try {
+        const message = await postEncryptedMessage(session, conversationId, text, voiceId);
+        if (isCurrent()) appendLiveMessage(message);
+        else await loadConversations();
+    } catch (e) {
+        if (isCurrent()) $('#message-status').textContent = e.message;
+    } finally {
+        sending.delete(conversationId);
+        updateComposer();
+        if (conversationId === activeConversationId) markActiveConversationRead();
+    }
 }
 
 async function createRoom() {
@@ -3610,44 +3611,25 @@ $('#totp-dialog').onclose = () => {
     $('#totp-seed').textContent = '';
 };
 $('#btn-send').onclick = sendMessage;
-let attachmentDestination = null;
+// На Yggdrasil-сборке кнопка файла вырезана из разметки: там файлообмен
+// недоступен по сети, и привязки не должны падать на её отсутствии.
 const attachButton = $('#btn-attach');
 if (attachButton) attachButton.onclick = () => {
     if (activeConversationId === null || textMuteUntil > Date.now()) return;
     $('#message-status').textContent = '';
-    attachmentDestination = { room: activeConversationId, session: cryptoSession, generation: conversationGeneration };
     $('#file-input').click();
 };
 $('#file-input')?.addEventListener('change', async (event) => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    const destination = attachmentDestination;
-    attachmentDestination = null;
-    if (!file || !window.BelkaFiles || !destination) return;
-    const { room, session, generation } = destination;
-    const current = () => room === activeConversationId && session === cryptoSession && generation === conversationGeneration;
-    if (!current() || sending.has(room) || textMuteUntil > Date.now()) return;
+    if (!file || !window.BelkaFiles || activeConversationId === null) return;
     const status = $('#message-status');
-    let uploaded = null;
-    sending.add(room);
-    updateComposer();
     try {
-        uploaded = await BelkaFiles.upload(room, file, current, (percent) => {
-            if (current()) status.textContent = `Загрузка… ${percent}%`;
-        });
-        if (!current()) return;
-        const message = await postEncryptedMessage(session, room, JSON.stringify(uploaded), null, uploaded['belka-file-v1']);
-        uploaded = null;
-        if (current()) {
-            status.textContent = '';
-            await appendLiveMessage(message);
-        }
+        const uploaded = await BelkaFiles.upload(file, (text) => { status.textContent = text; });
+        status.textContent = '';
+        await sendEncryptedText(BelkaFiles.messageText(file, uploaded.url));
     } catch (error) {
-        if (current()) status.textContent = error.message;
-    } finally {
-        if (uploaded && session === cryptoSession) void BelkaFiles.cancel(uploaded['belka-file-v1']);
-        sending.delete(room);
-        updateComposer();
+        status.textContent = error.message;
     }
 });
 // ── Голосовые сообщения (только личка, до 30 секунд, Opus 32 кбит/с) ──

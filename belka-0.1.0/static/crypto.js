@@ -240,13 +240,19 @@ const BelkaCrypto = (() => {
         return open(key, packet.subarray(9, 21), packet.subarray(21), 'call-media', room, from, to, kind);
     }
 
-    async function sealBlob(kind, bytes) {
+    function newBlobKey() {
         const raw = random(32);
+        try { return encode(raw); }
+        finally { raw.fill(0); }
+    }
+
+    async function sealBlob(kind, bytes, encodedKey = newBlobKey()) {
+        const raw = decode(encodedKey);
         const iv = random(12);
         try {
             const key = await crypto.subtle.importKey('raw', raw, aes, false, ['encrypt']);
             const ciphertext = await seal(key, iv, bytes, 'blob-v1', kind);
-            return { key: encode(raw), packet: new Blob([iv, ciphertext]) };
+            return { key: encodedKey, packet: new Blob([iv, ciphertext]) };
         } finally { raw.fill(0); }
     }
 
@@ -259,5 +265,5 @@ const BelkaCrypto = (() => {
         } finally { raw.fill(0); }
     }
 
-    return { credentials, unlock, fingerprint, encrypt, decrypt, remember, recall, forget, pairKey, sealMedia, openMedia, sealBlob, openBlob };
+    return { credentials, unlock, fingerprint, encrypt, decrypt, remember, recall, forget, pairKey, sealMedia, openMedia, newBlobKey, sealBlob, openBlob };
 })();

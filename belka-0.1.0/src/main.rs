@@ -37,6 +37,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 mod web;
 mod voice_relay;
 mod voice_media;
+mod attachments;
 mod calls;
 mod history;
 #[cfg(feature = "watch")]
@@ -565,6 +566,7 @@ async fn main() {
             .fetch_all(&pool)
             .await
             .unwrap();
+    attachments::init(&pool).await.expect("initialize encrypted attachments");
     if !message_columns.iter().any(|name| name == "payload") {
         sqlx::query("ALTER TABLE messages RENAME COLUMN text TO payload")
             .execute(&pool)
@@ -1086,6 +1088,9 @@ async fn main() {
         .route("/invites/{code}", get(preview_server_invite))
         .route("/invites/{code}/join", post(join_server_invite))
         .route("/conversations/{id}/keys", get(list_conversation_keys))
+        .route("/conversations/{id}/attachments", post(attachments::start))
+        .route("/attachments/{id}", delete(attachments::cancel))
+        .route("/attachments/{id}/{idx}", get(attachments::download).put(attachments::upload))
         .route("/voice-messages", post(upload_voice_message))
         .route("/voice-messages/{id}", get(download_voice_message).delete(delete_voice_message))
         .route("/voice-messages/{id}/listened", post(mark_voice_listened))
@@ -5212,6 +5217,8 @@ struct SendMessageRequest {
     // сообщение чата удалить после прослушивания (сам payload зашифрован).
     #[serde(default)]
     voice_id: Option<i64>,
+    #[serde(default)]
+    attachment_id: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -6759,6 +6766,9 @@ async fn send_message(
     .map_err(db_err)?;
     let id = result.last_insert_rowid();
     // Непрочитанные для всех остальных участников беседы.
+    if let Some(attachment_id) = req.attachment_id {
+        attachments::link(&mut tx, attachment_id, conversation_id, user_id, id).await?;
+    }
     for (member_id,) in &recipients {
         if *member_id != user_id {
             sqlx::query(

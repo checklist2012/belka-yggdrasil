@@ -196,10 +196,10 @@ footer a:hover{color:var(--text)}
   <h2 data-i18n="how.h2">Как это обходит блокировки</h2>
   <p class="lead" data-i18n="how.lead">Связка «Yggdrasil-инстанс + аккаунт на нём»: регистрация и всё общение идут не через обычные домены и IP, а через mesh-сеть.</p>
   <ol class="steps">
-    <li data-i18n-html="step1"><b>Yggdrasil-инстанс.</b> Сервер Belka живёт внутри Yggdrasil — на роутере, ПК или у друга. Без публичного IP, домена и проброса портов.</li>
-    <li data-i18n-html="step2"><b>Регистрация и аккаунт.</b> После регистрации на инстансе вход, чаты, серверы, звонки и экран идут на его Yggdrasil-адрес.</li>
+    <li data-i18n-html="step1"><b>Yggdrasil-инстанс.</b> Сервер Belka работает внутри Yggdrasil на роутере с OpenWrt. Можно пользоваться готовым инстансом или поднять свой — без публичного IP, домена и проброса портов.</li>
+    <li data-i18n-html="step2"><b>Регистрация и аккаунт.</b> После регистрации на инстансе вход, чаты, серверы, звонки и демонстрация экрана работают через Yggdrasil — обычные домены и IP не используются.</li>
     <li data-i18n-html="step3"><b>SNI-подмена на vk.ru.</b> Соединения с пирами Yggdrasil — это TLS с <code>?sni=vk.ru</code>: фильтры видят обычный vk.ru и пропускают, а внутри — зашифрованный mesh-трафик, а не VK.</li>
-    <li data-i18n-html="step4"><b>Встроенная нода.</b> Клиенты на Android, ПК и роутере сами поднимают yggstack и находят пиров. VPN-профиль не нужен.</li>
+    <li data-i18n-html="step4"><b>Встроенный Yggdrasil.</b> В клиентах для Android, ПК и роутера Yggdrasil уже внутри — ничего не нужно скачивать, настраивать и включать VPN.</li>
   </ol>
 </section>
 
@@ -319,10 +319,10 @@ const I18N = {
     "btn.tryNote": "clearnet-версия, не Yggdrasil-based",
     "how.h2": "Как это обходит блокировки",
     "how.lead": "Связка «Yggdrasil-инстанс + аккаунт на нём»: регистрация и всё общение идут не через обычные домены и IP, а через mesh-сеть.",
-    step1: "<b>Yggdrasil-инстанс.</b> Сервер Belka живёт внутри Yggdrasil — на роутере, ПК или у друга. Без публичного IP, домена и проброса портов.",
-    step2: "<b>Регистрация и аккаунт.</b> После регистрации на инстансе вход, чаты, серверы, звонки и экран идут на его Yggdrasil-адрес.",
+    step1: "<b>Yggdrasil-инстанс.</b> Сервер Belka работает внутри Yggdrasil на роутере с OpenWrt. Можно пользоваться готовым инстансом или поднять свой — без публичного IP, домена и проброса портов.",
+    step2: "<b>Регистрация и аккаунт.</b> После регистрации на инстансе вход, чаты, серверы, звонки и демонстрация экрана работают через Yggdrasil — обычные домены и IP не используются.",
     step3: "<b>SNI-подмена на vk.ru.</b> Соединения с пирами Yggdrasil — это TLS с <code>?sni=vk.ru</code>: фильтры видят обычный vk.ru и пропускают, а внутри — зашифрованный mesh-трафик, а не VK.",
-    step4: "<b>Встроенная нода.</b> Клиенты на Android, ПК и роутере сами поднимают yggstack и находят пиров. VPN-профиль не нужен.",
+    step4: "<b>Встроенный Yggdrasil.</b> В клиентах для Android, ПК и роутера Yggdrasil уже внутри — ничего не нужно скачивать, настраивать и включать VPN.",
     "inst.h2": "Два вида инстансов",
     "inst.ygg.h3": "Yggdrasil-инстанс — основной",
     "inst.ygg.p": "Устойчив к блокировкам: домена и публичного IP нет, наружу ничего не открыто. Работает через TLS-камуфляж с <code>sni=vk.ru</code>. Нужны клиент Belka и хотя бы один доступный пир Yggdrasil.",
@@ -369,10 +369,10 @@ const I18N = {
     "btn.tryNote": "clearnet version, not Yggdrasil-based",
     "how.h2": "How it bypasses blocks",
     "how.lead": "The pair “Yggdrasil instance + account on it”: registration and all communication go through the mesh network instead of ordinary domains and IPs.",
-    step1: "<b>Yggdrasil instance.</b> The Belka server lives inside Yggdrasil — on a router, a PC or a friend's node. No public IP, domain or port forwarding.",
-    step2: "<b>Registration and account.</b> After signing up on an instance, login, chats, servers, calls and screen sharing go to its Yggdrasil address.",
+    step1: "<b>Yggdrasil instance.</b> The Belka server runs inside Yggdrasil on an OpenWrt router. You can use an existing instance or set up your own — no public IP, domain or port forwarding.",
+    step2: "<b>Registration and account.</b> After signing up on an instance, login, chats, servers, calls and screen sharing work through Yggdrasil — no ordinary domains or IPs involved.",
     step3: "<b>SNI spoofing to vk.ru.</b> Connections to Yggdrasil peers are TLS with <code>?sni=vk.ru</code>: filters see ordinary vk.ru and let them through, while inside is encrypted mesh traffic, not VK.",
-    step4: "<b>Built-in node.</b> Apps on Android, desktop and the router start yggstack themselves and find peers. No VPN profile needed.",
+    step4: "<b>Built-in Yggdrasil.</b> Android, desktop and router clients already include Yggdrasil — nothing to download, configure or enable as a VPN.",
     "inst.h2": "Two kinds of instances",
     "inst.ygg.h3": "Yggdrasil instance — primary",
     "inst.ygg.p": "Resistant to blocking: no domain or public IP, nothing exposed outside. Uses TLS camouflage with <code>sni=vk.ru</code>. Needs a Belka client and at least one reachable Yggdrasil peer.",
@@ -419,10 +419,10 @@ const I18N = {
     "btn.tryNote": "clearnet 版本，非 Yggdrasil",
     "how.h2": "如何绕过封锁",
     "how.lead": "「Yggdrasil 实例 + 该实例上的账号」组合：注册和所有通信不走普通域名和 IP，而是通过 mesh 网络。",
-    step1: "<b>Yggdrasil 实例。</b> Belka 服务器运行在 Yggdrasil 内部——路由器、PC 或朋友的节点上。无需公网 IP、域名和端口转发。",
-    step2: "<b>注册与账号。</b> 在实例上注册后，登录、聊天、服务器、通话和屏幕共享都发往它的 Yggdrasil 地址。",
+    step1: "<b>Yggdrasil 实例。</b> Belka 服务器运行在 OpenWrt 路由器上的 Yggdrasil 内。你可以使用现成的实例，也可以自己搭建——无需公网 IP、域名和端口转发。",
+    step2: "<b>注册与账号。</b> 在实例上注册后，登录、聊天、服务器、通话和屏幕共享都通过 Yggdrasil 工作——不使用普通域名和 IP。",
     step3: "<b>SNI 伪装为 vk.ru。</b> 与 Yggdrasil 对等节点的连接是带有 <code>?sni=vk.ru</code> 的 TLS：过滤器看到的是普通 vk.ru 并放行，里面是加密的 mesh 流量，而不是 VK。",
-    step4: "<b>内置节点。</b> Android、桌面和路由器上的客户端自行启动 yggstack 并寻找对等节点。不需要 VPN 配置。",
+    step4: "<b>内置 Yggdrasil。</b> Android、桌面和路由器客户端已内置 Yggdrasil——无需下载、配置或开启 VPN。",
     "inst.h2": "两种实例",
     "inst.ygg.h3": "Yggdrasil 实例 — 主要方式",
     "inst.ygg.p": "抗封锁：没有域名和公网 IP，不对外开放。使用带 <code>sni=vk.ru</code> 的 TLS 伪装。需要 Belka 客户端和至少一个可用的 Yggdrasil 对等节点。",
@@ -469,10 +469,10 @@ const I18N = {
     "btn.tryNote": "clearnet संस्करण, Yggdrasil आधारित नहीं",
     "how.h2": "यह ब्लॉक कैसे बायपास करता है",
     "how.lead": "जोड़ी «Yggdrasil इंस्टेंस + उस पर अकाउंट»: रजिस्ट्रेशन और सारा संचार सामान्य डोमेन/IP से नहीं, mesh नेटवर्क से जाता है।",
-    step1: "<b>Yggdrasil इंस्टेंस।</b> Belka सर्वर Yggdrasil के अंदर रहता है — राउटर, PC या किसी दोस्त के नोड पर। पब्लिक IP, डोमेन या पोर्ट फ़ॉरवर्डिंग की ज़रूरत नहीं।",
-    step2: "<b>रजिस्ट्रेशन और अकाउंट।</b> इंस्टेंस पर रजिस्टर करने के बाद लॉगिन, चैट, सर्वर, कॉल और स्क्रीन शेयर उसी Yggdrasil पते पर जाते हैं।",
+    step1: "<b>Yggdrasil इंस्टेंस।</b> Belka सर्वर OpenWrt राउटर पर Yggdrasil के अंदर चलता है। आप मौजूदा इंस्टेंस इस्तेमाल कर सकते हैं या अपना बना सकते हैं — बिना पब्लिक IP, डोमेन और पोर्ट फ़ॉरवर्डिंग।",
+    step2: "<b>रजिस्ट्रेशन और अकाउंट।</b> इंस्टेंस पर रजिस्टर करने के बाद लॉगिन, चैट, सर्वर, कॉल और स्क्रीन शेयर Yggdrasil से काम करते हैं — सामान्य डोमेन और IP की ज़रूरत नहीं।",
     step3: "<b>vk.ru की SNI-नकल।</b> Yggdrasil पीयर से कनेक्शन <code>?sni=vk.ru</code> वाला TLS है: फ़िल्टर सामान्य vk.ru देखकर छोड़ देते हैं, अंदर एन्क्रिप्टेड mesh ट्रैफ़िक होता है, VK नहीं।",
-    step4: "<b>बिल्ट-इन नोड।</b> Android, डेस्कटॉप और राउटर ऐप्स खुद yggstack चलाकर पीयर ढूँढते हैं। VPN प्रोफ़ाइल की ज़रूरत नहीं।",
+    step4: "<b>बिल्ट-इन Yggdrasil।</b> Android, डेस्कटॉप और राउटर क्लाइंट में Yggdrasil पहले से है — कुछ डाउनलोड, सेटअप या VPN चालू करने की ज़रूरत नहीं।",
     "inst.h2": "दो तरह के इंस्टेंस",
     "inst.ygg.h3": "Yggdrasil इंस्टेंस — मुख्य",
     "inst.ygg.p": "ब्लॉक के प्रति मज़बूत: कोई डोमेन या पब्लिक IP नहीं, बाहर कुछ खुला नहीं। <code>sni=vk.ru</code> के साथ TLS छद्मावरण। Belka क्लाइंट और कम से कम एक उपलब्ध Yggdrasil पीयर चाहिए।",

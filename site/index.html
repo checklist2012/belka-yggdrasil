@@ -38,7 +38,20 @@ body{
   background-attachment:fixed;
 }
 a{color:inherit}
-main{max-width:960px;margin:0 auto;padding:24px 20px 56px}
+main{max-width:960px;margin:0 auto;padding:18px 20px 56px}
+
+.topbar{display:flex;justify-content:flex-end}
+.lang-switch{display:inline-flex;gap:4px;padding:4px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
+.lang-btn{
+  display:inline-flex;align-items:center;gap:6px;
+  padding:5px 8px;border-radius:8px;border:1px solid transparent;background:transparent;
+  color:var(--muted);font:600 11.5px/1 var(--font);cursor:pointer;
+  transition:background-color .14s ease,color .14s ease,border-color .14s ease;
+}
+.lang-btn:hover{background:var(--hover);color:var(--text)}
+.lang-btn.active{background:var(--hover);border-color:#55463f;color:var(--text)}
+.lang-btn svg{width:18px;height:13px;border-radius:2px;display:block;flex:none}
+.lang-btn .flag-label{letter-spacing:.02em}
 
 .btn{
   display:inline-flex;align-items:center;justify-content:center;
@@ -55,7 +68,7 @@ main{max-width:960px;margin:0 auto;padding:24px 20px 56px}
 .btn-try small{font-size:10px;font-weight:500;color:var(--faint);letter-spacing:.01em}
 
 /* Шапка */
-.hero{display:flex;flex-direction:column;align-items:center;text-align:center;padding:28px 0 8px}
+.hero{display:flex;flex-direction:column;align-items:center;text-align:center;padding:14px 0 8px}
 .brand{display:flex;align-items:center;gap:16px;margin-bottom:14px}
 .brand-mark{width:76px;height:76px;display:grid;place-items:center;color:var(--text)}
 .brand-mark svg{width:76px;height:76px;display:block}
@@ -122,12 +135,34 @@ footer a:hover{color:var(--text)}
 @media (max-width:560px){
   .brand{flex-direction:column;gap:10px}
   .brand h1,.brand small{text-align:center}
-  main{padding:18px 16px 44px}
+  main{padding:14px 16px 44px}
+  .lang-btn .flag-label{display:none}
+  .lang-btn{padding:6px}
 }
 </style>
 </head>
 <body>
 <main>
+<div class="topbar">
+  <nav class="lang-switch" aria-label="Язык / Language">
+    <button class="lang-btn active" type="button" data-lang="ru" title="Русский" aria-label="Русский">
+      <svg viewBox="0 0 20 14" aria-hidden="true"><rect width="20" height="4.67" fill="#f6efeb"/><rect y="4.67" width="20" height="4.66" fill="#4a78c2"/><rect y="9.33" width="20" height="4.67" fill="#d05252"/></svg>
+      <span class="flag-label">RU</span>
+    </button>
+    <button class="lang-btn" type="button" data-lang="en" title="English" aria-label="English">
+      <svg viewBox="0 0 20 14" aria-hidden="true"><rect width="20" height="14" fill="#2a4a8a"/><path d="M0 0 L20 14 M20 0 L0 14" stroke="#f6efeb" stroke-width="2.6"/><path d="M0 0 L20 14 M20 0 L0 14" stroke="#d05252" stroke-width="1.2"/><path d="M10 0 V14 M0 7 H20" stroke="#f6efeb" stroke-width="4"/><path d="M10 0 V14 M0 7 H20" stroke="#d05252" stroke-width="2"/></svg>
+      <span class="flag-label">EN</span>
+    </button>
+    <button class="lang-btn" type="button" data-lang="zh" title="中文" aria-label="中文">
+      <svg viewBox="0 0 20 14" aria-hidden="true"><rect width="20" height="14" fill="#d84b4b"/><path d="M4 2.2 L4.9 4.8 L7.6 4.9 L5.5 6.5 L6.2 9.1 L4 7.6 L1.8 9.1 L2.5 6.5 L0.4 4.9 L3.1 4.8 Z" fill="#f5d36a"/></svg>
+      <span class="flag-label">中文</span>
+    </button>
+    <button class="lang-btn" type="button" data-lang="hi" title="हिन्दी" aria-label="हिन्दी">
+      <svg viewBox="0 0 20 14" aria-hidden="true"><rect width="20" height="4.67" fill="#f2a23a"/><rect y="4.67" width="20" height="4.66" fill="#f6efeb"/><rect y="9.33" width="20" height="4.67" fill="#4f9a5a"/><circle cx="10" cy="7" r="1.9" fill="none" stroke="#2a4a8a" stroke-width="0.9"/><circle cx="10" cy="7" r="0.45" fill="#2a4a8a"/></svg>
+      <span class="flag-label">हिन्दी</span>
+    </button>
+  </nav>
+</div>
 <header class="hero">
   <div class="brand">
     <div class="brand-mark" aria-hidden="true">
@@ -142,132 +177,371 @@ footer a:hover{color:var(--text)}
     </div>
     <div>
       <h1>Belka</h1>
-      <small>общение и звонки как в Discord, поверх Yggdrasil</small>
+      <small data-i18n="tagline">общение и звонки как в Discord, поверх Yggdrasil</small>
     </div>
   </div>
-  <p class="sub">Свободный сервис для общения и видеозвонков, <strong>похожий на Discord</strong>. Регистрируетесь на Yggdrasil-инстансе Belka — и весь трафик идёт через mesh в обход блокировок, без VPN, публичного IP и домена.</p>
+  <p class="sub" data-i18n-html="hero.sub">Свободный сервис для общения и видеозвонков, <strong>похожий на Discord</strong>. Регистрируетесь на Yggdrasil-инстансе Belka — и весь трафик идёт через mesh в обход блокировок, без VPN, публичного IP и домена.</p>
   <div class="chips">
-    <span class="chip">без VPN</span>
-    <span class="chip">E2E-шифрование</span>
-    <span class="chip">Android · Windows · macOS · Linux</span>
+    <span class="chip" data-i18n="chip.vpn">без VPN</span>
+    <span class="chip" data-i18n="chip.e2e">E2E-шифрование</span>
+    <span class="chip" data-i18n="chip.platforms">Android · Windows · macOS · Linux</span>
   </div>
   <div class="cta">
-    <a class="btn primary" href="#downloads">Скачать Belka</a>
-    <a class="btn secondary btn-try" href="https://belka.djparkour.space" target="_blank" rel="noopener">Попробовать<small>clearnet-версия, не Yggdrasil-based</small></a>
+    <a class="btn primary" href="#downloads" data-i18n="btn.download">Скачать Belka</a>
+    <a class="btn secondary btn-try" href="https://belka.djparkour.space" target="_blank" rel="noopener"><span data-i18n="btn.try">Попробовать</span><small data-i18n="btn.tryNote">clearnet-версия, не Yggdrasil-based</small></a>
   </div>
 </header>
 
 <section id="how">
-  <h2>Как это обходит блокировки</h2>
-  <p class="lead">Связка «Yggdrasil-инстанс + аккаунт на нём»: регистрация и всё общение идут не через обычные домены и IP, а через mesh-сеть.</p>
+  <h2 data-i18n="how.h2">Как это обходит блокировки</h2>
+  <p class="lead" data-i18n="how.lead">Связка «Yggdrasil-инстанс + аккаунт на нём»: регистрация и всё общение идут не через обычные домены и IP, а через mesh-сеть.</p>
   <ol class="steps">
-    <li><b>Yggdrasil-инстанс.</b> Сервер Belka живёт внутри Yggdrasil — на роутере, ПК или у друга. Без публичного IP, домена и проброса портов.</li>
-    <li><b>Регистрация и аккаунт.</b> После регистрации на инстансе вход, чаты, серверы, звонки и экран идут на его Yggdrasil-адрес.</li>
-    <li><b>SNI-подмена на vk.ru.</b> Соединения с пирами Yggdrasil — это TLS с <code>?sni=vk.ru</code>: фильтры видят обычный vk.ru и пропускают, а внутри — зашифрованный mesh-трафик, а не VK.</li>
-    <li><b>Встроенная нода.</b> Клиенты на Android, ПК и роутере сами поднимают yggstack и находят пиров. VPN-профиль не нужен.</li>
+    <li data-i18n-html="step1"><b>Yggdrasil-инстанс.</b> Сервер Belka живёт внутри Yggdrasil — на роутере, ПК или у друга. Без публичного IP, домена и проброса портов.</li>
+    <li data-i18n-html="step2"><b>Регистрация и аккаунт.</b> После регистрации на инстансе вход, чаты, серверы, звонки и экран идут на его Yggdrasil-адрес.</li>
+    <li data-i18n-html="step3"><b>SNI-подмена на vk.ru.</b> Соединения с пирами Yggdrasil — это TLS с <code>?sni=vk.ru</code>: фильтры видят обычный vk.ru и пропускают, а внутри — зашифрованный mesh-трафик, а не VK.</li>
+    <li data-i18n-html="step4"><b>Встроенная нода.</b> Клиенты на Android, ПК и роутере сами поднимают yggstack и находят пиров. VPN-профиль не нужен.</li>
   </ol>
 </section>
 
 <section id="instances">
-  <h2>Два вида инстансов</h2>
+  <h2 data-i18n="inst.h2">Два вида инстансов</h2>
   <div class="grid">
     <article class="card">
-      <h3>Yggdrasil-инстанс — основной</h3>
-      <p>Устойчив к блокировкам: домена и публичного IP нет, наружу ничего не открыто. Работает через TLS-камуфляж с <code>sni=vk.ru</code>. Нужны клиент Belka и хотя бы один доступный пир Yggdrasil.</p>
+      <h3 data-i18n="inst.ygg.h3">Yggdrasil-инстанс — основной</h3>
+      <p data-i18n-html="inst.ygg.p">Устойчив к блокировкам: домена и публичного IP нет, наружу ничего не открыто. Работает через TLS-камуфляж с <code>sni=vk.ru</code>. Нужны клиент Belka и хотя бы один доступный пир Yggdrasil.</p>
     </article>
     <article class="card dim warn">
-      <span class="tag">подвержен блокировкам</span>
-      <h3>Обычный (clearnet) инстанс</h3>
-      <p>Работает из обычного интернета по домену и HTTPS — удобно для VPS. Но домен, IP и порт видны провайдеру и фильтрам: его можно заблокировать по списку, через DPI или белый список.</p>
+      <span class="tag" data-i18n="inst.clear.tag">подвержен блокировкам</span>
+      <h3 data-i18n="inst.clear.h3">Обычный (clearnet) инстанс</h3>
+      <p data-i18n="inst.clear.p">Работает из обычного интернета по домену и HTTPS — удобно для VPS. Но домен, IP и порт видны провайдеру и фильтрам: его можно заблокировать по списку, через DPI или белый список.</p>
     </article>
   </div>
 </section>
 
 <section id="downloads">
-  <h2>Скачать</h2>
-  <p class="lead">Ссылки всегда ведут на последний релиз.</p>
+  <h2 data-i18n="dl.h2">Скачать</h2>
+  <p class="lead" data-i18n="dl.lead">Ссылки всегда ведут на последний релиз.</p>
   <div class="grid">
     <article class="card">
       <div class="phead">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.6 9.48 19.44 6.3a.75.75 0 0 0-1.3-.7L16.27 8.86a11.7 11.7 0 0 0-8.54 0L5.86 5.6a.75.75 0 0 0-1.3.7L6.4 9.48A10.8 10.8 0 0 0 1 18h22a10.8 10.8 0 0 0-5.4-8.52ZM7 15.25A1.25 1.25 0 1 1 8.25 14 1.25 1.25 0 0 1 7 15.25Zm10 0A1.25 1.25 0 1 1 18.25 14 1.25 1.25 0 0 1 17 15.25Z"/></svg>
-        <h3>Android</h3>
+        <h3 data-i18n="plat.android">Android</h3>
       </div>
       <div class="dl-list">
-        <a class="dl" href="https://github.com/checklist2012/belka-android/releases/latest/download/belka.apk"><strong>belka.apk</strong><span>Android 8+</span></a>
+        <a class="dl" href="https://github.com/checklist2012/belka-android/releases/latest/download/belka.apk"><strong>belka.apk</strong><span data-i18n="dl.android.meta">Android 8+</span></a>
       </div>
     </article>
     <article class="card">
       <div class="phead">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="12.5" rx="1.8"/><path d="M8.5 20h7M12 16.5V20"/></svg>
-        <h3>Windows</h3>
+        <h3 data-i18n="plat.windows">Windows</h3>
       </div>
       <div class="dl-list">
-        <a class="dl" href="https://github.com/checklist2012/belka-linux-rust-client/releases/latest/download/Belka-Windows-x86_64.zip"><strong>Windows ZIP</strong><span>portable</span></a>
-        <a class="dl" href="https://github.com/checklist2012/belka-linux-rust-client/releases/latest/download/Belka-Windows-x86_64.msi"><strong>Windows MSI</strong><span>installer</span></a>
+        <a class="dl" href="https://github.com/checklist2012/belka-linux-rust-client/releases/latest/download/Belka-Windows-x86_64.zip"><strong>Windows ZIP</strong><span data-i18n="dl.win.zip.meta">portable</span></a>
+        <a class="dl" href="https://github.com/checklist2012/belka-linux-rust-client/releases/latest/download/Belka-Windows-x86_64.msi"><strong>Windows MSI</strong><span data-i18n="dl.win.msi.meta">installer</span></a>
       </div>
     </article>
     <article class="card">
       <div class="phead">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.4 12.8c0-2.2 1.8-3.3 1.9-3.4-1-1.5-2.6-1.7-3.1-1.7-1.3-.1-2.6.8-3.2.8-.7 0-1.7-.8-2.8-.8-1.4 0-2.8.8-3.5 2.1-1.5 2.6-.4 6.4 1.1 8.5.7 1 1.5 2.2 2.6 2.1 1.1 0 1.5-.7 2.8-.7s1.7.7 2.8.7c1.2 0 1.9-1 2.6-2.1.8-1.2 1.1-2.4 1.2-2.4-.1 0-2.3-.9-2.4-3.1ZM14.3 5.9c.6-.7 1-1.7.9-2.7-.9 0-1.9.6-2.5 1.3-.5.6-1 1.6-.9 2.6 1 .1 1.9-.5 2.5-1.2Z"/></svg>
-        <h3>macOS</h3>
+        <h3 data-i18n="plat.macos">macOS</h3>
       </div>
       <div class="dl-list">
-        <a class="dl" href="https://github.com/checklist2012/belka-linux-rust-client/releases/latest/download/Belka-macos-arm64.zip"><strong>macOS ARM64</strong><span>Apple Silicon</span></a>
-        <a class="dl" href="https://github.com/checklist2012/belka-linux-rust-client/releases/latest/download/Belka-macos-x64.zip"><strong>macOS x64</strong><span>Intel</span></a>
+        <a class="dl" href="https://github.com/checklist2012/belka-linux-rust-client/releases/latest/download/Belka-macos-arm64.zip"><strong>macOS ARM64</strong><span data-i18n="dl.mac.arm.meta">Apple Silicon</span></a>
+        <a class="dl" href="https://github.com/checklist2012/belka-linux-rust-client/releases/latest/download/Belka-macos-x64.zip"><strong>macOS x64</strong><span data-i18n="dl.mac.x64.meta">Intel</span></a>
       </div>
     </article>
     <article class="card">
       <div class="phead">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
-        <h3>Linux</h3>
+        <h3 data-i18n="plat.linux">Linux</h3>
       </div>
       <div class="dl-list">
-        <a class="dl" href="https://github.com/checklist2012/belka-linux-rust-client/releases/latest/download/Belka-x86_64.AppImage"><strong>AppImage</strong><span>x86_64</span></a>
-        <a class="dl" href="https://github.com/checklist2012/belka-linux-rust-client/releases/latest/download/ALL_SHA256SUMS"><strong>ALL_SHA256SUMS</strong><span>checksums</span></a>
+        <a class="dl" href="https://github.com/checklist2012/belka-linux-rust-client/releases/latest/download/Belka-x86_64.AppImage"><strong>AppImage</strong><span data-i18n="dl.linux.meta">x86_64</span></a>
+        <a class="dl" href="https://github.com/checklist2012/belka-linux-rust-client/releases/latest/download/ALL_SHA256SUMS"><strong>ALL_SHA256SUMS</strong><span data-i18n="dl.sums.meta">checksums</span></a>
       </div>
     </article>
   </div>
 </section>
 
 <section id="server">
-  <h2>Сервер</h2>
+  <h2 data-i18n="srv.h2">Сервер</h2>
   <div class="grid">
     <article class="card">
       <div class="phead">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1.8"/><rect x="3" y="13" width="18" height="7" rx="1.8"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>
-        <h3>Yggdrasil-сервер для OpenWrt</h3>
+        <h3 data-i18n="srv.ygg.h3">Yggdrasil-сервер для OpenWrt</h3>
       </div>
-      <p>ARM64-роутер: сервер, сайт, звонки и чаты внутри mesh. Наружу ничего не открывает.</p>
+      <p data-i18n="srv.ygg.p">ARM64-роутер: сервер, сайт, звонки и чаты внутри mesh. Наружу ничего не открывает.</p>
       <div class="dl-list">
-        <a class="dl" href="https://github.com/checklist2012/belka-yggdrasil/releases/latest/download/belka-0.1.0-openwrt-arm64.run"><strong>openwrt-arm64.run</strong><span>установщик</span></a>
-        <a class="dl" href="https://github.com/checklist2012/belka-yggdrasil" target="_blank" rel="noopener"><strong>Исходники</strong><span>GitHub</span></a>
+        <a class="dl" href="https://github.com/checklist2012/belka-yggdrasil/releases/latest/download/belka-0.1.0-openwrt-arm64.run"><strong>openwrt-arm64.run</strong><span data-i18n="srv.ygg.meta">установщик</span></a>
+        <a class="dl" href="https://github.com/checklist2012/belka-yggdrasil" target="_blank" rel="noopener"><strong data-i18n="src">Исходники</strong><span>GitHub</span></a>
       </div>
     </article>
     <article class="card dim warn">
-      <span class="tag">подвержен блокировкам</span>
+      <span class="tag" data-i18n="srv.clear.tag">подвержен блокировкам</span>
       <div class="phead">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16M6 20V8l6-4 6 4v12"/><path d="M10 20v-5h4v5"/></svg>
-        <h3>Обычный сервер для VPS</h3>
+        <h3 data-i18n="srv.clear.h3">Обычный сервер для VPS</h3>
       </div>
-      <p>x86_64, доступен из обычного интернета по домену и HTTPS.</p>
+      <p data-i18n="srv.clear.p">x86_64, доступен из обычного интернета по домену и HTTPS.</p>
       <div class="dl-list">
         <a class="dl" href="https://github.com/checklist2012/belka-clearnet/releases/latest/download/belka-clearnet-x86_64.tar.gz"><strong>clearnet-x86_64.tar.gz</strong><span>VPS</span></a>
-        <a class="dl" href="https://github.com/checklist2012/belka-clearnet" target="_blank" rel="noopener"><strong>Исходники</strong><span>GitHub</span></a>
+        <a class="dl" href="https://github.com/checklist2012/belka-clearnet" target="_blank" rel="noopener"><strong data-i18n="src">Исходники</strong><span>GitHub</span></a>
       </div>
     </article>
   </div>
-  <div class="note">Сам сайт на GitHub Pages может быть заблокирован — установленные клиенты и Yggdrasil-инстансы от него не зависят.</div>
+  <div class="note" data-i18n="note">Сам сайт на GitHub Pages может быть заблокирован — установленные клиенты и Yggdrasil-инстансы от него не зависят.</div>
 </section>
 
 <footer>
-  <span>Belka · общение и звонки поверх Yggdrasil</span>
+  <span data-i18n="foot.tagline">Belka · общение и звонки поверх Yggdrasil</span>
   <span>
-    <a href="https://github.com/checklist2012/belka-yggdrasil" target="_blank" rel="noopener">Yggdrasil</a> ·
+    <a href="https://github.com/checklist2012/belka-yggdrasil" target="_blank" rel="noopener" data-i18n="foot.ygg">Yggdrasil</a> ·
     <a href="https://github.com/checklist2012/belka-android" target="_blank" rel="noopener">Android</a> ·
-    <a href="https://github.com/checklist2012/belka-linux-rust-client" target="_blank" rel="noopener">ПК</a> ·
-    <a href="https://github.com/checklist2012/belka-clearnet" target="_blank" rel="noopener">VPS</a>
+    <a href="https://github.com/checklist2012/belka-linux-rust-client" target="_blank" rel="noopener" data-i18n="foot.pc">ПК</a> ·
+    <a href="https://github.com/checklist2012/belka-clearnet" target="_blank" rel="noopener" data-i18n="foot.vps">VPS</a>
   </span>
 </footer>
 </main>
+<script>
+const I18N = {
+  ru: {
+    title: "Belka — сервис для общения и звонков, похожий на Discord, поверх Yggdrasil",
+    desc: "Belka — свободный сервис для общения и видеозвонков, похожий на Discord. Работает поверх Yggdrasil: регистрация и трафик идут через mesh с SNI-подменой на vk.ru, без VPN, публичного IP и домена.",
+    tagline: "общение и звонки как в Discord, поверх Yggdrasil",
+    "hero.sub": "Свободный сервис для общения и видеозвонков, <strong>похожий на Discord</strong>. Регистрируетесь на Yggdrasil-инстансе Belka — и весь трафик идёт через mesh в обход блокировок, без VPN, публичного IP и домена.",
+    "chip.vpn": "без VPN",
+    "chip.e2e": "E2E-шифрование",
+    "chip.platforms": "Android · Windows · macOS · Linux",
+    "btn.download": "Скачать Belka",
+    "btn.try": "Попробовать",
+    "btn.tryNote": "clearnet-версия, не Yggdrasil-based",
+    "how.h2": "Как это обходит блокировки",
+    "how.lead": "Связка «Yggdrasil-инстанс + аккаунт на нём»: регистрация и всё общение идут не через обычные домены и IP, а через mesh-сеть.",
+    step1: "<b>Yggdrasil-инстанс.</b> Сервер Belka живёт внутри Yggdrasil — на роутере, ПК или у друга. Без публичного IP, домена и проброса портов.",
+    step2: "<b>Регистрация и аккаунт.</b> После регистрации на инстансе вход, чаты, серверы, звонки и экран идут на его Yggdrasil-адрес.",
+    step3: "<b>SNI-подмена на vk.ru.</b> Соединения с пирами Yggdrasil — это TLS с <code>?sni=vk.ru</code>: фильтры видят обычный vk.ru и пропускают, а внутри — зашифрованный mesh-трафик, а не VK.",
+    step4: "<b>Встроенная нода.</b> Клиенты на Android, ПК и роутере сами поднимают yggstack и находят пиров. VPN-профиль не нужен.",
+    "inst.h2": "Два вида инстансов",
+    "inst.ygg.h3": "Yggdrasil-инстанс — основной",
+    "inst.ygg.p": "Устойчив к блокировкам: домена и публичного IP нет, наружу ничего не открыто. Работает через TLS-камуфляж с <code>sni=vk.ru</code>. Нужны клиент Belka и хотя бы один доступный пир Yggdrasil.",
+    "inst.clear.tag": "подвержен блокировкам",
+    "inst.clear.h3": "Обычный (clearnet) инстанс",
+    "inst.clear.p": "Работает из обычного интернета по домену и HTTPS — удобно для VPS. Но домен, IP и порт видны провайдеру и фильтрам: его можно заблокировать по списку, через DPI или белый список.",
+    "dl.h2": "Скачать",
+    "dl.lead": "Ссылки всегда ведут на последний релиз.",
+    "plat.android": "Android",
+    "plat.windows": "Windows",
+    "plat.macos": "macOS",
+    "plat.linux": "Linux",
+    "dl.android.meta": "Android 8+",
+    "dl.win.zip.meta": "portable",
+    "dl.win.msi.meta": "installer",
+    "dl.mac.arm.meta": "Apple Silicon",
+    "dl.mac.x64.meta": "Intel",
+    "dl.linux.meta": "x86_64",
+    "dl.sums.meta": "checksums",
+    "srv.h2": "Сервер",
+    "srv.ygg.h3": "Yggdrasil-сервер для OpenWrt",
+    "srv.ygg.p": "ARM64-роутер: сервер, сайт, звонки и чаты внутри mesh. Наружу ничего не открывает.",
+    "srv.ygg.meta": "установщик",
+    "srv.clear.tag": "подвержен блокировкам",
+    "srv.clear.h3": "Обычный сервер для VPS",
+    "srv.clear.p": "x86_64, доступен из обычного интернета по домену и HTTPS.",
+    src: "Исходники",
+    note: "Сам сайт на GitHub Pages может быть заблокирован — установленные клиенты и Yggdrasil-инстансы от него не зависят.",
+    "foot.tagline": "Belka · общение и звонки поверх Yggdrasil",
+    "foot.ygg": "Yggdrasil",
+    "foot.pc": "ПК",
+    "foot.vps": "VPS"
+  },
+  en: {
+    title: "Belka — a Discord-like service for chat and calls over Yggdrasil",
+    desc: "Belka is a free Discord-like service for chat and video calls. It runs over Yggdrasil: registration and traffic go through the mesh with SNI spoofing to vk.ru, with no VPN, public IP or domain.",
+    tagline: "chat and calls like Discord, over Yggdrasil",
+    "hero.sub": "A free service for chat and video calls, <strong>similar to Discord</strong>. Register on a Belka Yggdrasil instance and all your traffic goes through the mesh, bypassing blocks — no VPN, public IP or domain.",
+    "chip.vpn": "no VPN",
+    "chip.e2e": "E2E encryption",
+    "chip.platforms": "Android · Windows · macOS · Linux",
+    "btn.download": "Download Belka",
+    "btn.try": "Try it",
+    "btn.tryNote": "clearnet version, not Yggdrasil-based",
+    "how.h2": "How it bypasses blocks",
+    "how.lead": "The pair “Yggdrasil instance + account on it”: registration and all communication go through the mesh network instead of ordinary domains and IPs.",
+    step1: "<b>Yggdrasil instance.</b> The Belka server lives inside Yggdrasil — on a router, a PC or a friend's node. No public IP, domain or port forwarding.",
+    step2: "<b>Registration and account.</b> After signing up on an instance, login, chats, servers, calls and screen sharing go to its Yggdrasil address.",
+    step3: "<b>SNI spoofing to vk.ru.</b> Connections to Yggdrasil peers are TLS with <code>?sni=vk.ru</code>: filters see ordinary vk.ru and let them through, while inside is encrypted mesh traffic, not VK.",
+    step4: "<b>Built-in node.</b> Apps on Android, desktop and the router start yggstack themselves and find peers. No VPN profile needed.",
+    "inst.h2": "Two kinds of instances",
+    "inst.ygg.h3": "Yggdrasil instance — primary",
+    "inst.ygg.p": "Resistant to blocking: no domain or public IP, nothing exposed outside. Uses TLS camouflage with <code>sni=vk.ru</code>. Needs a Belka client and at least one reachable Yggdrasil peer.",
+    "inst.clear.tag": "blockable",
+    "inst.clear.h3": "Regular (clearnet) instance",
+    "inst.clear.p": "Works over the ordinary internet by domain and HTTPS — handy for a VPS. But its domain, IP and port are visible to ISPs and filters: it can be blocked by list, via DPI or a whitelist.",
+    "dl.h2": "Download",
+    "dl.lead": "Links always point to the latest release.",
+    "plat.android": "Android",
+    "plat.windows": "Windows",
+    "plat.macos": "macOS",
+    "plat.linux": "Linux",
+    "dl.android.meta": "Android 8+",
+    "dl.win.zip.meta": "portable",
+    "dl.win.msi.meta": "installer",
+    "dl.mac.arm.meta": "Apple Silicon",
+    "dl.mac.x64.meta": "Intel",
+    "dl.linux.meta": "x86_64",
+    "dl.sums.meta": "checksums",
+    "srv.h2": "Server",
+    "srv.ygg.h3": "Yggdrasil server for OpenWrt",
+    "srv.ygg.p": "ARM64 router: server, site, calls and chats inside the mesh. Exposes nothing to the outside.",
+    "srv.ygg.meta": "installer",
+    "srv.clear.tag": "blockable",
+    "srv.clear.h3": "Regular server for VPS",
+    "srv.clear.p": "x86_64, reachable from the ordinary internet via domain and HTTPS.",
+    src: "Source",
+    note: "This GitHub Pages site itself may be blocked — installed clients and Yggdrasil instances do not depend on it.",
+    "foot.tagline": "Belka · chat and calls over Yggdrasil",
+    "foot.ygg": "Yggdrasil",
+    "foot.pc": "Desktop",
+    "foot.vps": "VPS"
+  },
+  zh: {
+    title: "Belka — 类似 Discord 的聊天与通话服务，基于 Yggdrasil",
+    desc: "Belka 是免费的开源聊天与视频通话服务，类似 Discord。运行在 Yggdrasil 之上：注册和流量通过 mesh 网络，并使用 vk.ru 的 SNI 伪装，无需 VPN、公网 IP 和域名。",
+    tagline: "像 Discord 一样的聊天与通话，基于 Yggdrasil",
+    "hero.sub": "免费的开源聊天与视频通话服务，<strong>类似 Discord</strong>。在 Belka 的 Yggdrasil 实例上注册后，所有流量都经 mesh 网络传输，绕过封锁——无需 VPN、公网 IP 和域名。",
+    "chip.vpn": "无需 VPN",
+    "chip.e2e": "端到端加密",
+    "chip.platforms": "Android · Windows · macOS · Linux",
+    "btn.download": "下载 Belka",
+    "btn.try": "试用",
+    "btn.tryNote": "clearnet 版本，非 Yggdrasil",
+    "how.h2": "如何绕过封锁",
+    "how.lead": "「Yggdrasil 实例 + 该实例上的账号」组合：注册和所有通信不走普通域名和 IP，而是通过 mesh 网络。",
+    step1: "<b>Yggdrasil 实例。</b> Belka 服务器运行在 Yggdrasil 内部——路由器、PC 或朋友的节点上。无需公网 IP、域名和端口转发。",
+    step2: "<b>注册与账号。</b> 在实例上注册后，登录、聊天、服务器、通话和屏幕共享都发往它的 Yggdrasil 地址。",
+    step3: "<b>SNI 伪装为 vk.ru。</b> 与 Yggdrasil 对等节点的连接是带有 <code>?sni=vk.ru</code> 的 TLS：过滤器看到的是普通 vk.ru 并放行，里面是加密的 mesh 流量，而不是 VK。",
+    step4: "<b>内置节点。</b> Android、桌面和路由器上的客户端自行启动 yggstack 并寻找对等节点。不需要 VPN 配置。",
+    "inst.h2": "两种实例",
+    "inst.ygg.h3": "Yggdrasil 实例 — 主要方式",
+    "inst.ygg.p": "抗封锁：没有域名和公网 IP，不对外开放。使用带 <code>sni=vk.ru</code> 的 TLS 伪装。需要 Belka 客户端和至少一个可用的 Yggdrasil 对等节点。",
+    "inst.clear.tag": "可能被封锁",
+    "inst.clear.h3": "普通（clearnet）实例",
+    "inst.clear.p": "通过普通互联网的域名和 HTTPS 工作——适合 VPS。但域名、IP 和端口对运营商和过滤器可见：可能被按名单、DPI 或白名单封锁。",
+    "dl.h2": "下载",
+    "dl.lead": "链接始终指向最新版本。",
+    "plat.android": "Android",
+    "plat.windows": "Windows",
+    "plat.macos": "macOS",
+    "plat.linux": "Linux",
+    "dl.android.meta": "Android 8+",
+    "dl.win.zip.meta": "便携版",
+    "dl.win.msi.meta": "安装包",
+    "dl.mac.arm.meta": "Apple Silicon",
+    "dl.mac.x64.meta": "Intel",
+    "dl.linux.meta": "x86_64",
+    "dl.sums.meta": "校验和",
+    "srv.h2": "服务器",
+    "srv.ygg.h3": "OpenWrt 的 Yggdrasil 服务器",
+    "srv.ygg.p": "ARM64 路由器：服务器、站点、通话和聊天都在 mesh 内。不对外暴露任何端口。",
+    "srv.ygg.meta": "安装程序",
+    "srv.clear.tag": "可能被封锁",
+    "srv.clear.h3": "普通 VPS 服务器",
+    "srv.clear.p": "x86_64，可通过普通互联网的域名和 HTTPS 访问。",
+    src: "源码",
+    note: "GitHub Pages 上的本站也可能被封锁——已安装的客户端和 Yggdrasil 实例不依赖它。",
+    "foot.tagline": "Belka · 基于 Yggdrasil 的聊天与通话",
+    "foot.ygg": "Yggdrasil",
+    "foot.pc": "桌面端",
+    "foot.vps": "VPS"
+  },
+  hi: {
+    title: "Belka — Discord जैसी चैट और कॉल सेवा, Yggdrasil पर",
+    desc: "Belka एक मुफ़्त Discord जैसी चैट और वीडियो कॉल सेवा है। यह Yggdrasil पर चलती है: रजिस्ट्रेशन और ट्रैफ़िक mesh से, vk.ru की SNI-नकल के साथ जाते हैं — बिना VPN, पब्लिक IP और डोमेन।",
+    tagline: "Discord जैसी चैट और कॉल, Yggdrasil पर",
+    "hero.sub": "मुफ़्त ओपन-सोर्स चैट और वीडियो कॉल सेवा, <strong>Discord जैसी</strong>। Belka के Yggdrasil इंस्टेंस पर रजिस्टर करें — सारा ट्रैफ़िक mesh से जाता है और ब्लॉक से बचता है, बिना VPN, पब्लिक IP और डोमेन।",
+    "chip.vpn": "बिना VPN",
+    "chip.e2e": "E2E एन्क्रिप्शन",
+    "chip.platforms": "Android · Windows · macOS · Linux",
+    "btn.download": "Belka डाउनलोड करें",
+    "btn.try": "आज़माएँ",
+    "btn.tryNote": "clearnet संस्करण, Yggdrasil आधारित नहीं",
+    "how.h2": "यह ब्लॉक कैसे बायपास करता है",
+    "how.lead": "जोड़ी «Yggdrasil इंस्टेंस + उस पर अकाउंट»: रजिस्ट्रेशन और सारा संचार सामान्य डोमेन/IP से नहीं, mesh नेटवर्क से जाता है।",
+    step1: "<b>Yggdrasil इंस्टेंस।</b> Belka सर्वर Yggdrasil के अंदर रहता है — राउटर, PC या किसी दोस्त के नोड पर। पब्लिक IP, डोमेन या पोर्ट फ़ॉरवर्डिंग की ज़रूरत नहीं।",
+    step2: "<b>रजिस्ट्रेशन और अकाउंट।</b> इंस्टेंस पर रजिस्टर करने के बाद लॉगिन, चैट, सर्वर, कॉल और स्क्रीन शेयर उसी Yggdrasil पते पर जाते हैं।",
+    step3: "<b>vk.ru की SNI-नकल।</b> Yggdrasil पीयर से कनेक्शन <code>?sni=vk.ru</code> वाला TLS है: फ़िल्टर सामान्य vk.ru देखकर छोड़ देते हैं, अंदर एन्क्रिप्टेड mesh ट्रैफ़िक होता है, VK नहीं।",
+    step4: "<b>बिल्ट-इन नोड।</b> Android, डेस्कटॉप और राउटर ऐप्स खुद yggstack चलाकर पीयर ढूँढते हैं। VPN प्रोफ़ाइल की ज़रूरत नहीं।",
+    "inst.h2": "दो तरह के इंस्टेंस",
+    "inst.ygg.h3": "Yggdrasil इंस्टेंस — मुख्य",
+    "inst.ygg.p": "ब्लॉक के प्रति मज़बूत: कोई डोमेन या पब्लिक IP नहीं, बाहर कुछ खुला नहीं। <code>sni=vk.ru</code> के साथ TLS छद्मावरण। Belka क्लाइंट और कम से कम एक उपलब्ध Yggdrasil पीयर चाहिए।",
+    "inst.clear.tag": "ब्लॉक हो सकता है",
+    "inst.clear.h3": "सामान्य (clearnet) इंस्टेंस",
+    "inst.clear.p": "सामान्य इंटरनेट पर डोमेन और HTTPS से चलता है — VPS के लिए सुविधाजनक। लेकिन डोमेन, IP और पोर्ट ISP और फ़िल्टर को दिखते हैं: सूची, DPI या व्हाइटलिस्ट से ब्लॉक हो सकता है।",
+    "dl.h2": "डाउनलोड",
+    "dl.lead": "लिंक हमेशा नवीनतम रिलीज़ पर जाते हैं।",
+    "plat.android": "Android",
+    "plat.windows": "Windows",
+    "plat.macos": "macOS",
+    "plat.linux": "Linux",
+    "dl.android.meta": "Android 8+",
+    "dl.win.zip.meta": "पोर्टेबल",
+    "dl.win.msi.meta": "इंस्टॉलर",
+    "dl.mac.arm.meta": "Apple Silicon",
+    "dl.mac.x64.meta": "Intel",
+    "dl.linux.meta": "x86_64",
+    "dl.sums.meta": "चेकसम",
+    "srv.h2": "सर्वर",
+    "srv.ygg.h3": "OpenWrt के लिए Yggdrasil सर्वर",
+    "srv.ygg.p": "ARM64 राउटर: सर्वर, साइट, कॉल और चैट mesh के अंदर। बाहर कुछ भी खुला नहीं।",
+    "srv.ygg.meta": "इंस्टॉलर",
+    "srv.clear.tag": "ब्लॉक हो सकता है",
+    "srv.clear.h3": "VPS के लिए सामान्य सर्वर",
+    "srv.clear.p": "x86_64, सामान्य इंटरनेट से डोमेन और HTTPS द्वारा उपलब्ध।",
+    src: "सोर्स",
+    note: "GitHub Pages पर यह साइट भी ब्लॉक हो सकती है — इंस्टॉल किए गए क्लाइंट और Yggdrasil इंस्टेंस इस पर निर्भर नहीं हैं।",
+    "foot.tagline": "Belka · Yggdrasil पर चैट और कॉल",
+    "foot.ygg": "Yggdrasil",
+    "foot.pc": "डेस्कटॉप",
+    "foot.vps": "VPS"
+  }
+};
+
+function setLang(lang) {
+  if (!I18N[lang]) lang = 'ru';
+  const t = I18N[lang];
+  document.documentElement.lang = lang;
+  document.title = t.title;
+  const meta = document.querySelector('meta[name="description"]');
+  if (meta) meta.setAttribute('content', t.desc);
+  document.querySelectorAll('[data-i18n]').forEach((el) => {
+    const key = el.dataset.i18n;
+    if (t[key] !== undefined) el.textContent = t[key];
+  });
+  document.querySelectorAll('[data-i18n-html]').forEach((el) => {
+    const key = el.dataset.i18nHtml;
+    if (t[key] !== undefined) el.innerHTML = t[key];
+  });
+  document.querySelectorAll('.lang-btn').forEach((btn) => {
+    const active = btn.dataset.lang === lang;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+  try { localStorage.setItem('belka-site-lang', lang); } catch (_) {}
+}
+
+document.querySelectorAll('.lang-btn').forEach((btn) => {
+  btn.addEventListener('click', () => setLang(btn.dataset.lang));
+});
+
+(function initLang() {
+  let saved = null;
+  try { saved = localStorage.getItem('belka-site-lang'); } catch (_) {}
+  const browser = (navigator.language || 'ru').toLowerCase();
+  const detected = browser.startsWith('zh') ? 'zh' : browser.startsWith('hi') ? 'hi' : browser.startsWith('en') ? 'en' : 'ru';
+  setLang(saved && I18N[saved] ? saved : detected);
+})();
+</script>
 </body>
 </html>

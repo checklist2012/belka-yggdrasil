@@ -259,10 +259,21 @@ const BelkaMedia = (() => {
             const thumbCtx = thumb.getContext('2d', { willReadFrequently: true });
             let lastSig = null;
             let lastPubAt = 0;
+            // 30 fps for both camera and screen, with a continuous byte bucket:
+            // when motion is high JPEG quality drops first (0.5 -> 0.34 -> 0.3 or
+            // 66% size) and excess frames are skipped, so bytes/s stays within
+            // the same traffic profile as the older 11-14 fps pipeline.
+            const budgetRate = isScreen ? 240 * 1024 : 280 * 1024;
+            let tokens = budgetRate;
+            let tokensAt = performance.now();
             const timer = setInterval(() => {
                 if (encoding || video.readyState < 2 || !video.videoWidth || !targets(kind).length) return;
                 // Вкладка в фоне: кадр никто не видит — не кодируем и не шлём.
                 if (document.hidden) return;
+                const budgetNow = performance.now();
+                tokens = Math.min(budgetRate, tokens + (budgetNow - tokensAt) / 1000 * budgetRate);
+                tokensAt = budgetNow;
+                if (tokens < 4096) return;
                 thumbCtx.drawImage(video, 0, 0, 16, 9);
                 const px = thumbCtx.getImageData(0, 0, 16, 9).data;
                 const sig = new Array(144);
@@ -285,7 +296,7 @@ const BelkaMedia = (() => {
                 draw.drawImage(video, 0, 0, width, height);
                 encoding = true;
                 const encode = (quality) => new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
-                encode(0.5).then(async (blob) => {
+                encode(tokens < budgetRate * 0.45 ? 0.34 : 0.5).then(async (blob) => {
                     if (blob?.size > frameLimit) blob = await encode(0.3);
                     if (blob?.size > frameLimit && sources.get(kind) === source) {
                         canvas.width = Math.max(1, Math.round(width * 0.66));
@@ -295,12 +306,16 @@ const BelkaMedia = (() => {
                     }
                     if (!blob) return;
                     const bytes = await blob.arrayBuffer();
+                    const now = performance.now();
+                    tokens = Math.min(budgetRate, tokens + (now - tokensAt) / 1000 * budgetRate);
+                    tokensAt = now;
+                    if (bytes.byteLength > tokens) return;
+                    tokens -= bytes.byteLength;
                     if (sources.get(kind) === source) publish(kind, bytes);
                 }).catch(console.error).finally(() => { encoding = false; });
-            // Вебка — около 14 кадров/с, демка — около 11: выше уже упирается
-            // не в таймер, а в кодирование JPEG и лимит буфера сокета, и
-            // кадры просто начнут выбрасываться.
-            }, isScreen ? 90 : 70);
+            // 30 fps timer; the encoder flag drops overlapping frames and the
+            // token bucket keeps the outgoing bitrate bounded.
+            }, 33);
             source.stop = () => {
                 clearInterval(timer);
                 video.pause();

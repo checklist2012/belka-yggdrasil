@@ -1456,8 +1456,8 @@ async function captureDisplay() {
     if (window.BelkaAndroid) return window.BelkaAndroid.display();
     const input = mediaSettings.screenAudio;
     // Захват ограничиваем на источнике: без этого Chrome захватывает родные
-    // разрешение/частоту монитора (4K/144 Гц), а кодируем мы всё равно 11 fps —
-    // хост платил GPU и композитору за лишние кадры и лагал в игре.
+    // разрешение/частоту монитора (4K/144 Гц), а кодируем мы всё равно до 30 fps
+    // с адаптивным бюджетом байт — хост не платит GPU за лишние 144 кадра.
     const stream = await navigator.mediaDevices.getDisplayMedia({
         video: { width: { max: 1920 }, height: { max: 1080 }, frameRate: { ideal: 30, max: 30 } },
         audio: !input, systemAudio: 'include', windowAudio: 'system',
@@ -4142,6 +4142,15 @@ const BELKA_PLATFORMS = [
         button: 'Скачать Android-клиент',
         icon: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M17.6 9.48 19.44 6.3a.75.75 0 0 0-1.3-.7L16.27 8.86a11.7 11.7 0 0 0-8.54 0L5.86 5.6a.75.75 0 0 0-1.3.7L6.4 9.48A10.8 10.8 0 0 0 1 18h22a10.8 10.8 0 0 0-5.4-8.52ZM7 15.25A1.25 1.25 0 1 1 8.25 14 1.25 1.25 0 0 1 7 15.25Zm10 0A1.25 1.25 0 1 1 18.25 14 1.25 1.25 0 0 1 17 15.25Z"/></svg>',
     },
+    {
+        id: 'desktop',
+        name: 'PC',
+        detail: 'Windows, macOS и Linux · всегда свежая версия с сайта загрузок Belka Desktop',
+        href: 'https://checklist2012.github.io/',
+        button: 'Скачать клиент для ПК',
+        external: true,
+        icon: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="12.5" rx="1.8"/><path d="M8.5 20h7M12 16.5V20"/></svg>',
+    },
 ];
 
 async function openWorkshop() {
@@ -4156,14 +4165,19 @@ async function openWorkshop() {
         </ul>
         <div class="workshop-platforms"></div>
         <p class="donation-status ui-hint workshop-version" aria-live="polite"></p>
-        <p class="ui-hint">Другие платформы появятся здесь же, когда их нативные клиенты будут готовы.</p>`;
+        <p class="ui-hint">Клиент для ПК доступен для Windows, macOS и Linux — скачать можно на сайте загрузок Belka.</p>`;
     BelkaUI.modal({ title: '🔨 Мастерская Belka', body, focusInput: false, actions: [{ label: 'Закрыть', value: null }] });
     const list = body.querySelector('.workshop-platforms');
     for (const platform of BELKA_PLATFORMS) {
         const link = document.createElement('a');
         link.className = 'donation-method workshop-platform';
         link.href = platform.href;
-        link.setAttribute('download', '');
+        if (platform.external) {
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+        } else {
+            link.setAttribute('download', '');
+        }
         link.innerHTML = `<span class="donation-icon">${platform.icon}</span>
             <span><strong></strong><small></small></span><span class="donation-arrow" aria-hidden="true">›</span>`;
         link.querySelector('strong').textContent = platform.button;

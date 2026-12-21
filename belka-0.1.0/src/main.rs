@@ -51,6 +51,7 @@ mod watch;
 // а не прямо в коде. Для учебного проекта — просто строка.
 static JWT_SECRET: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
 static PASSWORD_WORK: Semaphore = Semaphore::const_new(2);
+static DUMMY_LOGIN_HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 // ============================================================
 // Состояние приложения
 // ============================================================
@@ -738,6 +739,11 @@ async fn main() {
             "Исправлен hover интерфейса звонка при демонстрации экрана.\nСигналинг стал легче: меньше трафика и нагрузки.\nУскорена передача кадров видео.",
         ),
         (
+            "2.59",
+            "Экономия трафика и безопасность",
+            "Камера и демонстрация экрана на сайте плавнее: до 30 кадров/с с адаптивным бюджетом байт — трафик не растёт. Усилена безопасность: PIN-сертификат Yggdrasil в Android, защита голосовых и обновлений, защита от подбора аккаунтов и спама, оптимизированы запросы и память сервера. Версия Android 2.59, код 82.",
+        ),
+        (
             "2.58",
             "Звонки и стабильность",
             "В личках и группах появились системные сообщения о пропущенных звонках и завершённых звонках с длительностью. Из веб-версии полностью убраны реакции на демонстрацию экрана. Улучшены стабильность звонков, переключение маршрутов Yggdrasil, безопасность и производительность сервера.",
@@ -899,7 +905,7 @@ async fn main() {
     let stored_versions: Vec<String> = sqlx::query_scalar("SELECT version FROM patch_notes")
         .fetch_all(&pool).await.unwrap_or_default();
     for version in stored_versions {
-        if version_tuple(&version).is_some_and(|value| value > (2, 58, 0)) {
+        if version_tuple(&version).is_some_and(|value| value > (2, 59, 0)) {
             sqlx::query("DELETE FROM patch_notes WHERE version = ?")
                 .bind(version).execute(&pool).await.unwrap();
         }
@@ -918,6 +924,15 @@ async fn main() {
     // Канал рассылки сообщений. Число 100 — размер буфера:
     // сколько сообщений удерживать, если клиент отстал.
     let (tx, _rx) = broadcast::channel::<Arc<str>>(4096);
+    // Precompute a dummy Argon2 hash so login timing does not reveal whether
+    // an account exists (missing accounts still pay one password verification).
+    if let Ok(hash) = tokio::task::spawn_blocking(|| {
+        let salt = SaltString::generate(&mut OsRng);
+        Argon2::default()
+            .hash_password(b"belka-dummy-login-secret", &salt)
+            .map(|hash| hash.to_string())
+            .unwrap_or_default()
+    }).await { let _ = DUMMY_LOGIN_HASH.set(hash); }
 
     let limits = load_limits(&pool).await;
     let state = AppState {
@@ -1084,7 +1099,7 @@ async fn main() {
             CONTENT_SECURITY_POLICY,
             HeaderValue::from_static(concat!(
                 "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; ",
-                "img-src 'self' data: blob: https:; media-src 'self' blob: data:; ",
+                "img-src 'self' data: blob:; media-src 'self' blob: data:; ",
                 "connect-src 'self' ws: wss: https:; frame-src 'self' ",
                 "https://www.youtube-nocookie.com https://rutube.ru https://vkvideo.ru https://vk.com; ",
                 "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
@@ -1516,7 +1531,17 @@ async fn login(
     .await
     .map_err(db_err)?;
 
-    let account = row.ok_or_else(invalid_credentials)?;
+    let account = match row {
+        Some(account) => account,
+        None => {
+            // Dummy verification keeps the response time close to a wrong
+            // password for an existing account (no username enumeration).
+            if let Some(dummy) = DUMMY_LOGIN_HASH.get().cloned() {
+                let _ = verify_password(req.login_secret, dummy).await;
+            }
+            return Err(invalid_credentials());
+        }
+    };
     verify_password(req.login_secret, account.password_hash).await?;
     if account.totp_enabled {
         let code = req
@@ -5135,9 +5160,11 @@ async fn sweep_expired_voice(pool: &SqlitePool, data_dir: &std::path::Path) {
 /// Загрузка голосового сообщения: тело — аудиофайл (Opus/WebM или AAC), метаданные в заголовках.
 async fn upload_voice_message(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    rate_guard("voice", &headers, peer, 20).await?;
     let (user_id, _) = current_user(&headers, &state.pool).await?;
     let conversation_id: i64 = headers
         .get("x-conversation-id")
@@ -5632,54 +5659,70 @@ fn parse_axml_version(data: &[u8]) -> Option<(i64, String)> {
 
 fn compute_android_update_info(apk: PathBuf, sidecar: Option<PathBuf>) -> Option<AndroidUpdateInfo> {
     use sha2::{Digest, Sha256};
+    use std::io::Read;
     let meta = std::fs::metadata(&apk).ok()?;
-    let mut version_code: Option<i64> = None;
-    let mut version_name: Option<String> = None;
-    let mut sha256: Option<String> = None;
+    // Always hash the real APK bytes. The sidecar is only a version cache and
+    // is treated as untrusted metadata if its SHA-256 disagrees with the file.
+    let mut file = std::fs::File::open(&apk).ok()?;
+    let mut digest = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let read = file.read(&mut buffer).ok()?;
+        if read == 0 {
+            break;
+        }
+        digest.update(&buffer[..read]);
+    }
+    let actual_sha = format!("{:x}", digest.finalize());
+
+    let mut side_code: Option<i64> = None;
+    let mut side_name: Option<String> = None;
+    let mut side_sha: Option<String> = None;
     if let Some(sidecar) = sidecar {
         if let Ok(text) = std::fs::read_to_string(&sidecar) {
             if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
-                version_code = value
+                side_code = value
                     .get("versionCode")
                     .or_else(|| value.get("version_code"))
                     .and_then(|v| v.as_i64());
-                version_name = value
+                side_name = value
                     .get("versionName")
                     .or_else(|| value.get("version_name"))
                     .and_then(|v| v.as_str())
                     .map(|s| s.to_string());
-                sha256 = value
+                side_sha = value
                     .get("sha256")
                     .and_then(|v| v.as_str())
                     .map(|s| s.to_string());
             }
         }
     }
-    if version_code.is_none() || version_name.is_none() || sha256.is_none() {
-        let bytes = std::fs::read(&apk).ok()?;
-        if version_code.is_none() || version_name.is_none() {
-            if let Ok(mut archive) = zip::ZipArchive::new(std::io::Cursor::new(&bytes)) {
-                if let Ok(mut manifest) = archive.by_name("AndroidManifest.xml") {
-                    let mut data = Vec::new();
-                    use std::io::Read;
-                    if manifest.read_to_end(&mut data).is_ok() {
-                        if let Some((code, name)) = parse_axml_version(&data) {
-                            version_code = version_code.or(Some(code));
-                            version_name = version_name.or(Some(name));
-                        }
+    if let Some(expected) = &side_sha {
+        if !expected.eq_ignore_ascii_case(&actual_sha) {
+            eprintln!("Belka: android-latest.json SHA-256 mismatch; serving actual APK metadata");
+        }
+    }
+
+    let mut actual_code: Option<i64> = None;
+    let mut actual_name: Option<String> = None;
+    if let Ok(file) = std::fs::File::open(&apk) {
+        if let Ok(mut archive) = zip::ZipArchive::new(file) {
+            if let Ok(mut manifest) = archive.by_name("AndroidManifest.xml") {
+                let mut data = Vec::new();
+                if manifest.read_to_end(&mut data).is_ok() {
+                    if let Some((code, name)) = parse_axml_version(&data) {
+                        actual_code = Some(code);
+                        actual_name = Some(name);
                     }
                 }
             }
         }
-        if sha256.is_none() {
-            sha256 = Some(format!("{:x}", Sha256::digest(&bytes)));
-        }
     }
     Some(AndroidUpdateInfo {
-        version_code: version_code?,
-        version_name: version_name?,
+        version_code: actual_code.or(side_code)?,
+        version_name: actual_name.or(side_name)?,
         size: meta.len(),
-        sha256: sha256?,
+        sha256: actual_sha,
     })
 }
 
@@ -5850,7 +5893,7 @@ fn instances_file_cached(
 
 /// Версия этого сервера. Поддерживать вровень с релизом (тот же номер,
 /// что у Android versionName), сверяется в /admin/update-check.
-const SERVER_VERSION: &str = "2.58";
+const SERVER_VERSION: &str = "2.59";
 
 fn version_tuple(text: &str) -> Option<(u64, u64, u64)> {
     let clean = text.trim().trim_start_matches('v');
@@ -5946,6 +5989,26 @@ async fn admin_install_update(
     Ok(Json(serde_json::json!({ "ok": true, "output": "Обновление запущено" })))
 }
 
+/// Reads an administrator secret file and tightens group/other permissions
+/// when possible, so a GitHub token is never world-readable on the host.
+fn read_secret_file(path: &std::path::Path) -> Option<String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(meta) = std::fs::metadata(path) {
+            if meta.permissions().mode() & 0o077 != 0 {
+                if std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).is_ok() {
+                    eprintln!("Belka: restricted permissions on secret file {}", path.display());
+                }
+            }
+        }
+    }
+    std::fs::read_to_string(path)
+        .ok()
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+}
+
 async fn admin_update_check(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -5976,12 +6039,7 @@ async fn admin_update_check(
         .ok()
         .filter(|t| !t.trim().is_empty())
         .or_else(|| {
-            token_paths.iter().find_map(|path| {
-                std::fs::read_to_string(path)
-                    .ok()
-                    .map(|t| t.trim().to_string())
-                    .filter(|t| !t.is_empty())
-            })
+            token_paths.iter().find_map(|path| read_secret_file(path))
         });
     let server_repo = if cfg!(feature = "watch") {
         "checklist2012/belka-clearnet"

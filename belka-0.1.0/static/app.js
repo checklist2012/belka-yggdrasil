@@ -189,6 +189,7 @@ function connectWs() {
         // Соединение работает — резервный опрос не нужен.
         stopPolling();
         loadMessages();
+        loadServers().catch(() => {});
         BelkaDirectory.refresh();
         if (pendingVoiceLeave) {
             if (pendingVoiceLeave.user === myId) sendWsCommand(pendingVoiceLeave.command);
@@ -1659,7 +1660,12 @@ async function logout() {
     availableCalls.clear();
     setMessageMute(0);
     servers = [];
+    serversSig = '';
+    conversationsSig = '';
+    friendsSig = '';
+    requestsSig = '';
     selectHome();
+    closeSettings();
     $('#key-list').replaceChildren();
     $('#key-dialog').close();
     $('#totp-dialog').close();
@@ -1680,6 +1686,47 @@ async function logout() {
     $('#login-totp').value = '';
     $('#login-totp').classList.add('hidden');
     $('#login-error').textContent = '';
+}
+
+async function deleteOwnAccountFromSettings() {
+    if (!cryptoSession) return;
+    const password = await BelkaUI.prompt({
+        title: BelkaI18n.t('Удалить аккаунт'),
+        label: BelkaI18n.t('Пароль аккаунта'),
+        maxlength: 128,
+        inputType: 'password',
+    });
+    if (!password) return;
+    if (!await BelkaUI.confirm(
+        BelkaI18n.t('Удалить аккаунт и все данные на сервере безвозвратно?'),
+        { title: BelkaI18n.t('Удалить аккаунт'), danger: true, okLabel: BelkaI18n.t('Удалить') },
+    )) return;
+    const send = async (totp) => {
+        try {
+            const body = { password };
+            if (totp) body.totp_code = totp;
+            const res = await api('/me', 'DELETE', body);
+            if (!res.ok) {
+                const text = await errorText(res);
+                if (/TOTP/i.test(text)) {
+                    const code = await BelkaUI.prompt({
+                        title: BelkaI18n.t('Двухфакторная аутентификация'),
+                        label: BelkaI18n.t('Код TOTP'),
+                        maxlength: 6,
+                    });
+                    if (code) await send(code.trim());
+                    return;
+                }
+                throw new Error(text);
+            }
+            closeSettings();
+            toast(BelkaI18n.t('Аккаунт удалён'));
+            await logout();
+        } catch (error) {
+            toast(error.message, 'error');
+        }
+    };
+    await send(null);
 }
 
 function showTotp() {
@@ -1751,6 +1798,10 @@ async function submitTotp(event) {
 // ============================================================
 
 async function enterChat(account) {
+    serversSig = '';
+    conversationsSig = '';
+    friendsSig = '';
+    requestsSig = '';
     myId = account.id;
     $('#current-user').textContent = `${account.avatar_emoji} ${account.display_name || account.username}`;
     $('#login-screen').classList.add('hidden');
@@ -1790,13 +1841,32 @@ function stopSocialSync() {
     }
 }
 
-async function loadServers() {
+async function loadServers(attempt = 0) {
     const session = cryptoSession;
-    const res = await api('/servers');
-    if (!res.ok) return;
+    if (!session) return;
+    let res;
+    try {
+        res = await api('/servers');
+    } catch (error) {
+        if (attempt < 1 && cryptoSession === session) {
+            await new Promise((resolve) => setTimeout(resolve, 600));
+            return loadServers(attempt + 1);
+        }
+        throw error;
+    }
+    if (!res.ok) {
+        if (attempt < 1 && res.status >= 500 && cryptoSession === session) {
+            await new Promise((resolve) => setTimeout(resolve, 600));
+            return loadServers(attempt + 1);
+        }
+        return;
+    }
     const list = await res.json();
+    if (cryptoSession !== session) return;
     const sig = JSON.stringify(list);
-    if (cryptoSession !== session || sig === serversSig) return;
+    const box = document.getElementById('server-list');
+    const domEmpty = !box || box.childElementCount === 0;
+    if (sig === serversSig && !domEmpty) return;
     serversSig = sig;
     servers = list;
     if (activeServerId !== null && !servers.some((server) => server.id === activeServerId)) {
@@ -1804,6 +1874,58 @@ async function loadServers() {
     } else {
         renderServers();
     }
+}
+
+function openServerLeaveModal(server) {
+    const isOwner = Number(server.owner_id) === Number(myId);
+    const body = document.createElement('div');
+    body.className = 'server-leave-card';
+    const head = document.createElement('div');
+    head.className = 'server-leave-head';
+    const icon = document.createElement('span');
+    icon.className = 'server-leave-icon';
+    icon.textContent = [...String(server.name || '')].slice(0, 2).join('').toUpperCase();
+    const copy = document.createElement('div');
+    copy.className = 'server-leave-copy';
+    const name = document.createElement('strong');
+    name.textContent = server.name || '';
+    const subtitle = document.createElement('small');
+    subtitle.textContent = BelkaI18n.t(isOwner ? 'Вы владелец этого сервера' : 'Вы участник этого сервера');
+    copy.append(name, subtitle);
+    head.append(icon, copy);
+    const text = document.createElement('p');
+    text.className = 'ui-text';
+    text.textContent = BelkaI18n.t(isOwner
+        ? 'Владелец не может покинуть сервер. Удалите сервер в настройках, если он больше не нужен.'
+        : 'Вы действительно хотите покинуть этот сервер? Вы больше не будете видеть его каналы и сообщения, пока вас снова не пригласят.');
+    body.append(head, text);
+    const actions = isOwner
+        ? [{ label: BelkaI18n.t('Понятно'), value: null, kind: 'primary' }]
+        : [
+            { label: BelkaI18n.t('Отмена'), value: null },
+            { label: BelkaI18n.t('Покинуть сервер'), value: 'leave', kind: 'danger' },
+        ];
+    BelkaUI.modal({
+        title: BelkaI18n.t('Покинуть сервер'),
+        body,
+        actions,
+        dialogClass: 'server-leave-dialog',
+        focusInput: false,
+    }).then(async (value) => {
+        if (value !== 'leave') return;
+        try {
+            const res = await api(`/servers/${server.id}/leave`, 'POST', {});
+            if (!res.ok) throw new Error(await errorText(res));
+            if (Number(activeServerId) === Number(server.id)) {
+                activeServerId = null;
+                selectHome();
+            }
+            await loadServers();
+            toast(BelkaI18n.t('Вы покинули сервер'));
+        } catch (error) {
+            toast(error.message, 'error');
+        }
+    });
 }
 
 function renderServers() {
@@ -1820,6 +1942,10 @@ function renderServers() {
         button.title = server.name;
         button.textContent = [...server.name].slice(0, 2).join('').toUpperCase();
         button.onclick = () => selectServer(server);
+        button.oncontextmenu = (event) => {
+            event.preventDefault();
+            openServerLeaveModal(server);
+        };
         return button;
     }));
     $('#sidebar-title').textContent = active?.name || 'Belka';
@@ -1990,14 +2116,20 @@ async function joinServer(code, confirmed = false) {
 // Удаление диалога/канала с сервера: ПКМ по пункту списка (сайт) —
 // модальное окно BelkaUI вместо нативного контекстного меню.
 async function deleteConversationWithConfirm(id, label, what = 'диалог') {
+    const isGroup = what === 'группу';
+    const isChannel = what === 'текстовый канал' || what === 'голосовой канал' || what === 'канал';
+    const message = isChannel
+        ? `Удалить канал «${label}»? Переписка в нём удалится вместе с каналом.`
+        : isGroup
+            ? 'Удалить группу безвозвратно? Сообщения и вся информация будут удалены с сервера у всех участников.'
+            : 'Удалить диалог безвозвратно? Сообщения и вся информация будут удалены с сервера у всех участников.';
+    const okLabel = isChannel ? 'Удалить канал' : isGroup ? 'Удалить группу' : 'Удалить диалог';
     const action = await BelkaUI.modal({
         title: label,
-        body: `<p class="ui-text">${BelkaI18n.t(what === 'группу'
-            ? 'Удалить группу безвозвратно? Сообщения и вся информация будут удалены с сервера у всех участников.'
-            : 'Удалить диалог безвозвратно? Сообщения и вся информация будут удалены с сервера у всех участников.')}</p>`,
+        body: `<p class="ui-text">${BelkaI18n.t(message)}</p>`,
         actions: [
             { label: 'Отмена', value: null },
-            { label: BelkaI18n.t(what === 'группу' ? 'Удалить группу' : 'Удалить диалог'), value: 'delete', kind: 'danger' },
+            { label: BelkaI18n.t(okLabel), value: 'delete', kind: 'danger' },
         ],
         focusInput: false,
     });
@@ -3334,6 +3466,8 @@ $('#patch-create').onclick = async () => {
 $('#btn-login').onclick = () => authenticate(false);
 $('#btn-register').onclick = () => authenticate(true);
 $('#btn-logout').onclick = logout;
+$('#settings-logout').onclick = () => { closeSettings(); logout(); };
+$('#settings-delete-account').onclick = () => deleteOwnAccountFromSettings();
 $('#btn-totp').onclick = showTotp;
 $('#totp-form').onsubmit = submitTotp;
 $('#totp-close').onclick = () => $('#totp-dialog').close();

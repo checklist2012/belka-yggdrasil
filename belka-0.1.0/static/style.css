@@ -2550,3 +2550,22 @@ body.square-ui input[type="checkbox"] { border-radius: 0; }
 .voice-camera-expand:hover,
 .voice-camera-expand.zoomed:hover,
 .voice-tile:hover .voice-camera-expand { background: rgba(255, 255, 255, .08) !important; }
+/* Discord-style окно выхода с сервера (Belka UI). */
+.server-leave-card { display: flex; flex-direction: column; gap: 14px; }
+.server-leave-head { display: flex; align-items: center; gap: 12px; }
+.server-leave-icon {
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 52px;
+    height: 52px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 18px;
+    font-weight: 700;
+}
+.server-leave-copy { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.server-leave-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; color: var(--text); }
+.server-leave-copy small { font-size: 12px; color: var(--text-muted); }

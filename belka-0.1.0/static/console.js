@@ -347,6 +347,15 @@ const BelkaConsole = (() => {
         const save = node('button', 'ui-button primary', 'Сохранить название');
         const status = statusLine('');
         form.append(label, save, status);
+        if (server.owner_id !== myId) {
+            const leave = node('button', 'ui-button danger', 'Покинуть сервер');
+            leave.type = 'button';
+            leave.onclick = () => {
+                BelkaUI.closeTop();
+                if (typeof openServerLeaveModal === 'function') openServerLeaveModal(activeServer() || server);
+            };
+            form.append(leave);
+        }
         if (server.owner_id === myId) {
             const remove = node('button', 'ui-button danger', 'Удалить сервер');
             remove.type = 'button';

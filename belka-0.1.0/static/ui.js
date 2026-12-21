@@ -155,7 +155,7 @@ const BelkaUI = (() => {
     // отличить «отменили» от «ввели пустое».
     function prompt({
         title = 'Belka', label = '', value = '', placeholder = '',
-        multiline = false, maxlength = 0,
+        multiline = false, maxlength = 0, inputType = 'text',
     } = {}) {
         const wrapper = document.createElement('div');
         wrapper.className = 'ui-field';
@@ -166,7 +166,10 @@ const BelkaUI = (() => {
             wrapper.appendChild(caption);
         }
         const input = document.createElement(multiline ? 'textarea' : 'input');
-        if (!multiline) input.type = 'text';
+        if (!multiline) {
+            input.type = inputType;
+            if (inputType === 'password') input.autocomplete = 'current-password';
+        }
         input.className = 'ui-input';
         input.value = value;
         input.placeholder = placeholder;

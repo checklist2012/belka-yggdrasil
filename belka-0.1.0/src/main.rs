@@ -731,6 +731,11 @@ async fn main() {
             "Исправлен hover интерфейса звонка при демонстрации экрана.\nСигналинг стал легче: меньше трафика и нагрузки.\nУскорена передача кадров видео.",
         ),
         (
+            "2.57",
+            "Серверы, каналы и аккаунт",
+            "В настройках сайта появились кнопки выхода и удаления аккаунта. ПКМ по серверу в левом меню открывает окно выхода с сервера; владелец может удалить сервер. Администратор Belka теперь может удалять и создавать каналы на чужих серверах. Исправлена первичная загрузка списка серверов после входа. Android: меню ролей, выход с сервера и актуальные события сервера. Версия Android 2.57, код 80.",
+        ),
+        (
             "2.56",
             "Звонки и админка",
             "Приглашение в звонок на сервере приходит как настоящий входящий звонок: экран «тебе звонят», рингтон и кнопки принять/отклонить — в сайтовой и Android-версии. Лишний пункт в главном меню убран. Заголовок раздела админских обновлений исправлен с «Limits & cleanup». Скриншоты сайта пересняты.
@@ -882,7 +887,7 @@ async fn main() {
     let stored_versions: Vec<String> = sqlx::query_scalar("SELECT version FROM patch_notes")
         .fetch_all(&pool).await.unwrap_or_default();
     for version in stored_versions {
-        if version_tuple(&version).is_some_and(|value| value > (2, 56, 0)) {
+        if version_tuple(&version).is_some_and(|value| value > (2, 57, 0)) {
             sqlx::query("DELETE FROM patch_notes WHERE version = ?")
                 .bind(version).execute(&pool).await.unwrap();
         }
@@ -958,6 +963,7 @@ async fn main() {
         .route("/users", get(list_users))
         .route("/servers", get(list_servers).post(create_server))
         .route("/servers/{id}", post(update_server).delete(delete_server))
+        .route("/servers/{id}/leave", post(leave_server))
         .route("/servers/{id}/invite", post(create_server_invite))
         .route("/servers/{id}/members", get(list_server_members))
         .route(
@@ -1888,6 +1894,12 @@ async fn server_perms(
         return Ok(None);
     };
 
+    // Администратор Belka может управлять каналами и настройками любого сервера,
+    // даже если на нём у него нет роли с manage_channels/manage_server.
+    if is_admin(pool, user_id).await? {
+        return Ok(Some(Perms::all()));
+    }
+
     let member: Option<(String, Option<i64>)> = sqlx::query_as(
         "SELECT role, role_id FROM server_members WHERE server_id = ? AND user_id = ?",
     )
@@ -1968,6 +1980,16 @@ async fn member_level(pool: &SqlitePool, server_id: i64, user_id: i64) -> i64 {
         .ok()
         .flatten();
     if matches!(owner, Some((owner_id,)) if owner_id == user_id) {
+        return 1000;
+    }
+    if sqlx::query_scalar::<_, i64>("SELECT is_admin FROM users WHERE id = ?")
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten()
+        .is_some_and(|flag| flag != 0)
+    {
         return 1000;
     }
     let role: Option<(Option<i64>,)> =
@@ -3013,6 +3035,81 @@ async fn update_server(
         &state.tx,
         conversation_members_of_server(&state.pool, server_id).await,
         serde_json::json!({ "type": "server_roster_changed", "data": { "server_id": server_id } }),
+    );
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn leave_server(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(server_id): Path<i64>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let (user_id, _) = current_user(&headers, &state.pool).await?;
+    let mut tx = state
+        .pool
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .map_err(db_err)?;
+    let owner: Option<i64> = sqlx::query_scalar("SELECT owner_id FROM servers WHERE id = ?")
+        .bind(server_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    let Some(owner_id) = owner else {
+        return Err((StatusCode::NOT_FOUND, "Сервер не найден".into()));
+    };
+    if owner_id == user_id {
+        return Err(forbidden(
+            "Владелец не может покинуть сервер. Удалите сервер, если он больше не нужен",
+        ));
+    }
+    let member: Option<i64> = sqlx::query_scalar(
+        "SELECT user_id FROM server_members WHERE server_id = ? AND user_id = ?",
+    )
+    .bind(server_id)
+    .bind(user_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    if member.is_none() {
+        return Err(forbidden("Вы не состоите на этом сервере"));
+    }
+    let removed_channels: Vec<i64> = sqlx::query_scalar(
+        "DELETE FROM conversation_members WHERE user_id = ?
+         AND conversation_id IN (SELECT id FROM conversations WHERE server_id = ?)
+         RETURNING conversation_id",
+    )
+    .bind(user_id)
+    .bind(server_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    sqlx::query("DELETE FROM server_members WHERE server_id = ? AND user_id = ?")
+        .bind(server_id)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    for channel in &removed_channels {
+        leave_voice_room(&state, user_id, *channel).await;
+    }
+    broadcast(
+        &state.tx,
+        vec![user_id],
+        serde_json::json!({
+            "type": "server_membership_changed",
+            "data": { "server_id": server_id, "removed_channels": removed_channels }
+        }),
+    );
+    let remaining = conversation_members_of_server(&state.pool, server_id).await;
+    broadcast(
+        &state.tx,
+        remaining,
+        serde_json::json!({
+            "type": "server_roster_changed",
+            "data": { "server_id": server_id }
+        }),
     );
     Ok(StatusCode::NO_CONTENT)
 }
@@ -5666,7 +5763,7 @@ fn instances_file_cached(
 
 /// Версия этого сервера. Поддерживать вровень с релизом (тот же номер,
 /// что у Android versionName), сверяется в /admin/update-check.
-const SERVER_VERSION: &str = "2.56";
+const SERVER_VERSION: &str = "2.57";
 
 fn version_tuple(text: &str) -> Option<(u64, u64, u64)> {
     let clean = text.trim().trim_start_matches('v');

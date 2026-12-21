@@ -73,6 +73,8 @@ let voiceJoining = false;
 let voiceJoiningConversationId = null;
 let voiceJoinGeneration = 0;
 let callConversationId = null;
+// Server id for a server voice-channel invite/call (null for DM/group calls).
+let callServerId = null;
 let callState = 'idle';
 let availableCalls = new Map();
 let restoreVoicePending = false;
@@ -762,6 +764,7 @@ function resetCallUi(message = '') {
     clearCallTimer();
     incomingCall = null;
     callConversationId = null;
+    callServerId = null;
     callState = 'idle';
     $('#incoming-call').classList.add('hidden');
     renderCallUi();
@@ -777,6 +780,7 @@ function startCall() {
     if (BelkaMedia.enabled()) BelkaMedia.resume();
 
     callConversationId = activeConversationId;
+    callServerId = null;
     if (availableCalls.has(activeConversationId)) {
         callState = 'active';
         renderCallUi();
@@ -819,6 +823,7 @@ function receiveIncomingCall(data) {
     }
 
     callConversationId = data.conversation_id;
+    callServerId = data.server_id ?? null;
     callState = 'incoming';
     incomingCall = data;
     $('#incoming-call-title').textContent = data.title || data.caller_name;
@@ -943,16 +948,31 @@ function acceptIncomingCall() {
     }
     const conversationId = callConversationId;
     const inviteId = incomingCall?.server_invite_id;
+    const inviteServerId = incomingCall?.server_id ?? null;
     clearCallTimer();
     BelkaSounds.stopRing();
     $('#incoming-call').classList.add('hidden');
     callState = 'active';
     renderCallUi();
     if (inviteId) {
-        // Принятие серверного приглашения само добавляет на сервер и в канал.
-        api(`/call-invites/${inviteId}/accept`, 'POST', {}).then((res) => {
-            if (!res.ok || callState !== 'active') { resetCallUi(BelkaI18n.t('Не удалось принять приглашение')); return; }
-            return joinCallWithRetry(conversationId);
+        // Принятие серверного приглашения добавляет на сервер и в канал;
+        // затем открываем этот сервер и голосовой канал, как Android.
+        callServerId = inviteServerId;
+        api(`/call-invites/${inviteId}/accept`, 'POST', {}).then(async (res) => {
+            if (!res.ok || callState !== 'active') { resetCallUi(BelkaI18n.t('Не удалось принять приглашение')); return false; }
+            const reply = await res.json().catch(() => ({}));
+            if (reply.server_id) callServerId = reply.server_id;
+            const joined = await joinCallWithRetry(conversationId);
+            if (joined && callState === 'active' && reply.server_id) {
+                const serverId = reply.server_id;
+                await loadServers();
+                const server = servers.find(({ id }) => id === serverId);
+                if (server && cryptoSession) {
+                    await selectServer(server);
+                    await BelkaConsole.joinBroadcastChannel(conversationId);
+                }
+            }
+            return joined;
         }).then((joined) => {
             if (joined === false && callState === 'active') endCall();
         }).catch(() => resetCallUi('Соединение с сервером потеряно'));
@@ -1041,7 +1061,8 @@ function renderVoiceUi() {
     $('#voice-panel-mute').disabled = muteButton.disabled;
     $('#voice-panel-mute').setAttribute('aria-pressed', muteButton.getAttribute('aria-pressed'));
     $('#voice-deafen').setAttribute('aria-pressed', String(deafened));
-    $('#voice-invite').classList.toggle('hidden', callState !== 'active');
+    // Приглашать друзей можно и в личный/групповой звонок, и в голосовой канал сервера.
+    $('#voice-invite').classList.toggle('hidden', callState !== 'active' && !inVoice);
     $('#voice-panel-deafen').setAttribute('aria-pressed', String(deafened));
     $('#voice-ptt').classList.toggle('hidden', !inVoice || !mediaSettings.push);
     for (const kind of Object.keys(visualTracks)) {
@@ -1101,7 +1122,7 @@ async function joinVoiceChat(conversationId) {
 
     const session = cryptoSession;
     const destination = callConversationId === conversationId
-        ? { title: $('#chat-title').textContent, kind: activeConversationKind, server: null }
+        ? { title: $('#chat-title').textContent, kind: activeConversationKind, server: callServerId }
         : { server: activeServerId };
     const generation = ++voiceJoinGeneration;
     voiceJoining = true;
@@ -1195,6 +1216,7 @@ function leaveVoiceChat(notifyServer = true) {
     voiceConversationId = null;
     voiceDestination = null;
     voiceChannelView = null;
+    callServerId = null;
     voiceJoining = false;
     voiceJoiningConversationId = null;
     BelkaVoice.reset();
@@ -3647,22 +3669,64 @@ $('#voice-rec-send')?.addEventListener('click', () => { void finishVoiceRecord(t
 
 $('#btn-sidebar').onclick = () => $('.sidebar').classList.toggle('mobile-open');
 $('#voice-leave').onclick = () => leaveVoiceChat();
-$('#voice-invite').onclick = async () => {
+function callInviteTarget() {
     const id = voiceConversationId ?? callConversationId;
-    if (id === null || callState !== 'active') return;
-    const username = (await BelkaUI.prompt({ title: 'Добавить друга в звонок', label: 'Ник друга', maxlength: 32 }))?.trim();
-    if (!username || (voiceConversationId ?? callConversationId) !== id) return;
-    if (activeServerId !== null) {
-        const found = await api('/users?query=' + encodeURIComponent(username));
-        const user = found.ok ? (await found.json()).find((item) => item.username === username) : null;
-        if (!user) { toast(BelkaI18n.t('Пользователь не найден'), 'error'); return; }
-        const res = await api('/call-invites', 'POST', { voice_conversation_id: id, to_user: user.id });
-        if (!res.ok) toast(await errorText(res), 'error');
-        else toast(BelkaI18n.t('Приглашение в группу!'));
+    if (id === null) return null;
+    return { id, serverVoice: Boolean(voiceDestination?.server || callServerId) };
+}
+
+async function sendCallInvite(friend, target) {
+    if (target.serverVoice) {
+        const res = await api('/call-invites', 'POST', { voice_conversation_id: target.id, to_user: friend.id });
+        if (!res.ok) { toast(await errorText(res), 'error'); return; }
+        toast(BelkaI18n.t('Приглашение отправлено'));
         return;
     }
-    sendWsCommand({ type: 'call_add', conversation_id: id, username });
-};
+    if (!sendWsCommand({ type: 'call_add', conversation_id: target.id, username: friend.username })) {
+        toast('Соединение с сервером потеряно', 'error');
+        return;
+    }
+    toast(BelkaI18n.t('Приглашение отправлено'));
+}
+
+async function openCallInvitePicker() {
+    const target = callInviteTarget();
+    if (!target) return;
+    let friends;
+    try {
+        const res = await api('/friends');
+        if (!res.ok) throw new Error(await errorText(res));
+        friends = await res.json();
+    } catch (error) { toast(error.message, 'error'); return; }
+    const present = new Set([Number(myId), ...Array.from(voicePeers, Number)]);
+    const eligible = (friends || []).filter((friend) => !present.has(Number(friend.id)));
+    if (!eligible.length) {
+        await BelkaUI.alert(friends?.length
+            ? 'Все ваши друзья уже в этом звонке.'
+            : 'Сначала добавьте человека в друзья.', { title: BelkaI18n.t('Пригласить в звонок') });
+        return;
+    }
+    const body = document.createElement('div');
+    body.className = 'invite-picker-list';
+    for (const friend of eligible) {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'invite-picker-row';
+        row.innerHTML = `<span class="avatar">${escapeHtml(friend.avatar_emoji || '👤')}</span>
+            <span class="invite-picker-name"><strong>${escapeHtml(friend.display_name || friend.username)}</strong>
+            <small>@${escapeHtml(friend.username)}</small></span>`;
+        row.onclick = () => {
+            BelkaUI.closeTop(null);
+            void sendCallInvite(friend, target);
+        };
+        body.appendChild(row);
+    }
+    await BelkaUI.modal({
+        title: BelkaI18n.t('Пригласить в звонок'), body, focusInput: false,
+        actions: [{ label: 'Закрыть', value: null }],
+    });
+}
+$('#voice-invite').onclick = () => { void openCallInvitePicker(); };
 $('#voice-quick-leave').onclick = () => leaveVoiceChat();
 $('#voice-join-group').onclick = async () => { if (await ensureSecureContext()) startCall(); };
 $('#voice-panel-mute').onclick = () => $('#voice-mute').click();

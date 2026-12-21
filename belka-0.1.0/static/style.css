@@ -1026,6 +1026,14 @@ body.square-ui .reaction-chip { border-radius: 0; }
 .workshop-platforms { display: grid; gap: 10px; }
 .workshop-platform { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; text-decoration: none; }
 .workshop-platform svg { width: 34px; height: 34px; flex: none; color: var(--text); }
+.invite-picker-list { display: flex; flex-direction: column; gap: 4px; max-height: 320px; overflow: auto; }
+.invite-picker-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--text); cursor: pointer; text-align: left; }
+.invite-picker-row:hover { background: var(--bg-hover); border-color: var(--border); }
+.invite-picker-row .avatar { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; flex: none; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); font-size: 16px; }
+.invite-picker-name { display: flex; flex-direction: column; min-width: 0; }
+.invite-picker-name strong { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.invite-picker-name small { font-size: 11px; color: var(--text-muted); }
+body.square-ui .invite-picker-row, body.square-ui .invite-picker-row .avatar { border-radius: 0 !important; }
 .return-to-call {
     position: fixed;
     z-index: 36;

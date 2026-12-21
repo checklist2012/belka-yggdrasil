@@ -97,8 +97,63 @@ struct VoiceSeat {
 // Точка входа
 // ============================================================
 
+
+/// Публичный ключ Ed25519 для проверки подписанного манифеста релиза.
+/// Приватный ключ хранится только в GitHub Actions secret и никогда не
+/// попадает в репозиторий или установленный пакет.
+const RELEASE_PUBLIC_KEY: [u8; 32] = [0xdf, 0xc2, 0xa4, 0x6a, 0x32, 0x85, 0x90, 0x00, 0x34, 0x66, 0x42, 0xfe, 0x4c, 0x55, 0xf9, 0x9e, 0xbe, 0x4c, 0x14, 0x0a, 0x62, 0x1b, 0x1f, 0xa0, 0xce, 0x96, 0x4b, 0x7a, 0xb1, 0x6c, 0x78, 0x34];
+
+/// `belka --verify-release <manifest> <signature>` — проверка подписи
+/// манифеста обновления встроенным публичным ключом. Вызывается апдейтером
+/// до распаковки/запуска скачанного пакета.
+fn verify_release_manifest(args: &[String]) -> i32 {
+    use base64::Engine as _;
+    let (Some(manifest_path), Some(sig_path)) = (args.get(2), args.get(3)) else {
+        eprintln!("usage: belka --verify-release <manifest> <signature>");
+        return 2;
+    };
+    let manifest = match fs::read(manifest_path) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            eprintln!("verify-release: cannot read manifest: {error}");
+            return 1;
+        }
+    };
+    let sig_text = match fs::read_to_string(sig_path) {
+        Ok(text) => text,
+        Err(error) => {
+            eprintln!("verify-release: cannot read signature: {error}");
+            return 1;
+        }
+    };
+    let sig_vec = match base64::engine::general_purpose::STANDARD.decode(sig_text.trim()) {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            eprintln!("verify-release: invalid signature encoding");
+            return 1;
+        }
+    };
+    let Ok(sig) = <[u8; 64]>::try_from(sig_vec.as_slice()) else {
+        eprintln!("verify-release: invalid signature length");
+        return 1;
+    };
+    match ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, &RELEASE_PUBLIC_KEY[..])
+        .verify(&manifest, &sig)
+    {
+        Ok(()) => 0,
+        Err(_) => {
+            eprintln!("verify-release: release manifest signature is invalid");
+            1
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() {
+    let cli_args: Vec<String> = std::env::args().collect();
+    if cli_args.get(1).map(String::as_str) == Some("--verify-release") {
+        std::process::exit(verify_release_manifest(&cli_args));
+    }
     // У Belka своя база данных.
     let data_dir = PathBuf::from(std::env::var("BELKA_DATA_DIR").unwrap_or_else(|_| ".".into()));
     fs::create_dir_all(&data_dir).expect("не удалось создать каталог данных Belka");

@@ -50,11 +50,32 @@ jobs:
       - name: Сборка .run
         run: sh build/build.sh dist
 
+      - name: Подпись манифеста релиза
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.BELKA_RELEASE_SIGNING_KEY }}
+        run: |
+          set -eu
+          file="dist/belka-0.1.0-openwrt-arm64.run"
+          asset="belka-0.1.0-openwrt-arm64.run"
+          ver="${GITHUB_REF_NAME#v}"
+          size=$(wc -c < "$file" | tr -d ' ')
+          sha=$(sha256sum "$file" | awk '{print $1}')
+          printf '{"asset":"%s","sha256":"%s","size":%s,"version":"%s"}' "$asset" "$sha" "$size" "$ver" > dist/release-manifest.json
+          printf '%s' "$RELEASE_SIGNING_KEY" > "$RUNNER_TEMP/release-signing-key.pem"
+          chmod 600 "$RUNNER_TEMP/release-signing-key.pem"
+          openssl pkeyutl -sign -rawin -inkey "$RUNNER_TEMP/release-signing-key.pem" -in dist/release-manifest.json -out "$RUNNER_TEMP/release-manifest.sig.bin"
+          base64 -w0 "$RUNNER_TEMP/release-manifest.sig.bin" > dist/release-manifest.sig
+          rm -f "$RUNNER_TEMP/release-signing-key.pem" "$RUNNER_TEMP/release-manifest.sig.bin"
+
       - name: Публикация в Releases (по тегу)
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.run
+          files: |
+            dist/belka-0.1.0-openwrt-arm64.run
+            dist/release-manifest.json
+            dist/release-manifest.sig
 
       - name: Артефакты (ручной запуск)
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}

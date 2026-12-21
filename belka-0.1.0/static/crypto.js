@@ -240,5 +240,24 @@ const BelkaCrypto = (() => {
         return open(key, packet.subarray(9, 21), packet.subarray(21), 'call-media', room, from, to, kind);
     }
 
-    return { credentials, unlock, fingerprint, encrypt, decrypt, remember, recall, forget, pairKey, sealMedia, openMedia };
+    async function sealBlob(kind, bytes) {
+        const raw = random(32);
+        const iv = random(12);
+        try {
+            const key = await crypto.subtle.importKey('raw', raw, aes, false, ['encrypt']);
+            const ciphertext = await seal(key, iv, bytes, 'blob-v1', kind);
+            return { key: encode(raw), packet: new Blob([iv, ciphertext]) };
+        } finally { raw.fill(0); }
+    }
+
+    async function openBlob(kind, encodedKey, packet) {
+        const raw = decode(encodedKey);
+        try {
+            if (raw.length !== 32 || packet.byteLength < 28) throw new Error('Invalid encrypted file');
+            const key = await crypto.subtle.importKey('raw', raw, aes, false, ['decrypt']);
+            return await open(key, new Uint8Array(packet, 0, 12), new Uint8Array(packet, 12), 'blob-v1', kind);
+        } finally { raw.fill(0); }
+    }
+
+    return { credentials, unlock, fingerprint, encrypt, decrypt, remember, recall, forget, pairKey, sealMedia, openMedia, sealBlob, openBlob };
 })();

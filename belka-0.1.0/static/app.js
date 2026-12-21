@@ -2799,6 +2799,7 @@ function callMessageElement(m) {
 // Создаёт DOM-элемент одного сообщения.
 function messageElement(m) {
     if (m && m.system && m.system.kind === 'call') return callMessageElement(m);
+    const voice = parseVoiceMarker(m.text);
     const own = m.user_id === myId;
     const div = document.createElement('div');
     div.className = 'message' + (own ? ' own' : '') + (bulkRendering ? ' no-anim' : '');
@@ -2809,7 +2810,7 @@ function messageElement(m) {
     div.innerHTML = `
         <div class="message-row">
             <span class="message-avatar">${escapeHtml(m.avatar_emoji || '')}</span>
-            <div class="msg-body"><div class="bubble">${escapeHtml(m.text)}</div></div>
+            <div class="msg-body"><div class="bubble">${escapeHtml(voice ? 'Голосовое сообщение' : m.text)}</div></div>
         </div>
     `;
     const bubbleEl = div.querySelector('.bubble');
@@ -2841,9 +2842,11 @@ function messageElement(m) {
     // Аватарка теперь отдельным микробабblem — дублировать эмодзи в имени не надо.
     const author = BelkaDirectory.link(m.user_id, `${m.display_name || m.username}`, activeServerId, m.role_color);
     (div.querySelector('.msg-body') || div).prepend(author);
-    appendInviteCards(div, m.text);
-    appendFileCards(div, m.text);
-    appendVoiceCards(div, m.text, own);
+    if (voice) appendVoiceCards(div, voice, own);
+    else {
+        appendInviteCards(div, m.text);
+        appendFileCards(div, m.text);
+    }
     if (m.reactions?.length) renderMessageReactions(div, m.reactions);
     div.oncontextmenu = (event) => {
         event.preventDefault();
@@ -2853,6 +2856,8 @@ function messageElement(m) {
 }
 
 async function messageContextMenu(messageEl, m) {
+    const voice = parseVoiceMarker(m.text);
+    const text = voice ? 'Голосовое сообщение' : m.text;
     const actions = [
         { label: BelkaI18n.t('Ответить'), value: 'reply' },
         { label: BelkaI18n.t('Копировать сообщение'), value: 'copy' },
@@ -2862,12 +2867,12 @@ async function messageContextMenu(messageEl, m) {
     const canModerate = Boolean(myProfile?.is_admin
         || servers.find(({ id }) => id === activeServerId)?.permissions?.manage_server);
     if (own || canModerate) actions.push({ label: 'Удалить', value: 'delete', kind: 'danger' });
-    if (own && parseVoiceMarker(m.text)) {
+    if (own && voice) {
         actions.push({ label: BelkaI18n.t('Отозвать голосовое'), value: 'cancelVoice', kind: 'danger' });
     }
-    const action = await BelkaUI.modal({ title: BelkaI18n.t('Сообщение'), body: escapeHtml(m.text), actions });
+    const action = await BelkaUI.modal({ title: BelkaI18n.t('Сообщение'), body: escapeHtml(text), actions });
     if (action === 'reply') {
-        replyingTo = { id: m.id, author: m.username, text: m.text.slice(0, 240) };
+        replyingTo = { id: m.id, author: m.username, text: text.slice(0, 240) };
         const replyLabel = {
             en: 'Replying to {author}: {text}',
             zh: '回复 {author}：{text}',
@@ -2879,12 +2884,11 @@ async function messageContextMenu(messageEl, m) {
         $('#reply-banner').classList.remove('hidden');
         $('#message-input').focus();
     } else if (action === 'copy') {
-        try { await copyMessageText(m.text); toast(BelkaI18n.t('Скопировано')); }
+        try { await copyMessageText(text); toast(BelkaI18n.t('Скопировано')); }
         catch (_) { toast('Не удалось скопировать', 'error'); }
     } else if (action === 'delete') {
         await deleteMessageWithConfirm(messageEl, m);
     } else if (action === 'cancelVoice') {
-        const voice = parseVoiceMarker(m.text);
         if (!voice) return;
         if (!await BelkaUI.confirm(BelkaI18n.t('Удалить голосовое у всех участников?'), { danger: true, okLabel: BelkaI18n.t('Удалить') })) return;
         const res = await api(`/voice-messages/${voice.id}`, 'DELETE');
@@ -2900,7 +2904,7 @@ async function messageContextMenu(messageEl, m) {
             body: (() => {
                 const preview = document.createElement('div');
                 preview.className = 'reaction-preview';
-                preview.textContent = m.text;
+                preview.textContent = text;
                 return preview;
             })(),
             dialogClass: 'ui-reaction-dialog',
@@ -2991,7 +2995,7 @@ function parseVoiceMarker(text) {
     try {
         const v = JSON.parse(raw);
         const id = Number(v['belka-voice']);
-        return id > 0 ? { id, dur: Number(v.dur) || 0 } : null;
+        return Number.isSafeInteger(id) && id > 0 ? { id, dur: Number(v.dur) || 0, key: v.key, mime: v.mime } : null;
     } catch {
         return null;
     }
@@ -2999,9 +3003,7 @@ function parseVoiceMarker(text) {
 
 // Голосовое сообщение: файл живёт на сервере ровно до прослушивания
 // (сервер удаляет его, когда услышали все получатели; в личке — после тебя).
-function appendVoiceCards(message, text, own = false) {
-    const info = parseVoiceMarker(text);
-    if (!info) return;
+function appendVoiceCards(message, info, own = false) {
     (message.querySelector('.msg-body') || message).querySelector('.bubble')?.remove();
     const card = document.createElement('div');
     card.className = 'voice-card';
@@ -3041,9 +3043,15 @@ function appendVoiceCards(message, text, own = false) {
             try {
                 const res = await fetch(`/voice-messages/${info.id}`, { signal: controller.signal });
                 if (!res.ok) throw new Error('gone');
-                const blob = await res.blob();
+                let blob = await res.blob();
+                if (info.key !== undefined) {
+                    if (blob.size > 1_000_028) throw new Error('Invalid voice size');
+                    const mime = ['audio/ogg', 'audio/mp4', 'audio/webm', 'audio/mpeg', 'audio/wav'].includes(info.mime)
+                        ? info.mime : 'audio/webm';
+                    blob = new Blob([await BelkaCrypto.openBlob('voice', info.key, await blob.arrayBuffer())], { type: mime });
+                }
                 clearTimeout(timeout);
-                if (!blob.size) throw new Error('empty');
+                if (!blob.size || !message.isConnected) throw new Error('empty or detached');
                 url = URL.createObjectURL(blob);
                 audio = new Audio(url);
                 audio.onended = () => {
@@ -3628,6 +3636,8 @@ $('#file-input')?.addEventListener('change', async (event) => {
 let voiceRecState = null;
 
 async function startVoiceRecord() {
+    const room = activeConversationId;
+    const session = cryptoSession;
     if (activeConversationId === null || textMuteUntil > Date.now()
         || activeConversationKind !== 'dm' || voiceRecState) return;
     let stream = null;
@@ -3657,7 +3667,11 @@ async function startVoiceRecord() {
     }
     const chunks = [];
     recorder.ondataavailable = (e) => { if (e.data?.size) chunks.push(e.data); };
-    const state = { recorder, chunks, stream, ownStream, startedAt: Date.now(), timer: null };
+    if (room !== activeConversationId || session !== cryptoSession) {
+        if (ownStream) stream.getTracks().forEach((t) => t.stop());
+        return;
+    }
+    const state = { recorder, chunks, stream, ownStream, room, session, startedAt: Date.now(), timer: null };
     voiceRecState = state;
     $('#voice-rec').classList.remove('hidden');
     const voiceBtn = $('#btn-voice');
@@ -3686,23 +3700,30 @@ async function finishVoiceRecord(sendIt) {
         else resolve(new Blob(state.chunks, { type: state.recorder.mimeType || 'audio/webm' }));
     });
     if (state.ownStream) state.stream.getTracks().forEach((t) => t.stop());
-    if (!sendIt) return;
+    if (!sendIt || state.session !== cryptoSession || state.room !== activeConversationId) return;
     const dur = Math.max(1, Math.min(30, Math.round((Date.now() - state.startedAt) / 1000)));
     const status = $('#message-status');
     try {
+        if (!blob.size || blob.size > 1_000_000) throw new Error('Голосовое сообщение: до 1 МБ');
+        const { key, packet } = await BelkaCrypto.sealBlob('voice', await blob.arrayBuffer());
+        if (state.session !== cryptoSession || state.room !== activeConversationId) return;
         const up = await fetch('/voice-messages', {
             method: 'POST',
             headers: {
-                'Content-Type': blob.type || 'audio/webm',
-                'X-Conversation-Id': String(activeConversationId),
+                'Content-Type': 'application/vnd.belka.encrypted',
+                'X-Conversation-Id': String(state.room),
                 'X-Duration-Secs': String(dur),
             },
-            body: blob,
+            body: packet,
         });
         if (!up.ok) throw new Error(await up.text());
         const { id } = await up.json();
-        // Отправка — обычный E2E-конверт с маркером; файл живёт на сервере до прослушивания.
-        await sendEncryptedText(JSON.stringify({ 'belka-voice': id, dur }), id);
+        if (state.session !== cryptoSession) return;
+        const mime = blob.type.split(';')[0];
+        const message = await postEncryptedMessage(state.session, state.room, JSON.stringify({
+            'belka-voice': id, dur, key, mime,
+        }), id);
+        if (state.room === activeConversationId && state.session === cryptoSession) await appendLiveMessage(message);
     } catch (error) {
         status.textContent = `Голосовое не отправилось: ${error.message}`;
     }

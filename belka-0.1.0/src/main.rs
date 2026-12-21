@@ -5448,7 +5448,7 @@ async fn upload_voice_message(
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse().ok())
         .ok_or_else(|| bad_request("Не указан диалог голосового сообщения"))?;
-    if body.is_empty() || body.len() > 1_000_000 {
+    if !(29..=1_000_028).contains(&body.len()) {
         return Err((StatusCode::PAYLOAD_TOO_LARGE, "Голосовое сообщение: до 1 МБ".into()));
     }
     let duration_secs: i64 = headers
@@ -5461,7 +5461,10 @@ async fn upload_voice_message(
         .get("content-type")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("audio/webm");
-    let mime = voice_mime(raw_mime);
+    if raw_mime != "application/vnd.belka.encrypted" {
+        return Err((StatusCode::UNSUPPORTED_MEDIA_TYPE, "Обновите клиент для отправки зашифрованного голосового".into()));
+    }
+    let mime = raw_mime;
     // Голосовые — только личка: в группах и серверах они не предусмотрены
     // (и засоряли бы каналы), сервер это enforce'ит, а не только интерфейс.
     let room_kind: Option<(Option<i64>, String)> = sqlx::query_as(
@@ -5606,7 +5609,8 @@ async fn download_voice_message(
     let bytes = tokio::fs::read(voice_file_path(&state, id))
         .await
         .map_err(|_| (StatusCode::NOT_FOUND, "Голосовое сообщение не найдено или уже удалено".to_string()))?;
-    let mime = voice_mime(&row.mime);
+    let encrypted = row.mime == "application/vnd.belka.encrypted";
+    let mime = if encrypted { "application/octet-stream" } else { voice_mime(&row.mime) };
     let extension = match mime {
         "audio/ogg" => "ogg",
         "audio/mp4" => "m4a",
@@ -5627,7 +5631,8 @@ async fn download_voice_message(
     );
     headers.insert(
         axum::http::header::CONTENT_DISPOSITION,
-        HeaderValue::from_str(&format!("inline; filename=\"voice-{id}.{extension}\""))
+        HeaderValue::from_str(&if encrypted { format!("attachment; filename=\"voice-{id}.bin\"") }
+            else { format!("inline; filename=\"voice-{id}.{extension}\"") })
             .unwrap_or_else(|_| HeaderValue::from_static("inline")),
     );
     Ok(response)

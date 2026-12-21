@@ -1189,12 +1189,15 @@ function leaveVoiceChat(notifyServer = true) {
     if (conversationId !== null && callConversationId !== conversationId) {
         try { sessionStorage.removeItem('belka:voice-place'); } catch (_) {}
     }
+    const serverVoice = Boolean(callServerId || voiceDestination?.server);
+    const wasCall = callConversationId === conversationId && callState === 'active';
     if (notifyServer && conversationId !== null) {
-        if (callConversationId === conversationId && callState === 'active') {
+        if (wasCall && !serverVoice) {
             sendVoiceLeave('call_end', conversationId);
             resetCallUi('Звонок завершён');
         } else {
             sendVoiceLeave('voice_leave', conversationId);
+            if (wasCall) resetCallUi();
         }
     }
 

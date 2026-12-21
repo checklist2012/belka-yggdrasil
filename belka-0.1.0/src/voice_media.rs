@@ -12,7 +12,7 @@ use axum::{
 };
 use std::{collections::HashMap, sync::Arc, time::Duration};
 use tokio::{
-    sync::{Mutex, mpsc},
+    sync::{Mutex, mpsc, watch},
     time::{Instant, interval, timeout},
 };
 
@@ -21,10 +21,12 @@ type Channel = mpsc::Sender<Bytes>;
 /// Две полосы на получателя: аудио (микрофон и звук экрана) никогда не
 /// ждёт за видео. Раньше был один канал на 24 сообщения: пачка кадров
 /// демки забивала его, и голос шёл с задержками и разрывами.
+/// Видео — «последний кадр»: при просадке сети старые кадры не копятся
+/// и не отправляются с опозданием, а сразу заменяются новым.
 #[derive(Clone)]
 pub struct Lanes {
     pub audio: Channel,
-    pub video: Channel,
+    pub video: watch::Sender<Option<Bytes>>,
 }
 
 pub type Clients = Arc<Mutex<HashMap<(i64, u64), Lanes>>>;
@@ -67,8 +69,8 @@ async fn handle(mut socket: WebSocket, state: AppState, room: i64, user: i64, to
         return;
     };
     let key = (room, seat.socket);
-    let (audio_tx, mut audio_rx) = mpsc::channel(32);
-    let (video_tx, mut video_rx) = mpsc::channel(8);
+    let (audio_tx, mut audio_rx) = mpsc::channel(64);
+    let (video_tx, mut video_rx) = watch::channel(None);
     let lanes = Lanes { audio: audio_tx.clone(), video: video_tx.clone() };
     if let std::collections::hash_map::Entry::Vacant(slot) =
         state.voice_media.lock().await.entry(key)
@@ -119,7 +121,13 @@ async fn handle(mut socket: WebSocket, state: AppState, room: i64, user: i64, to
                         break;
                     }
                 }
-                Some(packet) = video_rx.recv() => {
+                changed = video_rx.changed() => {
+                    if changed.is_err() {
+                        break;
+                    }
+                    let Some(packet) = video_rx.borrow_and_update().clone() else {
+                        continue;
+                    };
                     // Полную проверку билета делаем не чаще 250 мс: на слабом
                     // роутере лок HashMap на каждый пакет (50 аудио/сек) — лишняя
                     // работа на горячем пути. Отзыв билета всё равно ловит
@@ -221,12 +229,18 @@ async fn forward(state: &AppState, room: i64, user: i64, ticket: [u8; 16], packe
         };
         lanes.clone()
     };
-    let channel = if packet[8] == 0 || packet[8] == 3 { &lanes.audio } else { &lanes.video };
-    // Drop rather than buffer old frames when a recipient falls behind.
-    // Видео при отставании просто теряется, аудио для этого не ждёт.
-    if let Ok(permit) = channel.try_reserve() {
-        let mut outbound = packet.to_vec();
-        outbound[..8].copy_from_slice(&user.to_be_bytes());
-        permit.send(Bytes::from(outbound));
+    let mut outbound = packet.to_vec();
+    outbound[..8].copy_from_slice(&user.to_be_bytes());
+    let outbound = Bytes::from(outbound);
+    if packet[8] == 0 || packet[8] == 3 {
+        // Аудио — в ограниченную очередь; при переполнении лучше потерять
+        // новый пакет, чем копить задержку. Голос не ждёт видео.
+        if let Ok(permit) = lanes.audio.try_reserve() {
+            permit.send(outbound);
+        }
+    } else {
+        // Видео — только самый свежий кадр: старые не копятся в очереди
+        // и не приходят с запозданием после просадки сети.
+        lanes.video.send_replace(Some(outbound));
     }
 }

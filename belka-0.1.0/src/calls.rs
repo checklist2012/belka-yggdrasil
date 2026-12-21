@@ -8,6 +8,8 @@ pub const RECONNECT_GRACE: Duration = Duration::from_secs(30);
 
 struct Call {
     since: tokio::time::Instant,
+    active_since: Option<tokio::time::Instant>,
+    answered: bool,
     owner: i64,
     group: bool,
     active: bool,
@@ -24,6 +26,37 @@ fn event(state: &AppState, to: impl IntoIterator<Item = i64>, kind: &str, data: 
         to.into_iter().collect(),
         json!({ "type": kind, "data": data }),
     );
+}
+
+/// Системное embedded-сообщение о звонке в личке/группе (не от участника).
+/// Для серверных голосовых каналов не вызывается: там звонков-бесед нет.
+async fn emit_call_system(
+    state: &AppState,
+    conversation_id: i64,
+    status: &str,
+    duration: i64,
+    caller_id: i64,
+    group: bool,
+    unread: bool,
+) {
+    let caller_name: String = sqlx::query_scalar(
+        "SELECT COALESCE(NULLIF(display_name, ''), username) FROM users WHERE id = ?",
+    )
+    .bind(caller_id)
+    .fetch_optional(&state.pool)
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or_default();
+    let system = crate::SystemMessage {
+        kind: "call".into(),
+        status: status.into(),
+        duration: duration.max(0),
+        caller_id,
+        caller_name,
+        group,
+    };
+    crate::record_call_system_message(state, conversation_id, system, unread).await;
 }
 
 async fn room(
@@ -164,10 +197,13 @@ async fn invite(
     if calls.contains_key(&id) {
         return Err(bad_request("В этой переписке уже идёт звонок"));
     }
+    let now = tokio::time::Instant::now();
     calls.insert(
         id,
         Call {
-            since: tokio::time::Instant::now(),
+            since: now,
+            active_since: group.then_some(now),
+            answered: false,
             owner: user,
             group,
             active: group,
@@ -247,6 +283,10 @@ async fn accept(
     }
     call.participants.insert(user, socket);
     call.active = true;
+    call.active_since.get_or_insert_with(tokio::time::Instant::now);
+    if call.owner != user {
+        call.answered = true;
+    }
     // Остальные устройства этого же аккаунта: звонок уже принят с другого
     // устройства — входящий экран и рингтон там гасятся обработчиком события.
     // Отправившее устройство событие получит тоже, но проигнорирует (не incoming).
@@ -343,6 +383,7 @@ async fn cancel(state: &AppState, id: i64, user: i64, owner: bool) {
         return;
     }
     let call = calls.remove(&id).unwrap();
+    let (caller_id, group) = (call.owner, call.group);
     event(
         state,
         call.audience.into_iter().filter(|other| *other != user),
@@ -353,10 +394,12 @@ async fn cancel(state: &AppState, id: i64, user: i64, owner: bool) {
         },
         json!({ "conversation_id": id }),
     );
+    // Звонок не был принят: для собеседника это пропущенный вызов.
+    emit_call_system(state, id, "missed", 0, caller_id, group, true).await;
 }
 
 pub async fn leave(state: &AppState, id: i64, user: i64, socket: Option<u64>) {
-    let (leavers, ended, audience) = {
+    let (leavers, ended, audience, ended_meta) = {
         let mut calls = state.calls.0.lock().await;
         let Some(call) = calls.get_mut(&id) else {
             return;
@@ -370,14 +413,25 @@ pub async fn leave(state: &AppState, id: i64, user: i64, socket: Option<u64>) {
         let ended = !call.group || call.participants.len() == 1;
         if ended {
             let call = calls.remove(&id).unwrap();
+            let duration = call
+                .active_since
+                .map(|started| started.elapsed().as_secs() as i64)
+                .unwrap_or(0);
+            let meta = if call.answered {
+                Some(("ended", duration))
+            } else {
+                Some(("missed", 0))
+            }
+            .map(|(status, duration)| (status, duration, call.owner, call.group));
             (
                 call.participants.into_keys().collect::<Vec<_>>(),
                 true,
                 call.audience,
+                meta,
             )
         } else {
             call.participants.remove(&user);
-            (vec![user], false, HashSet::new())
+            (vec![user], false, HashSet::new(), None)
         }
     };
     for participant in leavers {
@@ -396,6 +450,18 @@ pub async fn leave(state: &AppState, id: i64, user: i64, socket: Option<u64>) {
             "call_ended",
             json!({ "conversation_id": id }),
         );
+        if let Some((status, duration, caller_id, group)) = ended_meta {
+            emit_call_system(
+                state,
+                id,
+                status,
+                duration,
+                caller_id,
+                group,
+                status == "missed",
+            )
+            .await;
+        }
     } else {
         event(state, [user], "call_left", json!({ "conversation_id": id }));
     }
@@ -430,12 +496,22 @@ pub async fn remove_user(state: &AppState, user: i64) {
         removed
     };
     for (id, call) in removed {
+        let (caller_id, group, answered) = (call.owner, call.group, call.answered);
+        let duration = call
+            .active_since
+            .map(|started| started.elapsed().as_secs() as i64)
+            .unwrap_or(0);
         event(
             state,
             call.audience.iter().copied(),
             if call.owner == user { "call_cancelled" } else { "call_declined" },
             json!({ "conversation_id": id }),
         );
+        if answered {
+            emit_call_system(state, id, "ended", duration, caller_id, group, false).await;
+        } else {
+            emit_call_system(state, id, "missed", 0, caller_id, group, true).await;
+        }
     }
 }
 
@@ -609,15 +685,16 @@ pub async fn reap_stale(state: &AppState, ttl: Duration) {
         let mut calls = state.calls.0.lock().await;
         calls.retain(|id, call| {
             if !call.active && call.since.elapsed() > ttl {
-                expired.push((*id, call.owner, call.audience.clone()));
+                expired.push((*id, call.owner, call.group, call.audience.clone()));
                 false
             } else {
                 true
             }
         });
     }
-    for (id, owner, audience) in expired {
+    for (id, owner, group, audience) in expired {
         event(state, audience.into_iter().filter(|user| *user != owner),
             "call_cancelled", json!({ "conversation_id": id, "from_user": owner }));
+        emit_call_system(state, id, "missed", 0, owner, group, true).await;
     }
 }

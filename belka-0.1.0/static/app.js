@@ -2632,6 +2632,9 @@ $('#older-messages').onclick = async () => {
 };
 
 async function readMessage(session, message) {
+    if (message && message.system && message.system.kind === 'call') {
+        return { ...message, text: '', system: message.system };
+    }
     try {
         const text = await BelkaCrypto.decrypt(session, message);
         const envelope = parseReplyEnvelope(text);
@@ -2672,8 +2675,56 @@ async function appendLiveMessage(message) {
     if (atBottom) box.scrollTop = box.scrollHeight;
 }
 
+
+function formatCallDuration(total) {
+    const secs = Math.max(0, Math.floor(Number(total) || 0));
+    const hours = Math.floor(secs / 3600);
+    const minutes = Math.floor((secs % 3600) / 60);
+    const seconds = secs % 60;
+    return hours > 0
+        ? `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+        : `${minutes}:${String(seconds).padStart(2, '0')}`;
+}
+
+// Системное embedded-сообщение о звонке (лички и группы, не серверные каналы).
+function callMessageElement(m) {
+    const sys = m.system || {};
+    const missed = sys.status === 'missed';
+    const caller = Number(sys.caller_id) === Number(myId);
+    let title;
+    if (missed) {
+        title = sys.group
+            ? BelkaI18n.t('Пропущенный групповой звонок')
+            : (caller ? BelkaI18n.t('Нет ответа') : BelkaI18n.t('Пропущенный звонок'));
+    } else {
+        title = sys.group ? BelkaI18n.t('Групповой звонок завершён') : BelkaI18n.t('Звонок завершён');
+    }
+    const duration = missed ? '' : formatCallDuration(sys.duration);
+    const div = document.createElement('div');
+    div.className = 'message message-system ' + (missed ? 'missed' : 'ended')
+        + (bulkRendering ? ' no-anim' : '');
+    if (m.id !== undefined && m.id !== null) div.dataset.id = String(m.id);
+    div.dataset.userId = '0';
+    div.dataset.minute = Math.floor((m.created_at || 0) / 60);
+    const stamp = m.created_at > 0 ? `${formatDate(m.created_at)} ${formatTime(m.created_at)}` : '';
+    div.innerHTML = `
+        <div class="call-embed" role="note">
+            <span class="call-embed-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" focusable="false"><use href="#i-phone"/></svg>
+            </span>
+            <span class="call-embed-copy">
+                <strong>${escapeHtml(title)}</strong>
+                ${duration ? `<small>${escapeHtml(duration)}</small>` : ''}
+            </span>
+            ${stamp ? `<span class="call-embed-time">${escapeHtml(stamp)}</span>` : ''}
+        </div>
+    `;
+    return div;
+}
+
 // Создаёт DOM-элемент одного сообщения.
 function messageElement(m) {
+    if (m && m.system && m.system.kind === 'call') return callMessageElement(m);
     const own = m.user_id === myId;
     const div = document.createElement('div');
     div.className = 'message' + (own ? ' own' : '') + (bulkRendering ? ' no-anim' : '');

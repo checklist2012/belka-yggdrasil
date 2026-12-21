@@ -112,7 +112,9 @@ async fn main() {
         .pragma("journal_mode", "WAL")
         .pragma("synchronous", "NORMAL")
         .pragma("busy_timeout", "5000")
-        .pragma("cache_size", "-2000");
+        .pragma("cache_size", "-4000")
+        .pragma("temp_store", "MEMORY")
+        .pragma("mmap_size", "33554432");
     let pool = SqlitePoolOptions::new()
         .max_connections(8)
         .connect_with(options)
@@ -611,6 +613,9 @@ async fn main() {
         "CREATE INDEX IF NOT EXISTS conversations_server ON conversations (server_id, id)",
         "CREATE INDEX IF NOT EXISTS server_roles_server ON server_roles (server_id, id)",
         "CREATE INDEX IF NOT EXISTS friend_requests_to ON friend_requests (to_user, status)",
+        "CREATE INDEX IF NOT EXISTS friend_requests_from ON friend_requests (from_user, status)",
+        "CREATE INDEX IF NOT EXISTS messages_conversation_created ON messages (conversation_id, created_at)",
+        "CREATE INDEX IF NOT EXISTS message_reactions_user ON message_reactions (user_id, message_id)",
         "CREATE INDEX IF NOT EXISTS messages_user_created ON messages (user_id, created_at)",
         "CREATE INDEX IF NOT EXISTS voice_messages_conversation ON voice_messages (conversation_id, id)",
         "DELETE FROM revoked_sessions WHERE expires_at <= ?",
@@ -729,6 +734,11 @@ async fn main() {
             "2.18",
             "Интерфейс звонка и сигналинг",
             "Исправлен hover интерфейса звонка при демонстрации экрана.\nСигналинг стал легче: меньше трафика и нагрузки.\nУскорена передача кадров видео.",
+        ),
+        (
+            "2.58",
+            "Звонки и стабильность",
+            "В личках и группах появились системные сообщения о пропущенных звонках и завершённых звонках с длительностью. Улучшены стабильность звонков, переключение маршрутов Yggdrasil и производительность сервера.",
         ),
         (
             "2.57",
@@ -887,7 +897,7 @@ async fn main() {
     let stored_versions: Vec<String> = sqlx::query_scalar("SELECT version FROM patch_notes")
         .fetch_all(&pool).await.unwrap_or_default();
     for version in stored_versions {
-        if version_tuple(&version).is_some_and(|value| value > (2, 57, 0)) {
+        if version_tuple(&version).is_some_and(|value| value > (2, 58, 0)) {
             sqlx::query("DELETE FROM patch_notes WHERE version = ?")
                 .bind(version).execute(&pool).await.unwrap();
         }
@@ -4898,6 +4908,20 @@ struct KeyEnvelope {
     wrapped_key: String,
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub(crate) struct SystemMessage {
+    pub kind: String,
+    pub status: String,
+    #[serde(default)]
+    pub duration: i64,
+    #[serde(default)]
+    pub caller_id: i64,
+    #[serde(default)]
+    pub caller_name: String,
+    #[serde(default)]
+    pub group: bool,
+}
+
 #[derive(Serialize, Clone)]
 struct Message {
     id: i64,
@@ -4919,6 +4943,20 @@ struct Message {
     created_at: i64,
     #[serde(default)]
     reactions: Vec<serde_json::Value>,
+    /// Системное embedded-сообщение (например, пропущенный/завершённый звонок).
+    /// Оно не зашифровано и не принадлежит участнику; payload остаётся
+    /// безопасной пустой заглушкой для старых клиентов.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    system: Option<SystemMessage>,
+}
+
+fn dummy_system_payload() -> EncryptedPayload {
+    EncryptedPayload {
+        version: 1,
+        iv: "AAAAAAAAAAAAAAAA".to_string(),
+        ciphertext: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string(),
+        envelopes: Vec::new(),
+    }
 }
 
 #[derive(Serialize)]
@@ -5763,7 +5801,7 @@ fn instances_file_cached(
 
 /// Версия этого сервера. Поддерживать вровень с релизом (тот же номер,
 /// что у Android versionName), сверяется в /admin/update-check.
-const SERVER_VERSION: &str = "2.57";
+const SERVER_VERSION: &str = "2.58";
 
 fn version_tuple(text: &str) -> Option<(u64, u64, u64)> {
     let clean = text.trim().trim_start_matches('v');
@@ -6365,6 +6403,7 @@ async fn send_message(
         payload: req.payload,
         created_at,
         reactions: Vec::new(),
+        system: None,
     };
 
     let recipients: Vec<i64> = recipients.into_iter().map(|(id,)| id).collect();
@@ -6659,12 +6698,14 @@ async fn list_messages(
         // Цвет роли берём из сервера, которому принадлежит канал. Каналы
         // сервера и личные переписки живут в одной таблице, поэтому сервер
         // ищем через LEFT JOIN: у личек его нет, и цвет просто остаётся пустым.
-        "SELECT m.id, m.conversation_id, m.user_id, u.username,
-                COALESCE(NULLIF(u.display_name, ''), u.username), u.avatar_emoji, u.badge,
-                u.crypto_public_key, m.payload, m.created_at,
+        "SELECT m.id, m.conversation_id, m.user_id,
+                COALESCE(u.username, ''),
+                COALESCE(NULLIF(u.display_name, ''), u.username, ''),
+                COALESCE(u.avatar_emoji, ''), u.badge,
+                COALESCE(u.crypto_public_key, ''), m.payload, m.created_at,
                 COALESCE(r.color, '')
          FROM messages m
-         JOIN users u ON u.id = m.user_id
+         LEFT JOIN users u ON u.id = m.user_id
          LEFT JOIN conversations c ON c.id = m.conversation_id
          LEFT JOIN server_members sm ON sm.server_id = c.server_id AND sm.user_id = m.user_id
          LEFT JOIN server_roles r ON r.id = sm.role_id
@@ -6694,12 +6735,29 @@ async fn list_messages(
                 created_at,
                 role_color,
             )| {
-                let payload = serde_json::from_str(&payload).unwrap_or(EncryptedPayload {
-                    version: 1,
-                    iv: String::new(),
-                    ciphertext: String::new(),
-                    envelopes: Vec::new(),
-                });
+                let stored = serde_json::from_str::<serde_json::Value>(&payload).ok();
+                let system = stored
+                    .as_ref()
+                    .filter(|value| value.get("belka_system").and_then(|v| v.as_u64()) == Some(1))
+                    .and_then(|value| serde_json::from_value::<SystemMessage>(value.clone()).ok());
+                if let Some(system) = system {
+                    return Message {
+                        id,
+                        conversation_id,
+                        user_id: 0,
+                        username: String::new(),
+                        display_name: String::new(),
+                        avatar_emoji: String::new(),
+                        badge: None,
+                        role_color: None,
+                        crypto_public_key: String::new(),
+                        payload: dummy_system_payload(),
+                        created_at,
+                        reactions: Vec::new(),
+                        system: Some(system),
+                    };
+                }
+                let payload = serde_json::from_str(&payload).unwrap_or_else(|_| dummy_system_payload());
                 Message {
                     id,
                     conversation_id,
@@ -6713,6 +6771,7 @@ async fn list_messages(
                     payload,
                     created_at,
                     reactions: Vec::new(),
+                    system: None,
                 }
             },
         )
@@ -8655,4 +8714,91 @@ fn broadcast(tx: &broadcast::Sender<String>, recipients: Vec<i64>, event: serde_
     let event = serde_json::to_string(&event).unwrap_or_else(|_| "{}".to_string());
     let envelope = format!("{{\"recipients\":{:?},\"event\":{}}}", recipients, event);
     let _ = tx.send(envelope);
+}
+
+/// Записывает системное сообщение о звонке в личку/группу и рассылает его.
+/// Для серверных каналов и голосовых приглашений не используется.
+pub(crate) async fn record_call_system_message(
+    state: &AppState,
+    conversation_id: i64,
+    system: SystemMessage,
+    unread: bool,
+) {
+    let room: Option<(String, Option<i64>)> = sqlx::query_as(
+        "SELECT kind, server_id FROM conversations WHERE id = ?",
+    )
+    .bind(conversation_id)
+    .fetch_optional(&state.pool)
+    .await
+    .ok()
+    .flatten();
+    let Some((kind, server_id)) = room else { return };
+    if server_id.is_some() || !matches!(kind.as_str(), "dm" | "group") {
+        return;
+    }
+    if system.kind != "call" || !matches!(system.status.as_str(), "missed" | "ended") {
+        return;
+    }
+    let marker = serde_json::json!({
+        "belka_system": 1,
+        "kind": system.kind,
+        "status": system.status,
+        "duration": system.duration,
+        "caller_id": system.caller_id,
+        "caller_name": system.caller_name,
+        "group": system.group,
+    });
+    let created_at = now_ts();
+    let result = sqlx::query(
+        "INSERT INTO messages (conversation_id, user_id, payload, created_at) VALUES (?, 0, ?, ?)",
+    )
+    .bind(conversation_id)
+    .bind(marker.to_string())
+    .bind(created_at)
+    .execute(&state.pool)
+    .await;
+    let Ok(result) = result else { return };
+    let id = result.last_insert_rowid();
+    let members: Vec<i64> = sqlx::query_scalar(
+        "SELECT user_id FROM conversation_members WHERE conversation_id = ?",
+    )
+    .bind(conversation_id)
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default();
+    if unread {
+        for member in &members {
+            if *member == system.caller_id {
+                continue;
+            }
+            let _ = sqlx::query(
+                "INSERT INTO conversation_unreads (user_id, conversation_id, count) VALUES (?, ?, 1)
+                 ON CONFLICT(user_id, conversation_id) DO UPDATE SET count = count + 1",
+            )
+            .bind(member)
+            .bind(conversation_id)
+            .execute(&state.pool)
+            .await;
+        }
+    }
+    let message = Message {
+        id,
+        conversation_id,
+        user_id: 0,
+        username: String::new(),
+        display_name: String::new(),
+        avatar_emoji: String::new(),
+        badge: None,
+        role_color: None,
+        crypto_public_key: String::new(),
+        payload: dummy_system_payload(),
+        created_at,
+        reactions: Vec::new(),
+        system: Some(system),
+    };
+    broadcast(
+        &state.tx,
+        members,
+        serde_json::json!({ "type": "message", "data": message }),
+    );
 }

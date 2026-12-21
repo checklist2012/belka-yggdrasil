@@ -1200,6 +1200,10 @@ struct RegisterRequest {
     private_key_wrapped: String,
     key_salt: String,
     key_iv: String,
+    /// Одноразовый код первого администратора (BELKA_BOOTSTRAP_CODE).
+    /// Нужен только на пустой базе; после создания первого аккаунта не проверяется.
+    #[serde(default)]
+    bootstrap_code: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -1354,11 +1358,36 @@ async fn register(
         .map_err(db_err)?;
     // Первый зарегистрировавшийся становится админом Belka: иначе заявки на
     // значки некому рассматривать и функция мертва на пустой установке.
-    let (user_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users")
+    // Первый аккаунт создаёт администратора только по одноразовому секрету
+    // установщика (BELKA_BOOTSTRAP_CODE). Проверка и вставка идут в одной
+    // IMMEDIATE-транзакции, поэтому два параллельных запроса не создадут
+    // двух администраторов и не обойдут проверку.
+    let has_users: i64 = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users)")
         .fetch_one(&mut *tx)
         .await
         .map_err(db_err)?;
-    let bootstrap_admin = user_count == 0;
+    let bootstrap_admin = has_users == 0;
+    if bootstrap_admin {
+        let expected = std::env::var("BELKA_BOOTSTRAP_CODE")
+            .ok()
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| {
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Первый администратор не настроен: задайте BELKA_BOOTSTRAP_CODE в окружении сервера"
+                        .to_string(),
+                )
+            })?;
+        let provided = req.bootstrap_code.as_deref().unwrap_or("").trim();
+        if !constant_time_eq(provided.as_bytes(), expected.as_bytes()) {
+            return Err((
+                StatusCode::FORBIDDEN,
+                "Введите код первого администратора (BELKA_BOOTSTRAP_CODE из установки сервера)"
+                    .to_string(),
+            ));
+        }
+    }
     // Не более двух аккаунтов с одного адреса (первый админ не считается).
     if !bootstrap_admin {
         let registered: Option<i64> = sqlx::query_scalar("SELECT count FROM registration_ips WHERE ip = ?")
@@ -1456,6 +1485,17 @@ fn valid_base64(value: &str, size: std::ops::RangeInclusive<usize>) -> bool {
             .is_ok_and(|bytes| size.contains(&bytes.len()))
 }
 
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
 async fn unique_avatar(conn: &mut sqlx::SqliteConnection) -> Result<String, (StatusCode, String)> {
     const EMOJI: &[&str] = &[
         "🐻", "🐼", "🦊", "🐸", "🐵", "🐧", "🦉", "🐺", "🐱", "🐶", "🦄", "🐙", "🦋", "🐝", "🐢",
@@ -1464,24 +1504,22 @@ async fn unique_avatar(conn: &mut sqlx::SqliteConnection) -> Result<String, (Sta
         "🦑", "🐠", "🐡", "🌻", "🌙", "⭐", "🔥", "💎", "🍀", "🍄", "🍓", "🍉", "🥝", "🍋", "🥑",
         "🎧", "🎨", "🎲", "🪁", "🚀", "🛸", "🎸", "🎹", "⚡", "🌈", "🧩", "🪐",
     ];
+    let used: Vec<String> = sqlx::query_scalar("SELECT avatar_emoji FROM users")
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db_err)?;
+    let used: std::collections::HashSet<&str> = used.iter().map(String::as_str).collect();
     let mut start = (OsRng.next_u32() as usize) % EMOJI.len();
     for _ in 0..EMOJI.len() {
         let emoji = EMOJI[start];
-        let exists: Option<(i64,)> =
-            sqlx::query_as("SELECT id FROM users WHERE avatar_emoji = ? LIMIT 1")
-                .bind(emoji)
-                .fetch_optional(&mut *conn)
-                .await
-                .map_err(db_err)?;
-        if exists.is_none() {
+        if !used.contains(emoji) {
             return Ok(emoji.to_owned());
         }
         start = (start + 1) % EMOJI.len();
     }
-    Err((
-        StatusCode::SERVICE_UNAVAILABLE,
-        "Все уникальные аватары заняты".to_string(),
-    ))
+    // Пул уникальных эмодзи исчерпан: уникальность аккаунта не должна
+    // зависеть от количества эмодзи, поэтому разрешаем повтор аватара.
+    Ok(EMOJI[(OsRng.next_u32() as usize) % EMOJI.len()].to_owned())
 }
 
 // ============================================================

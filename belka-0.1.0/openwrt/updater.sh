@@ -27,10 +27,14 @@ if [ "$(cat "$DATA_DIR/auto-update" 2>/dev/null || echo 1)" = 0 ]; then log "dis
 fetch() {
     if command -v curl >/dev/null 2>&1; then
         if [ -r "$TOKEN_FILE" ]; then
-            curl -fsSL -H "Authorization: Bearer $(cat "$TOKEN_FILE")" "$1"
+            # Токен через stdin-конфиг curl, чтобы не светить его в ps/cmdline.
+            printf 'header = "Authorization: Bearer %s"\n' "$(cat "$TOKEN_FILE" | tr -d '\r\n')" | curl -fsSL -K - "$1"
         else
             curl -fsSL "$1"
         fi
+    elif [ -r "$TOKEN_FILE" ]; then
+        log "private repo requires curl for token auth"
+        return 1
     else
         wget -qO- "$1"
     fi
@@ -43,8 +47,13 @@ log "latest=$latest"
 cur=$(cat "$VERSION_FILE" 2>/dev/null || echo none)
 [ "$latest" = "$cur" ] && [ "${BELKA_FORCE_UPDATE:-0}" != 1 ] && { log "already on $cur"; exit 0; }
 
+LOCK_DIR=/tmp/belka-updater.lock
+if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+    log "already running"
+    exit 0
+fi
 d=$(mktemp -d)
-trap 'rm -rf "$d"' EXIT
+trap 'rm -rf "$d"; rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT
 url=$(fetch "$API" 2>/dev/null | grep -o "\"browser_download_url\": \"[^\"]*$ASSET\"" | head -1 | cut -d'"' -f4 || true)
 [ -n "$url" ] || { log "no .run asset in release"; exit 0; }
 log "downloading $url"
@@ -54,8 +63,10 @@ sh "$d/$ASSET" >> "$LOG_FILE" 2>&1 || { log "install failed"; exit 1; }
 # После установки актуального пакета чистим старые APK/версии на флешке,
 # чтобы уведомление об обновлении не показывало удалённые релизы.
 if [ -d /mnt/flash ]; then
-	find /mnt/flash -maxdepth 1 -type f \( -name '*.apk' -o -name 'android-latest.json' -o -name 'version.txt' -o -name '*.run' \) 		! -name 'belka.apk' ! -name 'android-latest.json' -delete 2>/dev/null || true
-	rm -rf /mnt/flash/updates /mnt/flash/belka-update* 2>/dev/null || true
+	# Чистим только артефакты Belka; чужие .apk/.run/version.txt не трогаем.
+	find /mnt/flash -maxdepth 1 -type f \( -name 'belka-*.apk' -o -name 'belka-*.run' -o -name 'belka-*.new' \) -delete 2>/dev/null || true
+	find /mnt/flash -maxdepth 1 -type f -name 'android-latest.json' -delete 2>/dev/null || true
+	rm -rf /mnt/flash/belka-update* /mnt/flash/belka-version.txt 2>/dev/null || true
 fi
 printf '%s' "$latest" > "$VERSION_FILE"
 log "updated to $latest"

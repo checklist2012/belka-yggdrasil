@@ -282,17 +282,35 @@ where
         backend.write_all(&buf).await?;
         return copy_bidirectional(client, backend).await.map(|_| ());
     };
-    let mut out = Vec::with_capacity(buf.len() + 64);
     let headers = String::from_utf8_lossy(&buf[..header_end]);
+    let is_upgrade = headers.split("\r\n").any(|line| {
+        let lower = line.to_ascii_lowercase();
+        lower.starts_with("upgrade:") || lower.starts_with("connection:") && lower.contains("upgrade")
+    });
+    let mut out = Vec::with_capacity(buf.len() + 96);
     for line in headers.split("\r\n") {
         let lower = line.to_ascii_lowercase();
-        if line.is_empty() || lower.starts_with("x-forwarded-for:") || lower.starts_with("x-real-ip:") {
+        if line.is_empty()
+            || lower.starts_with("x-forwarded-for:")
+            || lower.starts_with("x-real-ip:")
+            || lower.starts_with("forwarded:")
+            || lower.starts_with("proxy-connection:")
+        {
+            continue;
+        }
+        // Обычные HTTP-запросы закрываем после ответа: иначе следующий
+        // keep-alive запрос прошёл бы без переписанного X-Forwarded-For.
+        // WebSocket upgrade не трогаем — после 101 идёт туннель без HTTP.
+        if !is_upgrade && (lower.starts_with("connection:") || lower.starts_with("keep-alive:")) {
             continue;
         }
         out.extend_from_slice(line.as_bytes());
         out.extend_from_slice(b"\r\n");
     }
     out.extend_from_slice(format!("X-Forwarded-For: {peer}\r\n").as_bytes());
+    if !is_upgrade {
+        out.extend_from_slice(b"Connection: close\r\n");
+    }
     out.extend_from_slice(b"\r\n");
     out.extend_from_slice(&buf[header_end..]);
     backend.write_all(&out).await?;

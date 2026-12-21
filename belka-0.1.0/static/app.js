@@ -56,6 +56,7 @@ let myId = null;
 let ws = null;
 let wsConnected = false;
 let pollTimer = null;
+let messagesAbort = null;
 let socialSyncTimer = null;
 let voiceConversationId = null;
 let localVoiceStream = null;
@@ -147,7 +148,7 @@ async function ensureSecureContext() {
 // Работа с API
 // ============================================================
 
-async function api(path, method = 'GET', body = null) {
+async function api(path, method = 'GET', body = null, extraSignal = null) {
     const headers = {};
     if (body) headers['Content-Type'] = 'application/json';
 
@@ -155,11 +156,14 @@ async function api(path, method = 'GET', body = null) {
     // из-за этого «Загрузка…» в чате никогда не сбрасывается.
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8000);
+    const signal = extraSignal && typeof AbortSignal.any === 'function'
+        ? AbortSignal.any([controller.signal, extraSignal])
+        : controller.signal;
     try {
         return await fetch(path, {
             method,
             headers,
-            signal: controller.signal,
+            signal,
             body: body ? JSON.stringify(body) : null,
         });
     } finally {
@@ -295,7 +299,8 @@ function setWsStatus(status) {
 function startPolling() {
     if (pollTimer) return;
     pollTimer = setInterval(() => {
-        loadMessages();
+        if (document.hidden) return;
+        if (activeConversationId !== null) loadMessages();
         loadRequests();
         loadFriends();
     }, 3000);
@@ -1642,12 +1647,26 @@ async function authenticate(register) {
         const credentials = await BelkaCrypto.credentials(username, password, register);
         const code = $('#login-totp').value.trim();
         if (!register && code) credentials.totp_code = code;
+        if (register) {
+            const bootstrap = $('#login-bootstrap')?.value.trim();
+            if (bootstrap) credentials.bootstrap_code = bootstrap;
+        }
         const res = await api(register ? '/register' : '/login', 'POST', credentials);
         if (res.status === 428) {
             $('#login-totp').classList.remove('hidden');
             $('#login-totp').focus();
         }
-        if (!res.ok) throw new Error(await errorText(res));
+        if (!res.ok) {
+            const message = await errorText(res);
+            if (register && res.status === 403 && message.includes('первого администратора')) {
+                const field = $('#login-bootstrap');
+                if (field) {
+                    field.classList.remove('hidden');
+                    field.focus();
+                }
+            }
+            throw new Error(message);
+        }
         const account = await res.json();
         try {
             cryptoSession = await BelkaCrypto.unlock(account, password);
@@ -2570,15 +2589,19 @@ async function loadMessages() {
     const conversationId = activeConversationId;
     const session = cryptoSession;
     const generation = conversationGeneration;
+    if (messagesAbort) messagesAbort.abort();
+    messagesAbort = new AbortController();
+    const abort = messagesAbort;
     const requestId = ++messageLoadId;
     const isCurrent = () => requestId === messageLoadId
-        && generation === conversationGeneration && cryptoSession === session;
+        && generation === conversationGeneration && cryptoSession === session
+        && !abort.signal.aborted;
     // Индикатор показываем только когда коробка пуста (первая загрузка диалога),
     // чтобы обновление уже открытого диалога не мигало.
     const showLoading = !document.querySelector('#messages [data-id]');
     if (showLoading) setMessagesLoading(true);
     try {
-        const res = await api(`/conversations/${conversationId}/messages`);
+        const res = await api(`/conversations/${conversationId}/messages`, 'GET', null, abort.signal);
         if (!res.ok) throw new Error(await errorText(res));
         const messages = await res.json();
         if (!isCurrent()) return;

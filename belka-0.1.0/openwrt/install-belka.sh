@@ -22,25 +22,65 @@ CLEAN="${1:-}"
 umask 077
 mkdir -p "$SBIN" "$PREFIX/etc/init.d" "$PREFIX/etc/config"
 
+# Одноразовый код первого администратора: без него пустая база не отдаст
+# админку случайному первому зарегистрировавшемуся.
+if [ -z "$PREFIX" ] && [ ! -r /etc/belka/bootstrap-code ]; then
+	mkdir -p /etc/belka
+	if command -v openssl >/dev/null 2>&1; then
+		bootstrap_code="$(openssl rand -hex 24)"
+	else
+		bootstrap_code="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+	fi
+	printf '%s' "$bootstrap_code" > /etc/belka/bootstrap-code
+	chmod 600 /etc/belka/bootstrap-code
+	echo "==> first-administrator code: /etc/belka/bootstrap-code"
+fi
+
 stage_tls belka
 
 cp "$HERE/belka" "$SBIN/.belka.new"
 cp "$HERE/tlswrap" "$SBIN/.belka-tlswrap.new"
 chmod 755 "$SBIN/.belka.new" "$SBIN/.belka-tlswrap.new"
-if [ -z "$PREFIX" ] && [ -x "$INIT" ]; then "$INIT" stop; fi
-# Если установка оборвётся после stop, служба не должна остаться выключенной.
-trap 'rc=$?; if [ $rc -ne 0 ] && [ -z "$PREFIX" ] && [ -x "$INIT" ]; then "$INIT" start >/dev/null 2>&1 || true; fi; exit $rc' EXIT
-# Бэкап базы перед заменой бинарника: миграции на старте меняют схему,
-# и при неудаче нужен откат. Храним три последние копии.
+prev_bin="$SBIN/.belka.prev"
+prev_tls="$SBIN/.belka-tlswrap.prev"
+db_backup=""
+data_dir=""
 if [ -z "$PREFIX" ]; then
+	if [ -x "$SBIN/belka" ]; then cp -p "$SBIN/belka" "$prev_bin"; fi
+	if [ -x "$SBIN/belka-tlswrap" ]; then cp -p "$SBIN/belka-tlswrap" "$prev_tls"; fi
+	# Бэкап базы обязателен: без него откат после миграции невозможен.
 	data_dir="$(uci -q get belka.main.data 2>/dev/null || echo /etc/belka/data)"
 	if [ -f "$data_dir/belka.db" ]; then
 		mkdir -p "$data_dir/backups"
 		stamp="$(date +%Y%m%d%H%M%S 2>/dev/null || echo manual)"
-		cp "$data_dir/belka.db" "$data_dir/backups/belka-$stamp.db" 2>/dev/null || true
+		db_backup="$data_dir/backups/belka-$stamp.db"
+		cp "$data_dir/belka.db" "$db_backup.tmp" || {
+			echo "Belka: не удалось сделать резервную копию базы — установка остановлена" >&2
+			exit 1
+		}
+		mv -f "$db_backup.tmp" "$db_backup" || { echo "Belka: не удалось сохранить бэкап базы" >&2; exit 1; }
 		ls -t "$data_dir/backups/belka-"*.db 2>/dev/null | tail -n +4 | while read -r old; do rm -f "$old"; done
 	fi
 fi
+if [ -z "$PREFIX" ] && [ -x "$INIT" ]; then "$INIT" stop; fi
+# При любом сбое возвращаем предыдущую пару бинарников (и БД, если она была
+# заменена миграцией) и поднимаем службу, а не оставляем полуустановку.
+rollback() {
+	rc=$?
+	if [ "$rc" -ne 0 ] && [ -z "$PREFIX" ] && [ -x "$INIT" ]; then
+		"$INIT" stop >/dev/null 2>&1 || true
+		if [ -f "$prev_bin" ]; then mv -f "$prev_bin" "$SBIN/belka"; fi
+		if [ -f "$prev_tls" ]; then mv -f "$prev_tls" "$SBIN/belka-tlswrap"; fi
+		if [ -n "$db_backup" ] && [ -f "$db_backup" ] && [ -f "$data_dir/belka.db" ]; then
+			cp -p "$db_backup" "$data_dir/belka.db" || true
+		fi
+		echo "Belka: установка не удалась — восстановлена предыдущая версия" >&2
+		"$INIT" start >/dev/null 2>&1 || true
+	fi
+	rm -f "$prev_bin" "$prev_tls" "$SBIN/.belka.new" "$SBIN/.belka-tlswrap.new" 2>/dev/null || true
+	exit "$rc"
+}
+trap rollback EXIT INT TERM
 install_tls
 mv -f "$SBIN/.belka.new" "$SBIN/belka"
 mv -f "$SBIN/.belka-tlswrap.new" "$SBIN/belka-tlswrap"
@@ -106,14 +146,19 @@ fi
 
 "$INIT" enable
 "$INIT" start
+sleep 2
+if ! "$INIT" running >/dev/null 2>&1; then
+	echo "Belka: служба не запустилась после установки" >&2
+	exit 1
+fi
+rm -f "$prev_bin" "$prev_tls" 2>/dev/null || true
 # Android APK для самообновления: сервер отдаёт его из /mnt/flash/belka.apk.
 if [ -f "$HERE/belka.apk" ]; then
 	if [ -d /mnt/flash ] && [ -w /mnt/flash ]; then
-		# Убираем следы старых обновлений (2.40.1, 2.51 и т.п.): иначе сервер
-		# продолжал бы предлагать уже удалённые версии с флешки.
-		rm -f /mnt/flash/*.apk /mnt/flash/android-latest.json /mnt/flash/version.txt
-		rm -f /mnt/flash/*.run /mnt/flash/belka-*.new 2>/dev/null || true
-		rm -rf /mnt/flash/updates /mnt/flash/belka-update* 2>/dev/null || true
+		# Убираем только следы Belka, не трогая чужие .apk/.run/version.txt на флешке.
+		rm -f /mnt/flash/belka.apk /mnt/flash/android-latest.json /mnt/flash/belka-version.txt
+		rm -f /mnt/flash/belka-*.apk /mnt/flash/belka-*.run /mnt/flash/belka-*.new 2>/dev/null || true
+		rm -rf /mnt/flash/belka-update* 2>/dev/null || true
 		cp "$HERE/belka.apk" /mnt/flash/belka.apk
 		[ -f "$HERE/android-latest.json" ] && cp "$HERE/android-latest.json" /mnt/flash/android-latest.json
 		echo "Android APK for updates: /mnt/flash/belka.apk"

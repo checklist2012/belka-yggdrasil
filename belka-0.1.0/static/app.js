@@ -406,12 +406,6 @@ function handleEvent(ev) {
             }
             BelkaVoice.presence(ev.data);
             break;
-        case 'voice_reaction':
-            if (ev.data.conversation_id === voiceConversationId && ev.data.from_user !== myId) {
-                BelkaVoice.receiveReaction();
-            }
-            break;
-
         case 'voice_speaking':
             // Лёгкое событие говорящего вместо полного ростера на каждый чих.
             BelkaVoice.speaking(ev.data.conversation_id, ev.data.user_id, ev.data.speaking === true);
@@ -3395,7 +3389,8 @@ function escapeHtml(str) {
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 
 function formatTime(ts) {
@@ -3939,11 +3934,12 @@ function renderSettings() {
     }
     const linkRow = $('#settings-link-row');
     if (linkRow) {
-        linkRow.classList.toggle('hidden', !myProfile.badge_url);
+        linkRow.classList.toggle('hidden', !/^https?:\/\//i.test(myProfile.badge_url || ''));
         const link = $('#settings-link');
         if (link) {
-            link.textContent = myProfile.badge_url || '';
-            link.href = myProfile.badge_url || '#';
+            const badgeUrl = /^https?:\/\//i.test(myProfile.badge_url || '') ? myProfile.badge_url : '';
+            link.textContent = badgeUrl;
+            link.href = badgeUrl || '#';
         }
     }
     const adminBox = $('#btn-badge-admin');

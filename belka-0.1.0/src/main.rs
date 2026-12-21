@@ -63,7 +63,9 @@ struct AppState {
     data_dir: PathBuf,
     // Канал рассылки: когда кто-то пишет сообщение, мы кладём его сюда,
     // а все WebSocket-клиенты его получают.
-    tx: broadcast::Sender<String>,
+    // Events are shared as Arc<str>: every WebSocket subscriber clones the
+    // cheap pointer instead of a fresh String allocation per event.
+    tx: broadcast::Sender<Arc<str>>,
     // Активные голосовые комнаты: conversation_id -> участники.
     voice_users: Arc<Mutex<HashMap<i64, HashMap<i64, VoiceSeat>>>>,
     // Активные звонки: не более одного звонка на личную переписку.
@@ -738,7 +740,7 @@ async fn main() {
         (
             "2.58",
             "Звонки и стабильность",
-            "В личках и группах появились системные сообщения о пропущенных звонках и завершённых звонках с длительностью. Улучшены стабильность звонков, переключение маршрутов Yggdrasil и производительность сервера.",
+            "В личках и группах появились системные сообщения о пропущенных звонках и завершённых звонках с длительностью. Из веб-версии полностью убраны реакции на демонстрацию экрана. Улучшены стабильность звонков, переключение маршрутов Yggdrasil, безопасность и производительность сервера.",
         ),
         (
             "2.57",
@@ -915,7 +917,7 @@ async fn main() {
 
     // Канал рассылки сообщений. Число 100 — размер буфера:
     // сколько сообщений удерживать, если клиент отстал.
-    let (tx, _rx) = broadcast::channel::<String>(4096);
+    let (tx, _rx) = broadcast::channel::<Arc<str>>(4096);
 
     let limits = load_limits(&pool).await;
     let state = AppState {
@@ -1087,6 +1089,23 @@ async fn main() {
                 "https://www.youtube-nocookie.com https://rutube.ru https://vkvideo.ru https://vk.com; ",
                 "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
             )),
+        ))
+        // Defense-in-depth headers for every same-origin response.
+        .layer(SetResponseHeaderLayer::if_not_present(
+            axum::http::header::HeaderName::from_static("x-content-type-options"),
+            HeaderValue::from_static("nosniff"),
+        ))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            axum::http::header::REFERRER_POLICY,
+            HeaderValue::from_static("no-referrer"),
+        ))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            axum::http::header::HeaderName::from_static("permissions-policy"),
+            HeaderValue::from_static("camera=(self), microphone=(self), display-capture=(self), geolocation=()"),
+        ))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            axum::http::header::HeaderName::from_static("cross-origin-opener-policy"),
+            HeaderValue::from_static("same-origin"),
         ))
         // Запрещаем браузеру кэшировать ответы — при разработке
         // это помогает всегда получать свежие HTML/JS/CSS.
@@ -4774,53 +4793,53 @@ async fn list_conversations(
 ) -> Result<Json<Vec<serde_json::Value>>, (StatusCode, String)> {
     let (user_id, _) = current_user(&headers, &state.pool).await?;
 
+    // Correlated MAX uses messages_conversation_created; global member fetch
+    // replaces the old 1 + 2*N queries for the conversation list.
     let rows: Vec<(i64, Option<String>, String, i64, i64)> = sqlx::query_as(
         "SELECT c.id, c.name, c.kind,
-                COALESCE(MAX(msg.created_at), 0),
+                COALESCE((SELECT MAX(msg.created_at) FROM messages msg WHERE msg.conversation_id = c.id), 0),
                 COALESCE(un.count, 0)
          FROM conversations c
-         JOIN conversation_members m ON m.conversation_id = c.id AND m.user_id = ?
-         LEFT JOIN messages msg ON msg.conversation_id = c.id
+         JOIN conversation_members me ON me.conversation_id = c.id AND me.user_id = ?
          LEFT JOIN conversation_unreads un ON un.conversation_id = c.id AND un.user_id = ?
          WHERE c.server_id IS NULL
-         GROUP BY c.id
-         ORDER BY COALESCE(MAX(msg.created_at), 0) DESC, c.id DESC",
+         ORDER BY 4 DESC, c.id DESC",
     )
     .bind(user_id).bind(user_id)
     .fetch_all(&state.pool)
     .await
     .map_err(db_err)?;
 
-    let mut conversations = Vec::new();
+    let member_rows: Vec<(i64, i64, String, String)> = sqlx::query_as(
+        "SELECT m.conversation_id, u.id, COALESCE(NULLIF(u.display_name, ''), u.username), u.avatar_emoji
+         FROM conversation_members m
+         JOIN users u ON u.id = m.user_id
+         WHERE m.conversation_id IN (SELECT conversation_id FROM conversation_members WHERE user_id = ?)
+         ORDER BY u.username",
+    )
+    .bind(user_id)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(db_err)?;
+    let mut by_conversation: HashMap<i64, Vec<(i64, String, String)>> = HashMap::new();
+    for (cid, uid, name, avatar) in member_rows {
+        by_conversation.entry(cid).or_default().push((uid, name, avatar));
+    }
 
+    let mut conversations = Vec::with_capacity(rows.len());
     for (id, name, kind, updated_at, unread) in rows {
+        let members = by_conversation.remove(&id).unwrap_or_default();
         let (display_name, avatar_emoji) = if kind == "dm" {
-            let other: Option<(String, String)> = sqlx::query_as(
-                "SELECT COALESCE(NULLIF(u.display_name, ''), u.username), u.avatar_emoji
-                 FROM users u
-                 JOIN conversation_members m ON m.user_id = u.id
-                 WHERE m.conversation_id = ? AND m.user_id != ?",
-            )
-            .bind(id)
-            .bind(user_id)
-            .fetch_optional(&state.pool)
-            .await
-            .map_err(db_err)?;
-            other.unwrap_or_else(|| (name.clone().unwrap_or_default(), String::new()))
+            members
+                .iter()
+                .find(|(uid, _, _)| *uid != user_id)
+                .map(|(_, name, avatar)| (name.clone(), avatar.clone()))
+                .unwrap_or_else(|| (name.clone().unwrap_or_default(), String::new()))
         } else {
             (name.clone().unwrap_or_default(), String::new())
         };
-
         let participants: Vec<String> = if kind == "group" {
-            sqlx::query_scalar(
-                "SELECT COALESCE(NULLIF(u.display_name, ''), u.username) FROM conversation_members m
-                 JOIN users u ON u.id = m.user_id
-                 WHERE m.conversation_id = ? ORDER BY u.username",
-            )
-            .bind(id)
-            .fetch_all(&state.pool)
-            .await
-            .map_err(db_err)?
+            members.into_iter().map(|(_, name, _)| name).collect()
         } else {
             Vec::new()
         };
@@ -5134,12 +5153,11 @@ async fn upload_voice_message(
         .and_then(|v| v.parse().ok())
         .unwrap_or(0)
         .clamp(0, 30);
-    let mime = headers
+    let raw_mime = headers
         .get("content-type")
         .and_then(|v| v.to_str().ok())
-        .unwrap_or("audio/webm")
-        .trim()
-        .to_string();
+        .unwrap_or("audio/webm");
+    let mime = voice_mime(raw_mime);
     // Голосовые — только личка: в группах и серверах они не предусмотрены
     // (и засоряли бы каналы), сервер это enforce'ит, а не только интерфейс.
     let room_kind: Option<(Option<i64>, String)> = sqlx::query_as(
@@ -5214,7 +5232,7 @@ async fn upload_voice_message(
     .bind(conversation_id)
     .bind(user_id)
     .bind(duration_secs)
-    .bind(&mime)
+    .bind(mime)
     .bind(&recipients_text)
     .bind(created_at)
     .execute(&state.pool)
@@ -5227,6 +5245,18 @@ async fn upload_voice_message(
         return Err((StatusCode::INTERNAL_SERVER_ERROR, format!("Не удалось сохранить голосовое: {error}")));
     }
     Ok(Json(serde_json::json!({ "id": id })))
+}
+
+/// Voice uploads are untrusted bytes: store only known audio types and never
+/// render them as HTML on the application origin.
+fn voice_mime(raw: &str) -> &'static str {
+    match raw.split(';').next().unwrap_or("").trim().to_ascii_lowercase().as_str() {
+        "audio/ogg" => "audio/ogg",
+        "audio/mp4" | "audio/m4a" | "audio/x-m4a" => "audio/mp4",
+        "audio/mpeg" | "audio/mp3" => "audio/mpeg",
+        "audio/wav" | "audio/x-wav" | "audio/wave" => "audio/wav",
+        _ => "audio/webm",
+    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -5272,10 +5302,29 @@ async fn download_voice_message(
     let bytes = tokio::fs::read(voice_file_path(&state, id))
         .await
         .map_err(|_| (StatusCode::NOT_FOUND, "Голосовое сообщение не найдено или уже удалено".to_string()))?;
+    let mime = voice_mime(&row.mime);
+    let extension = match mime {
+        "audio/ogg" => "ogg",
+        "audio/mp4" => "m4a",
+        "audio/mpeg" => "mp3",
+        "audio/wav" => "wav",
+        _ => "webm",
+    };
     let mut response = Response::new(axum::body::Body::from(bytes));
-    response.headers_mut().insert(
-        axum::http::header::CONTENT_TYPE,
-        HeaderValue::from_str(&row.mime).unwrap_or(HeaderValue::from_static("audio/webm")),
+    let headers = response.headers_mut();
+    headers.insert(axum::http::header::CONTENT_TYPE, HeaderValue::from_static(mime));
+    headers.insert(
+        axum::http::header::HeaderName::from_static("x-content-type-options"),
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; sandbox"),
+    );
+    headers.insert(
+        axum::http::header::CONTENT_DISPOSITION,
+        HeaderValue::from_str(&format!("inline; filename=\"voice-{id}.{extension}\""))
+            .unwrap_or_else(|_| HeaderValue::from_static("inline")),
     );
     Ok(response)
 }
@@ -5816,11 +5865,24 @@ async fn github_latest_release(repo: &str, token: Option<&str>) -> Option<serde_
     let url = format!("https://api.github.com/repos/{repo}/releases/latest");
     let text = match token {
         Some(token) if !token.is_empty() => {
-            let out = tokio::process::Command::new("curl")
-                .args(["-fsSL", "--max-time", "10", "-H", &format!("Authorization: Bearer {token}"), &url])
-                .output()
-                .await
+            // Pass the token through curl's stdin config (-K -), never argv:
+            // command-line arguments are visible in `ps` to other local users.
+            let mut child = tokio::process::Command::new("curl")
+                .args(["-fsSL", "--max-time", "10", "-K", "-", &url])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null())
+                .spawn()
                 .ok()?;
+            if let Some(mut stdin) = child.stdin.take() {
+                use tokio::io::AsyncWriteExt;
+                let clean: String = token.chars().filter(|c| !c.is_control()).collect();
+                let escaped = clean.replace('\\', "\\\\").replace('"', "\\\"");
+                let _ = stdin
+                    .write_all(format!("header = \"Authorization: Bearer {escaped}\"\n").as_bytes())
+                    .await;
+            }
+            let out = child.wait_with_output().await.ok()?;
             if !out.status.success() {
                 return None;
             }
@@ -5857,18 +5919,30 @@ async fn admin_install_update(
     // Апдейтер заменяет бинарник и перезапускает сервис. Если запускать его
     // в том же процессе, systemd убьёт и сам скрипт — поэтому отделяемся и
     // даём серверу спокойно ответить клиенту до начала замены файлов.
-    let safe = script.replace('\'', "'\\''");
     let force = query.get("force").is_some_and(|v| v == "1");
-    let status = tokio::process::Command::new("sh")
+    // No shell string interpolation: the script path is passed as $1 to a
+    // fixed command and the updater runs in its own process group.
+    use std::os::unix::process::CommandExt;
+    let mut command = std::process::Command::new("sh");
+    command
         .arg("-c")
-        .arg(format!("nohup sh -c 'sleep 2; sh \"{}\"' >/tmp/belka-install.log 2>&1 &", safe))
+        .arg("sleep 2; exec sh \"$1\"")
+        .arg("belka-updater")
+        .arg(&script)
         .env("BELKA_FORCE_UPDATE", if force { "1" } else { "0" })
-        .status()
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if !status.success() {
-        return Err((StatusCode::INTERNAL_SERVER_ERROR, "Не удалось запустить обновление".into()));
+        .stdin(std::process::Stdio::null());
+    let log_path = state.data_dir.join("belka-install.log");
+    if let Ok(log) = std::fs::OpenOptions::new().create(true).append(true).open(&log_path) {
+        if let Ok(err) = log.try_clone() {
+            command.stdout(log).stderr(err);
+        }
+    } else {
+        command.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     }
+    command
+        .process_group(0)
+        .spawn()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(serde_json::json!({ "ok": true, "output": "Обновление запущено" })))
 }
 
@@ -7198,30 +7272,6 @@ async fn handle_ws_command(
             }
             publish_voice(state, conversation_id).await;
         }
-        // Перископ-реакции: одно крошечное событие без БД и без WebRTC.
-        "voice_reaction" if joined_voice.contains(&conversation_id) => {
-            let Some(emoji) = command.get("emoji").and_then(|value| value.as_str()) else { return };
-            if emoji.chars().count() > 4 || emoji.chars().any(|ch| ch.is_control()) { return; }
-            let color = command.get("color").and_then(|value| value.as_str()).unwrap_or("");
-            let kind = command.get("kind").and_then(|value| value.as_str()).unwrap_or("heart");
-            if color.len() > 16 || color.chars().any(|ch| !(ch.is_ascii_hexdigit() || ch == '#')) { return; }
-            if kind.len() > 16 || !kind.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') { return; }
-            let live = {
-                let rooms = state.voice_users.lock().await;
-                rooms.get(&conversation_id).is_some_and(|room|
-                    room.get(&user_id).is_some_and(|seat| seat.socket == socket_id && !seat.reconnecting))
-            };
-            if !live { return; }
-            broadcast(
-                &state.tx,
-                voice_audience(state, conversation_id).await,
-                serde_json::json!({
-                    "type": "voice_reaction",
-                    "data": { "conversation_id": conversation_id, "from_user": user_id,
-                        "emoji": emoji, "color": color, "kind": kind }
-                }),
-            );
-        }
         "voice_activity" if joined_voice.contains(&conversation_id) => {
             let Some(speaking) = command["speaking"].as_bool() else { return };
             {
@@ -7483,7 +7533,9 @@ struct BadgeRequestPayload {
 fn valid_badge_url(url: &str) -> bool {
     let lowered = url.to_lowercase();
     let ok_scheme = lowered.starts_with("https://") || lowered.starts_with("http://");
-    ok_scheme && url.chars().count() <= 200 && !url.contains(char::is_whitespace)
+    ok_scheme
+        && url.chars().count() <= 200
+        && !url.chars().any(|ch| ch.is_whitespace() || ch.is_control())
 }
 
 async fn request_badge(
@@ -7634,6 +7686,9 @@ async fn review_badge_request(
         .map_err(db_err)?;
     let (user_id, url, kind) = pending
         .ok_or((StatusCode::CONFLICT, "Заявка отсутствует или уже рассмотрена".into()))?;
+    if req.approve && kind != "sponsor" && !valid_badge_url(&url) {
+        return Err(bad_request("Ссылка заявки некорректна"));
+    }
     // Разобрана — сразу удаляем: принятых/отклонённых в списке заявок не держим,
     // результат живёт в users.badge/badge_url и событии badge_reviewed ниже.
     sqlx::query("DELETE FROM badge_requests WHERE id = ?")
@@ -8707,13 +8762,13 @@ fn db_err(error: sqlx::Error) -> (StatusCode, String) {
 }
 
 // Публикует событие в общий канал; WebSocket пересылает его только указанным пользователям.
-fn broadcast(tx: &broadcast::Sender<String>, recipients: Vec<i64>, event: serde_json::Value) {
+fn broadcast(tx: &broadcast::Sender<Arc<str>>, recipients: Vec<i64>, event: serde_json::Value) {
     // Конверт собирается вручную: event сериализуется один раз, а дерево
     // {"recipients":…,"event":…} не строится. Потребитель в handle_socket
     // умеет разрезать такой конверт без полного парсинга JSON.
     let event = serde_json::to_string(&event).unwrap_or_else(|_| "{}".to_string());
     let envelope = format!("{{\"recipients\":{:?},\"event\":{}}}", recipients, event);
-    let _ = tx.send(envelope);
+    let _ = tx.send(Arc::from(envelope));
 }
 
 /// Записывает системное сообщение о звонке в личку/группу и рассылает его.

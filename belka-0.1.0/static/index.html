@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Belka</title>
-    <link rel="stylesheet" href="style.css?v=26">
+    <link rel="stylesheet" href="style.css?v=27">
     <link rel="stylesheet" href="mobile-media.css?v=1">
     <script src="theme-init.js?v=2"></script>
 </head>
@@ -208,11 +208,6 @@
 
             <section id="video-panel" class="video-panel hidden" aria-label="Участники звонка">
                 <div id="voice-focus" class="voice-focus hidden"></div>
-                <div id="voice-reaction-fx" class="voice-reaction-fx" aria-hidden="true"></div>
-                <div id="voice-reactions" class="voice-reactions hidden" role="group" aria-label="Реакции звонка">
-                    <button type="button" class="voice-reaction-button" data-emoji="❤️" data-kind="heart" aria-label="Сердце" style="--reaction-color:#ff4d6d"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-heart"/></svg></button>
-                    <button type="button" class="voice-reaction-button" data-emoji="😂" data-kind="laugh" aria-label="Угар" style="--reaction-color:#ffd166"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 14q5 5 10 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="9" cy="10" r="1.1" fill="currentColor"/><circle cx="15" cy="10" r="1.1" fill="currentColor"/></svg></button>
-                </div>
                 <div id="voice-tiles" class="voice-tiles"></div>
                 <button id="voice-play-audio" class="voice-button voice-enable-audio hidden" type="button">Включить звук звонка</button>
                 <p id="screen-share-status" role="status"></p>
@@ -517,12 +512,12 @@
          про переписку. Оба модуля ничего не делают при загрузке — только
          объявляют себя, поэтому порядок «до app.js» безопасен. -->
     <script src="voice-media.js?v=7"></script>
-    <script src="voice-ui.js?v=12"></script>
+    <script src="voice-ui.js?v=13"></script>
     <script src="directory.js?v=4"></script>
     <script src="webrtc.js?v=1"></script>
     <script src="i18n.js?v=7"></script>
     <script src="console.js?v=11"></script>
     <script src="watch.js?v=3"></script>
-    <script src="app.js?v=34"></script>
+    <script src="app.js?v=35"></script>
 </body>
 </html>

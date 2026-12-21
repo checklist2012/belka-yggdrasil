@@ -60,7 +60,7 @@ Belka 是一款与 Discord 相当的即时通讯与语音聊天软件，但完�
 ## 2.59 新内容
 - **通话更流畅且不增加流量：** 网页客户端以最高 30 帧/秒编码摄像头和屏幕共享，并使用自适应字节预算（摄像头 280 KB/s，屏幕 240 KB/s）：先降低 JPEG 质量，跳过多余帧，静态画面仍然不编码。
 - **移除屏幕共享表情回应**（网页客户端和服务器 WebSocket 处理程序），聊天消息回应保留。
-- **Belka 工坊：** 新增 PC 客户端（Windows/macOS/Linux），链接到下载站 <https://checklist2012.github.io/>。
+- **Belka 工坊：** 新增 PC 客户端（Windows/macOS/Linux），链接到下载站 <https://checklist2012.github.io/belka-clearnet/>。
 - **安全：** 语音消息音频 MIME 白名单和 sandbox CSP，更新分发时验证真实 APK SHA-256，登录用户名枚举防护（dummy Argon2），语音上传限速，GitHub 令牌文件权限 0600，新增安全响应头和 `badge_url` 校验。
 - **性能：** 会话列表仅需两条 SQL 查询，事件通过 `Arc<str>` 广播避免逐订阅者字符串复制，优化 SQLite 索引和缓存。
 

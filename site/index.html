@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Belka — свободный мессенджер и звонки поверх Yggdrasil</title>
+<meta name="description" content="Belka — open-source мессенджер и голосовые звонки поверх Yggdrasil: обход цензуры и белых списков без VPN и публичного IP. E2E-шифрование, Android, Windows, macOS, Linux, сервер на роутере.">
+<style>
+:root{--bg:#0d1014;--panel:#151b22;--panel2:#1b2430;--border:#2b3745;--text:#f3f6fa;--muted:#9aa7b8;--accent:#42d392;--accent2:#5cc8ff;--radius:18px}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:radial-gradient(900px 600px at 12% -10%,rgba(66,211,146,.16),transparent 60%),radial-gradient(900px 600px at 100% 0,rgba(92,200,255,.11),transparent 55%),var(--bg);color:var(--text);line-height:1.55}
+a{color:inherit}main{max-width:1080px;margin:0 auto;padding:28px 20px 64px}
+header.hero{display:flex;flex-direction:column;align-items:center;text-align:center;padding:36px 0 28px}
+.logo{width:104px;height:104px;border-radius:26px;box-shadow:0 18px 50px rgba(0,0,0,.45);background:#151b22}
+h1{font-size:clamp(32px,5.6vw,54px);margin:18px 0 8px;letter-spacing:-1.5px}
+.sub{max-width:780px;color:var(--muted);font-size:18px;margin:0 auto 22px}
+.badges{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-bottom:22px}
+.badge{padding:6px 11px;border:1px solid var(--border);border-radius:999px;background:rgba(21,27,34,.86);font-size:12px;color:var(--muted)}
+.cta{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}
+.btn{display:inline-flex;align-items:center;gap:10px;padding:13px 20px;border-radius:14px;text-decoration:none;font-weight:700;border:1px solid transparent;transition:.15s transform,.15s background}
+.btn:hover{transform:translateY(-1px)}.btn.primary{background:var(--accent);color:#07110c}.btn.secondary{background:var(--panel);border-color:var(--border);color:var(--text)}
+section{margin-top:42px}h2{font-size:24px;margin:0 0 6px;letter-spacing:-.4px}.lead{color:var(--muted);margin:0 0 16px;max-width:760px}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+.card{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--border);border-radius:var(--radius);padding:18px}
+.card.optional{background:rgba(21,27,34,.55);border-style:dashed}
+.card h3{margin:0 0 4px;font-size:17px}.muted{color:var(--muted);font-size:14px}
+.platform-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.platform-head svg{width:26px;height:26px;color:var(--accent);flex:none}
+.downloads{display:flex;flex-direction:column;gap:8px;margin-top:14px}
+.dl{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:12px;background:rgba(13,16,20,.58);border:1px solid var(--border);text-decoration:none;font-size:14px}
+.dl:hover{border-color:var(--accent)}.dl strong{font-size:14px}.dl span{color:var(--muted);font-size:12px;white-space:nowrap}
+.note{margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(66,211,146,.08);border:1px solid rgba(66,211,146,.25);color:#c7f5df;font-size:13px}
+.steps{counter-reset:step;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));margin:0;padding:0;list-style:none}
+.steps li{counter-increment:step;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:14px 14px 14px 46px;position:relative;color:var(--muted);font-size:14px}
+.steps li::before{content:counter(step);position:absolute;left:14px;top:14px;width:22px;height:22px;border-radius:50%;background:rgba(66,211,146,.16);color:var(--accent);font-size:12px;font-weight:800;display:grid;place-items:center}
+.steps b{color:var(--text)}
+ul.features{margin:0;padding:0;list-style:none;display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+ul.features li{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:13px 14px;color:var(--muted);font-size:14px}
+ul.features b{color:var(--text)}
+footer{margin-top:46px;padding-top:18px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;color:var(--muted);font-size:13px}
+footer a{color:var(--accent);text-decoration:none}
+code{background:rgba(13,16,20,.65);border:1px solid var(--border);padding:1px 6px;border-radius:6px;font-size:12px}
+</style>
+</head>
+<body>
+<main>
+<header class="hero">
+  <img class="logo" src="https://raw.githubusercontent.com/checklist2012/belka-yggdrasil/main/docs/logo.png" alt="Belka">
+  <h1>Belka</h1>
+  <p class="sub">Свободный open-source мессенджер и голосовой чат поверх <strong>Yggdrasil</strong>: обходит цензуру, белые списки и закрытые сети без VPN, публичного IP и домена. Сквозное шифрование, звонки с камерой и демонстрацией экрана, серверы, роли и свои инстансы.</p>
+  <div class="badges">
+    <span class="badge">Yggdrasil-first · без VPN</span>
+    <span class="badge">Не нужен публичный IP и домен</span>
+    <span class="badge">E2E · ECDH P-256 + AES-256-GCM</span>
+    <span class="badge">Windows · macOS · Linux · Android</span>
+  </div>
+  <div class="cta">
+    <a class="btn primary" href="#downloads">Скачать Belka</a>
+    <a class="btn secondary" href="#how">Как это обходит блокировки</a>
+  </div>
+</header>
+
+<section id="how">
+  <h2>Как Belka обходит цензуру и запреты</h2>
+  <p class="lead">Yggdrasil — это децентрализованная mesh-сеть поверх обычного интернета: у каждого участника свой криптографический IPv6-адрес, а трафик идёт через соседние ноды. Belka работает внутри этой сети как обычный мессенджер и голосовой чат.</p>
+  <ol class="steps">
+    <li><b>Трафик уходит в Yggdrasil.</b> Провайдер и DPI видят только зашифрованные соединения с пирами сети, а не адреса серверов и содержимое переписки.</li>
+    <li><b>Сервер на роутере.</b> Belka слушает только внутри Yggdrasil: не нужны публичный IP, домен, проброс портов и открытые наружу порты.</li>
+    <li><b>Android со встроенной нодой.</b> Приложение само поднимает Go-ноду yggstack, находит пиров и ходит на сервер через локальный SOCKS5 — без VPN-профиля и установки чего-либо ещё.</li>
+    <li><b>ПК с yggstack.</b> Windows, macOS и Linux используют встроенный или системный узел Yggdrasil, умеют переключаться между ветками сети и переживать обрывы.</li>
+  </ol>
+  <div class="note">Обычный интернет тоже поддерживается: при желании можно поднять тот же сервер Belka на VPS с доменом и HTTPS. Аккаунты на разных инстансах независимы, а клиенты умеют выбирать сервер из обеих сетей.</div>
+</section>
+
+<section id="downloads">
+  <h2>Скачать Belka</h2>
+  <p class="lead">Все ссылки ведут на последний опубликованный релиз и не меняются при обновлениях.</p>
+  <div class="grid">
+    <article class="card">
+      <div class="platform-head">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.6 9.48 19.44 6.3a.75.75 0 0 0-1.3-.7L16.27 8.86a11.7 11.7 0 0 0-8.54 0L5.86 5.6a.75.75 0 0 0-1.3.7L6.4 9.48A10.8 10.8 0 0 0 1 18h22a10.8 10.8 0 0 0-5.4-8.52ZM7 15.25A1.25 1.25 0 1 1 8.25 14 1.25 1.25 0 0 1 7 15.25Zm10 0A1.25 1.25 0 1 1 18.25 14 1.25 1.25 0 0 1 17 15.25Z"/></svg>
+        <h3>Android</h3>
+      </div>
+      <div class="muted">Нативный Kotlin-клиент без WebView со встроенной Yggdrasil-нодой: телефон сам заходит в mesh-сеть без VPN. Звонки, демонстрация экрана со звуком, E2E-чаты.</div>
+      <div class="downloads">
+        <a class="dl" href="https://github.com/checklist2012/belka-android/releases/latest/download/belka.apk"><strong>belka.apk</strong><span>Android 8+</span></a>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="platform-head">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="12.5" rx="1.8"/><path d="M8.5 20h7M12 16.5V20"/></svg>
+        <h3>Windows</h3>
+      </div>
+      <div class="muted">Нативный Rust/iced клиент с yggstack рядом: Yggdrasil, Clearnet, звонки до 30 fps с адаптивным трафиком.</div>
+      <div class="downloads">
+        <a class="dl" href="https://github.com/checklist2012/belka-linux-rust-client/releases/latest/download/Belka-Windows-x86_64.zip"><strong>Belka-Windows-x86_64.zip</strong><span>portable</span></a>
+        <a class="dl" href="https://github.com/checklist2012/belka-linux-rust-client/releases/latest/download/Belka-Windows-x86_64.msi"><strong>Belka-Windows-x86_64.msi</strong><span>installer</span></a>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="platform-head">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.4 12.8c0-2.2 1.8-3.3 1.9-3.4-1-1.5-2.6-1.7-3.1-1.7-1.3-.1-2.6.8-3.2.8-.7 0-1.7-.8-2.8-.8-1.4 0-2.8.8-3.5 2.1-1.5 2.6-.4 6.4 1.1 8.5.7 1 1.5 2.2 2.6 2.1 1.1 0 1.5-.7 2.8-.7s1.7.7 2.8.7c1.2 0 1.9-1 2.6-2.1.8-1.2 1.1-2.4 1.2-2.4-.1 0-2.3-.9-2.4-3.1ZM14.3 5.9c.6-.7 1-1.7.9-2.7-.9 0-1.9.6-2.5 1.3-.5.6-1 1.6-.9 2.6 1 .1 1.9-.5 2.5-1.2Z"/></svg>
+        <h3>macOS</h3>
+      </div>
+      <div class="muted">Нативный клиент для Apple Silicon и Intel. Встроенный yggstack и стабильная подпись приложения.</div>
+      <div class="downloads">
+        <a class="dl" href="https://github.com/checklist2012/belka-linux-rust-client/releases/latest/download/Belka-macos-arm64.zip"><strong>Belka-macos-arm64.zip</strong><span>Apple Silicon</span></a>
+        <a class="dl" href="https://github.com/checklist2012/belka-linux-rust-client/releases/latest/download/Belka-macos-x64.zip"><strong>Belka-macos-x64.zip</strong><span>Intel</span></a>
+      </div>
+      <div class="note">При первом запуске разрешите камеру, микрофон и запись экрана в «Настройки → Конфиденциальность и безопасность» и перезапустите Belka.</div>
+    </article>
+
+    <article class="card">
+      <div class="platform-head">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+        <h3>Linux</h3>
+      </div>
+      <div class="muted">AppImage для x86_64 с yggstack внутри. Если нет FUSE — запустите с <code>APPIMAGE_EXTRACT_AND_RUN=1</code>.</div>
+      <div class="downloads">
+        <a class="dl" href="https://github.com/checklist2012/belka-linux-rust-client/releases/latest/download/Belka-x86_64.AppImage"><strong>Belka-x86_64.AppImage</strong><span>Linux x86_64</span></a>
+        <a class="dl" href="https://github.com/checklist2012/belka-linux-rust-client/releases/latest/download/ALL_SHA256SUMS"><strong>ALL_SHA256SUMS</strong><span>checksums</span></a>
+      </div>
+    </article>
+  </div>
+</section>
+
+<section>
+  <h2>Сервер внутри Yggdrasil — на вашем роутере</h2>
+  <p class="lead">Основной сценарий Belka — сервер на домашнем роутере внутри Yggdrasil. Никакого публичного IP, домена и проброса портов: сеть сама находит дорогу, а установщик поднимает сервер, локальный CA и TLS.</p>
+  <div class="grid">
+    <article class="card">
+      <div class="platform-head">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1.8"/><rect x="3" y="13" width="18" height="7" rx="1.8"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>
+        <h3>Yggdrasil-сервер для OpenWrt</h3>
+      </div>
+      <div class="muted">ARM64-роутер: сайт, серверы, каналы, звонки, E2E-чаты и автообновление. Работает только внутри mesh-сети, наружу ничего не открывает.</div>
+      <div class="downloads">
+        <a class="dl" href="https://github.com/checklist2012/belka-yggdrasil/releases/latest/download/belka-0.1.0-openwrt-arm64.run"><strong>belka-0.1.0-openwrt-arm64.run</strong><span>OpenWrt ARM64</span></a>
+        <a class="dl" href="https://github.com/checklist2012/belka-yggdrasil" target="_blank" rel="noopener"><strong>Исходники и инструкция</strong><span>GitHub</span></a>
+      </div>
+    </article>
+    <article class="card optional">
+      <div class="platform-head">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16M6 20V8l6-4 6 4v12"/><path d="M10 20v-5h4v5"/></svg>
+        <h3>Дополнительно: сервер на VPS</h3>
+      </div>
+      <div class="muted">Если кроме Yggdrasil нужен доступ из обычного интернета — тот же сервер Belka для x86_64 VPS с доменом/HTTPS по желанию.</div>
+      <div class="downloads">
+        <a class="dl" href="https://github.com/checklist2012/belka-clearnet/releases/latest/download/belka-clearnet-x86_64.tar.gz"><strong>belka-clearnet-x86_64.tar.gz</strong><span>Linux x86_64 VPS</span></a>
+        <a class="dl" href="https://github.com/checklist2012/belka-clearnet" target="_blank" rel="noopener"><strong>Исходники и инструкция</strong><span>GitHub</span></a>
+      </div>
+    </article>
+  </div>
+</section>
+
+<section>
+  <h2>Почему Belka</h2>
+  <ul class="features">
+    <li><b>Обход цензуры без VPN.</b> Yggdrasil-маршрутизация поверх обычного интернета: белые списки, DPI и блокировки адресов не мешают, VPN-профиль не нужен.</li>
+    <li><b>Сквозное шифрование.</b> ECDH P-256, PBKDF2-SHA-256 (600 000), AES-256-GCM для сообщений и медиа; сервер не читает переписку.</li>
+    <li><b>Звонки без лишнего трафика.</b> Камера и экран до 30 fps с адаптивным бюджетом байт (280/240 КБ/с), VAD-гейт тишины, пропуск статичных кадров, «последний кадр» на сервере.</li>
+    <li><b>Нативные клиенты.</b> Rust + iced на ПК (без Electron), Kotlin без WebView на Android; встроенная Yggdrasil-нода, пиннинг сертификата роутера, RU/EN/ZH/HI.</li>
+    <li><b>Удобные приглашения.</b> Друг-пикер в звонок и голосовые каналы, поиск людей по нику, эмодзи-аватарке («панда» → 🐼) и <code>#номеру</code> регистрации.</li>
+    <li><b>Приватность и аудит.</b> HTTPS-only, пиннинг сертификата Yggdrasil-роутера, keyring, локальные данные 0600, открытые аудиты в репозиториях.</li>
+  </ul>
+</section>
+
+<footer>
+  <span>Belka · свободный мессенджер и звонки поверх Yggdrasil</span>
+  <span>
+    <a href="https://github.com/checklist2012/belka-yggdrasil" target="_blank" rel="noopener">Yggdrasil-сервер</a> ·
+    <a href="https://github.com/checklist2012/belka-android" target="_blank" rel="noopener">Android</a> ·
+    <a href="https://github.com/checklist2012/belka-linux-rust-client" target="_blank" rel="noopener">Desktop</a> ·
+    <a href="https://github.com/checklist2012/belka-clearnet" target="_blank" rel="noopener">Сервер для VPS</a>
+  </span>
+</footer>
+</main>
+</body>
+</html>

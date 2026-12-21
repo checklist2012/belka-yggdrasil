@@ -65,7 +65,7 @@ first, then the architecture and the self-deploying installer.
 - **Smoother calls without traffic growth:** the web client encodes camera and screen sharing up to 30 fps with an adaptive byte budget (camera 280 KB/s, screen 240 KB/s): JPEG quality drops first, excess frames are skipped, and static scenes are still never encoded.
 - **Screen-sharing reactions removed** from the web client and the server WebSocket handler; chat message reactions remain.
 - **Convenient call invitations:** the Add friend to call button now works in server voice channels and DM/group calls; a friend picker replaces the raw username prompt (like Android), and invitations can be accepted in one tap on web, Android and desktop.
-- **Belka Workshop:** added the PC client (Windows/macOS/Linux) linking to the download site <https://checklist2012.github.io/belka-clearnet/>.
+- **Belka Workshop:** added the PC client (Windows/macOS/Linux) linking to the download site <https://checklist2012.github.io/belka-yggdrasil/>.
 - **Security:** audio MIME allowlist and sandbox CSP for voice notes, real APK SHA-256 verification when serving updates, login username-enumeration protection (dummy Argon2), voice-upload rate limit, 0600 permissions for the GitHub token file, extra security headers and `badge_url` validation.
 - **Performance:** conversation list in two SQL queries, events broadcast as `Arc<str>` without per-subscriber string copies, tuned SQLite indexes and cache.
 

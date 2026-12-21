@@ -24,17 +24,16 @@ jobs:
         with:
           version: 0.15.2
 
-      # APK для самообновления клиентов. Порядок релизов: сначала belka-android,
-      # потом этот репозиторий. Если android-релиза ещё нет — продолжаем без APK.
-      - name: Android APK из belka-android (если есть)
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.ANDROID_RELEASE_TOKEN || github.token }}
+      # APK для самообновления клиентов берётся из свежего публичного релиза
+      # belka-android (порядок релизов: сначала Android, потом сервер).
+      # GITHUB_TOKEN ограничен текущим репозиторием, поэтому скачиваем по HTTPS.
+      - name: Android APK из belka-android
         run: |
           mkdir -p build/belka-bin
-          gh release download --repo "${{ github.repository_owner }}/belka-android" \
-            --pattern belka.apk --pattern android-latest.json \
-            --dir build/belka-bin
+          base="https://github.com/${{ github.repository_owner }}/belka-android/releases/latest/download"
+          curl --retry 3 -fsSL "$base/belka.apk" -o build/belka-bin/belka.apk
+          curl --retry 3 -fsSL "$base/android-latest.json" -o build/belka-bin/android-latest.json
+          test -s build/belka-bin/belka.apk
 
       - name: Кэш cargo и zig
         uses: actions/cache@v4

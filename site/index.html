@@ -358,7 +358,7 @@ footer a:hover{color:var(--green)}
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="12.5" rx="1.8"/><path d="M8.5 20h7M12 16.5V20"/></svg>
         <h3>Windows</h3>
       </div>
-      <div class="muted">Нативный Rust/iced клиент с yggstack рядом: Yggdrasil, Clearnet, звонки до 30 fps с адаптивным трафиком.</div>
+      <div class="muted">Нативный Rust/iced клиент с yggstack рядом: Yggdrasil, Clearnet, плавные видеозвонки и демонстрация экрана с экономией трафика.</div>
       <div class="downloads">
         <a class="dl" href="https://github.com/checklist2012/belka-linux-rust-client/releases/latest/download/Belka-Windows-x86_64.zip"><strong>Belka-Windows-x86_64.zip</strong><span>portable</span></a>
         <a class="dl" href="https://github.com/checklist2012/belka-linux-rust-client/releases/latest/download/Belka-Windows-x86_64.msi"><strong>Belka-Windows-x86_64.msi</strong><span>installer</span></a>
@@ -428,7 +428,7 @@ footer a:hover{color:var(--green)}
   <ul class="features">
     <li><b>Обход цензуры без VPN — на Yggdrasil-инстансе.</b> Регистрация и работа через Yggdrasil-IPv6, а соединения с пирами маскируются TLS-камуфляжем с SNI-подменой на <code>vk.ru</code>: белые списки, DPI и блокировки адресов не мешают, VPN-профиль не нужен. Обычный (clearnet) инстанс тоже возможен, но он доступен из обычного интернета и подвержен блокировкам.</li>
     <li><b>Сквозное шифрование.</b> ECDH P-256, PBKDF2-SHA-256 (600 000), AES-256-GCM для сообщений и медиа; сервер не читает переписку.</li>
-    <li><b>Звонки без лишнего трафика.</b> Камера и экран до 30 fps с адаптивным бюджетом байт (280/240 КБ/с), VAD-гейт тишины, пропуск статичных кадров, «последний кадр» на сервере.</li>
+    <li><b>Звонки без лишнего трафика.</b> Видеозвонки и демонстрация экрана с плавной картинкой до 30 кадров/с: качество и частота кадров сами подстраиваются под скорость интернета, тишина не передаётся, статичная картинка не расходует трафик.</li>
     <li><b>Нативные клиенты.</b> Rust + iced на ПК (без Electron), Kotlin без WebView на Android; встроенная Yggdrasil-нода, пиннинг сертификата роутера, RU/EN/ZH/HI.</li>
     <li><b>Удобные приглашения.</b> Друг-пикер в звонок и голосовые каналы, поиск людей по нику, эмодзи-аватарке («панда» → 🐼) и <code>#номеру</code> регистрации.</li>
     <li><b>Приватность и аудит.</b> HTTPS-only, пиннинг сертификата Yggdrasil-роутера, keyring, локальные данные 0600, открытые аудиты в репозиториях.</li>

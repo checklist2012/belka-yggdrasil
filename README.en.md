@@ -69,6 +69,7 @@ first, then the architecture and the self-deploying installer.
 - **Security:** audio MIME allowlist and sandbox CSP for voice notes, real APK SHA-256 verification when serving updates, login username-enumeration protection (dummy Argon2), voice-upload rate limit, 0600 permissions for the GitHub token file, extra security headers and `badge_url` validation.
 - **Performance:** conversation list in two SQL queries, events broadcast as `Arc<str>` without per-subscriber string copies, tuned SQLite indexes and cache.
 
+- **People search:** by nickname/name, by emoji avatar (e.g. “панда” or “panda” finds 🐼) and by registration number `#1`, `#2`…; the number is shown in results.
 ## Screenshots
 
 <table>

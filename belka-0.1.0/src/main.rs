@@ -2988,6 +2988,7 @@ async fn grant_admin(
 #[derive(Serialize)]
 struct UserSummary {
     id: i64,
+    account_no: i64,
     username: String,
     display_name: String,
     avatar_emoji: String,
@@ -3786,52 +3787,169 @@ struct UsersQuery {
     query: Option<String>,
 }
 
+const EMOJI_AVATAR_NAMES: &[(&str, &[&str])] = &[
+    ("🐻", &["медведь", "мишка", "bear"]),
+    ("🐼", &["панда", "panda"]),
+    ("🦊", &["лиса", "лисичка", "fox"]),
+    ("🐸", &["жаба", "лягушка", "frog"]),
+    ("🐵", &["обезьяна", "мартышка", "monkey"]),
+    ("🐧", &["пингвин", "penguin"]),
+    ("🦉", &["сова", "owl"]),
+    ("🐺", &["волк", "wolf"]),
+    ("🐱", &["кот", "кошка", "котик", "cat"]),
+    ("🐶", &["собака", "пёс", "пес", "dog"]),
+    ("🦄", &["единорог", "unicorn"]),
+    ("🐙", &["осьминог", "спрут", "octopus"]),
+    ("🦋", &["бабочка", "butterfly"]),
+    ("🐝", &["пчела", "bee"]),
+    ("🐢", &["черепаха", "turtle"]),
+    ("🦖", &["динозавр", "dino", "dinosaur"]),
+    ("🐬", &["дельфин", "dolphin"]),
+    ("🦈", &["акула", "shark"]),
+    ("🦩", &["фламинго", "flamingo"]),
+    ("🦔", &["ёж", "еж", "hedgehog"]),
+    ("🐰", &["кролик", "заяц", "rabbit"]),
+    ("🦝", &["енот", "raccoon"]),
+    ("🦦", &["выдра", "otter"]),
+    ("🦭", &["тюлень", "seal"]),
+    ("🐨", &["коала", "koala"]),
+    ("🐯", &["тигр", "tiger"]),
+    ("🦁", &["лев", "lion"]),
+    ("🐮", &["корова", "cow"]),
+    ("🐷", &["свинья", "поросёнок", "pig"]),
+    ("🐹", &["хомяк", "hamster"]),
+    ("🐭", &["мышь", "мышка", "mouse"]),
+    ("🐤", &["цыплёнок", "птенец", "chick"]),
+    ("🦆", &["утка", "duck"]),
+    ("🦚", &["павлин", "peacock"]),
+    ("🦜", &["попугай", "parrot"]),
+    ("🦇", &["летучая мышь", "bat"]),
+    ("🐲", &["дракон", "dragon"]),
+    ("🐳", &["кит", "whale"]),
+    ("🦕", &["динозавр", "dino", "dinosaur"]),
+    ("🐞", &["божья коровка", "ladybug"]),
+    ("🪲", &["жук", "beetle"]),
+    ("🕷️", &["паук", "spider"]),
+    ("🐌", &["улитка", "snail"]),
+    ("🦀", &["краб", "crab"]),
+    ("🦐", &["креветка", "shrimp"]),
+    ("🦑", &["кальмар", "squid"]),
+    ("🐠", &["рыба", "рыбка", "fish"]),
+    ("🐡", &["рыба", "fish"]),
+    ("🌻", &["подсолнух", "sunflower"]),
+    ("🌙", &["луна", "месяц", "moon"]),
+    ("⭐", &["звезда", "star"]),
+    ("🔥", &["огонь", "пламя", "fire"]),
+    ("💎", &["алмаз", "бриллиант", "diamond"]),
+    ("🍀", &["клевер", "clover"]),
+    ("🍄", &["гриб", "mushroom"]),
+    ("🍓", &["клубника", "земляника", "strawberry"]),
+    ("🍉", &["арбуз", "watermelon"]),
+    ("🥝", &["киви", "kiwi"]),
+    ("🍋", &["лимон", "lemon"]),
+    ("🥑", &["авокадо", "avocado"]),
+    ("🎧", &["наушники", "headphones"]),
+    ("🎨", &["палитра", "palette"]),
+    ("🎲", &["кубик", "dice"]),
+    ("🪁", &["воздушный змей", "kite"]),
+    ("🚀", &["ракета", "rocket"]),
+    ("🛸", &["нло", "ufo"]),
+    ("🎸", &["гитара", "guitar"]),
+    ("🎹", &["пианино", "piano"]),
+    ("⚡", &["молния", "lightning"]),
+    ("🌈", &["радуга", "rainbow"]),
+    ("🧩", &["пазл", "puzzle"]),
+    ("🪐", &["планета", "planet"]),
+];
+
+fn normalize_emoji(value: &str) -> String {
+    value
+        .chars()
+        .filter(|ch| !matches!(*ch, '\u{fe0f}' | '\u{200d}'))
+        .collect()
+}
+
+fn emoji_avatar_matches(avatar: &str, query_lower: &str) -> bool {
+    let avatar_clean = normalize_emoji(avatar);
+    let query_clean = normalize_emoji(query_lower);
+    if avatar_clean.is_empty() || query_clean.is_empty() {
+        return false;
+    }
+    if avatar_clean.contains(&query_clean) {
+        return true;
+    }
+    if query_clean.chars().count() < 2 {
+        return false;
+    }
+    EMOJI_AVATAR_NAMES.iter().any(|(emoji, aliases)| {
+        normalize_emoji(emoji) == avatar_clean
+            && aliases.iter().any(|alias| alias.contains(&query_clean))
+    })
+}
+
+fn user_matches_search(query: &str, username: &str, display_name: &str, avatar: &str, account_no: i64) -> bool {
+    let query = query.trim();
+    if query.is_empty() {
+        return true;
+    }
+    if let Some(number) = query
+        .strip_prefix('#')
+        .and_then(|rest| rest.trim().parse::<i64>().ok())
+    {
+        return number > 0 && account_no == number;
+    }
+    let lower = query.to_lowercase();
+    username.to_lowercase().contains(&lower)
+        || display_name.to_lowercase().contains(&lower)
+        || emoji_avatar_matches(avatar, &lower)
+}
+
 async fn list_users(
     State(state): State<AppState>,
     headers: HeaderMap,
     Query(q): Query<UsersQuery>,
 ) -> Result<Json<Vec<UserSummary>>, (StatusCode, String)> {
     let (me_id, _) = current_user(&headers, &state.pool).await?;
-
-    // Есть поисковый запрос — ищем по подстроке, иначе возвращаем всех.
-    // instr() ищет подстроку в строке (без спецсимволов, как в LIKE).
     let query = q
         .query
         .as_deref()
-        .map(|s| s.trim())
+        .map(str::trim)
         .filter(|s| !s.is_empty());
-
-    let rows: Vec<(i64, String, String, String, Option<String>)> = match query {
-        Some(query) => sqlx::query_as(
-            "SELECT id, username, COALESCE(NULLIF(display_name, ''), username), avatar_emoji, badge FROM users
-                 WHERE (instr(username, ?) > 0 OR instr(COALESCE(NULLIF(display_name, ''), username), ?) > 0) AND id != ?
-                 ORDER BY username",
-        )
-        .bind(query).bind(query)
-        .bind(me_id)
-        .fetch_all(&state.pool)
-        .await
-        .map_err(db_err)?,
-        None => sqlx::query_as(
-            "SELECT id, username, COALESCE(NULLIF(display_name, ''), username), avatar_emoji, badge FROM users WHERE id != ? ORDER BY username",
-        )
-        .bind(me_id)
-        .fetch_all(&state.pool)
-        .await
-        .map_err(db_err)?,
-    };
-
-    let users = rows
+    // Fetch users ordered by registration id: account_no is the 1-based rank
+    // among existing users, so #1 is the first registered account. Filtering in
+    // Rust gives Unicode-aware case folding plus emoji-alias search (e.g.
+    // "панда" or "panda" finds 🐼) without loading any emoji tables in clients.
+    let rows: Vec<(i64, String, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT id, username, COALESCE(NULLIF(display_name, ''), username), avatar_emoji, badge
+         FROM users ORDER BY id",
+    )
+    .fetch_all(&state.pool)
+    .await
+    .map_err(db_err)?;
+    let mut users: Vec<UserSummary> = rows
         .into_iter()
-        .map(|(id, username, display_name, avatar_emoji, badge)| UserSummary {
-            id,
-            username,
-            display_name,
-            avatar_emoji,
-            badge,
+        .enumerate()
+        .filter_map(|(index, (id, username, display_name, avatar_emoji, badge))| {
+            if id == me_id {
+                return None;
+            }
+            let account_no = (index + 1) as i64;
+            if let Some(query) = query {
+                if !user_matches_search(query, &username, &display_name, &avatar_emoji, account_no) {
+                    return None;
+                }
+            }
+            Some(UserSummary {
+                id,
+                account_no,
+                username,
+                display_name,
+                avatar_emoji,
+                badge,
+            })
         })
         .collect();
-
+    users.sort_by(|a, b| a.username.cmp(&b.username));
     Ok(Json(users))
 }
 

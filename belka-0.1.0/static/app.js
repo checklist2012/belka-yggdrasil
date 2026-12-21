@@ -2376,11 +2376,12 @@ async function searchUsers(query) {
         item.className = 'list-item';
         item.innerHTML = `
             <span class="avatar">${escapeHtml(u.avatar_emoji)}</span>
-            <span class="label">${escapeHtml(u.display_name || u.username)}</span>
+            <span class="label">${escapeHtml(u.display_name || u.username)}${u.account_no ? ` · #${Number(u.account_no)}` : ''}</span>
             <span class="actions"><button class="btn-accept" title="Добавить в друзья">+</button></span>
         `;
         item.querySelector('.btn-accept').onclick = () => sendFriendRequest(u.username);
-        const label = BelkaDirectory.link(u.id, u.display_name || u.username, null);
+        const display = (u.display_name || u.username) + (u.account_no ? ` · #${u.account_no}` : '');
+        const label = BelkaDirectory.link(u.id, display, null);
         label.classList.add('label');
         item.querySelector('.label').replaceWith(label);
         list.appendChild(item);

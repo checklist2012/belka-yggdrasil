@@ -4213,8 +4213,8 @@ const BELKA_PLATFORMS = [
     {
         id: 'desktop',
         name: 'PC',
-        detail: 'Windows, macOS и Linux · всегда свежая версия с сайта загрузок Belka Desktop',
-        href: 'https://checklist2012.github.io/belka-yggdrasil/',
+        detail: 'Windows, macOS и Linux · релизы и исходники на GitHub',
+        href: 'https://github.com/checklist2012/belka-desktop',
         button: 'Скачать клиент для ПК',
         external: true,
         icon: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="12.5" rx="1.8"/><path d="M8.5 20h7M12 16.5V20"/></svg>',
@@ -4233,7 +4233,7 @@ async function openWorkshop() {
         </ul>
         <div class="workshop-platforms"></div>
         <p class="donation-status ui-hint workshop-version" aria-live="polite"></p>
-        <p class="ui-hint">Клиент для ПК доступен для Windows, macOS и Linux — скачать можно на сайте загрузок Belka.</p>`;
+        <p class="ui-hint">Клиент для ПК доступен для Windows, macOS и Linux — релизы и исходники на GitHub.</p>`;
     BelkaUI.modal({ title: '🔨 Мастерская Belka', body, focusInput: false, actions: [{ label: 'Закрыть', value: null }] });
     const list = body.querySelector('.workshop-platforms');
     for (const platform of BELKA_PLATFORMS) {

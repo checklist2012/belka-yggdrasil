@@ -44,43 +44,79 @@ chmod 755 "$SBIN/.belka.new" "$SBIN/.belka-tlswrap.new"
 prev_bin="$SBIN/.belka.prev"
 prev_tls="$SBIN/.belka-tlswrap.prev"
 db_backup=""
+db_snapshot=""
 data_dir=""
-if [ -z "$PREFIX" ]; then
-	if [ -x "$SBIN/belka" ]; then cp -p "$SBIN/belka" "$prev_bin"; fi
-	if [ -x "$SBIN/belka-tlswrap" ]; then cp -p "$SBIN/belka-tlswrap" "$prev_tls"; fi
-	# Бэкап базы обязателен: без него откат после миграции невозможен.
-	data_dir="$(uci -q get belka.main.data 2>/dev/null || echo /etc/belka/data)"
-	if [ -f "$data_dir/belka.db" ]; then
-		mkdir -p "$data_dir/backups"
-		stamp="$(date +%Y%m%d%H%M%S 2>/dev/null || echo manual)"
-		db_backup="$data_dir/backups/belka-$stamp.db"
-		cp "$data_dir/belka.db" "$db_backup.tmp" || {
-			echo "Belka: не удалось сделать резервную копию базы — установка остановлена" >&2
-			exit 1
-		}
-		mv -f "$db_backup.tmp" "$db_backup" || { echo "Belka: не удалось сохранить бэкап базы" >&2; exit 1; }
-		ls -t "$data_dir/backups/belka-"*.db 2>/dev/null | tail -n +4 | while read -r old; do rm -f "$old"; done
-	fi
-fi
-if [ -z "$PREFIX" ] && [ -x "$INIT" ]; then "$INIT" stop; fi
-# При любом сбое возвращаем предыдущую пару бинарников (и БД, если она была
-# заменена миграцией) и поднимаем службу, а не оставляем полуустановку.
+replacing=0
+restart_previous=0
+rollback_dir=""
+
 rollback() {
 	rc=$?
-	if [ "$rc" -ne 0 ] && [ -z "$PREFIX" ] && [ -x "$INIT" ]; then
-		"$INIT" stop >/dev/null 2>&1 || true
-		if [ -f "$prev_bin" ]; then mv -f "$prev_bin" "$SBIN/belka"; fi
-		if [ -f "$prev_tls" ]; then mv -f "$prev_tls" "$SBIN/belka-tlswrap"; fi
-		if [ -n "$db_backup" ] && [ -f "$db_backup" ] && [ -f "$data_dir/belka.db" ]; then
-			cp -p "$db_backup" "$data_dir/belka.db" || true
+	trap - EXIT INT TERM
+	if [ "$rc" -ne 0 ] && [ -n "$rollback_dir" ]; then
+		set +e
+		if [ "$replacing" = 1 ]; then
+			[ ! -x "$INIT" ] || "$INIT" stop >/dev/null 2>&1
+			if [ -f "$prev_bin" ]; then mv -f "$prev_bin" "$SBIN/belka"; else rm -f "$SBIN/belka"; fi
+			if [ -f "$prev_tls" ]; then mv -f "$prev_tls" "$SBIN/belka-tlswrap"; else rm -f "$SBIN/belka-tlswrap"; fi
+			for path in /etc/init.d/belka /etc/config/belka /etc/belka/version \
+				/etc/belka/tls/ca.crt /etc/belka/tls/ca.der /etc/belka/tls/ca.mobileconfig \
+				/etc/belka/tls/server.crt /etc/belka/tls/server.key /usr/libexec/belka-updater.sh; do
+				if [ -f "$rollback_dir$path" ]; then
+					cp -p "$rollback_dir$path" "$path"
+				else
+					rm -f "$path"
+				fi
+			done
+			if [ -n "$db_backup" ]; then
+				if cp -p "$db_backup" "$data_dir/belka.db.restore" &&
+					rm -f "$data_dir/belka.db-wal" "$data_dir/belka.db-shm" &&
+					mv -f "$data_dir/belka.db.restore" "$data_dir/belka.db"; then
+					echo "Belka: предыдущая база восстановлена" >&2
+				else
+					echo "Belka: не удалось восстановить БД; сохранена копия $db_backup" >&2
+					restart_previous=0
+				fi
+			fi
 		fi
-		echo "Belka: установка не удалась — восстановлена предыдущая версия" >&2
-		"$INIT" start >/dev/null 2>&1 || true
+		if [ "$restart_previous" = 1 ]; then "$INIT" start >/dev/null 2>&1; fi
 	fi
+	[ -z "$TLS_STAGE" ] || discard_tls_stage || true
+	[ -z "$db_snapshot" ] || rm -f "$db_snapshot"
+	[ -z "$rollback_dir" ] || rm -rf "$rollback_dir"
 	rm -f "$prev_bin" "$prev_tls" "$SBIN/.belka.new" "$SBIN/.belka-tlswrap.new" 2>/dev/null || true
 	exit "$rc"
 }
-trap rollback EXIT INT TERM
+trap rollback EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+if [ -z "$PREFIX" ]; then
+	rollback_dir=$(mktemp -d)
+	if [ -x "$SBIN/belka" ]; then cp -p "$SBIN/belka" "$prev_bin"; fi
+	if [ -x "$SBIN/belka-tlswrap" ]; then cp -p "$SBIN/belka-tlswrap" "$prev_tls"; fi
+	for path in /etc/init.d/belka /etc/config/belka /etc/belka/version \
+		/etc/belka/tls/ca.crt /etc/belka/tls/ca.der /etc/belka/tls/ca.mobileconfig \
+		/etc/belka/tls/server.crt /etc/belka/tls/server.key /usr/libexec/belka-updater.sh; do
+		[ -f "$path" ] || continue
+		mkdir -p "$rollback_dir$(dirname "$path")"
+		cp -p "$path" "$rollback_dir$path"
+	done
+	if [ -x "$INIT" ]; then
+		if "$INIT" running >/dev/null 2>&1; then restart_previous=1; fi
+		"$INIT" stop
+	fi
+	data_dir="$(uci -q get belka.main.data 2>/dev/null || echo /etc/belka/data)"
+	if [ -f "$data_dir/belka.db" ]; then
+		mkdir -p "$data_dir/backups"
+		stamp="$(date +%Y%m%d%H%M%S)-$$"
+		db_backup="$data_dir/backups/belka-$stamp.db"
+		db_snapshot="$db_backup.tmp"
+		"$SBIN/.belka.new" --backup-db "$data_dir/belka.db" "$db_snapshot"
+		mv -f "$db_snapshot" "$db_backup"
+	fi
+fi
+replacing=1
 install_tls
 mv -f "$SBIN/.belka.new" "$SBIN/belka"
 mv -f "$SBIN/.belka-tlswrap.new" "$SBIN/belka-tlswrap"
@@ -98,10 +134,6 @@ if [ -f "$HERE/version.txt" ]; then
 else
 	ver=$(grep -o '"versionName"[[:space:]]*:[[:space:]]*"[^"]*"' "$HERE/android-latest.json" 2>/dev/null | head -1 | cut -d'"' -f4 || true)
 fi
-if [ -n "$ver" ]; then
-	mkdir -p "$(dirname "$PREFIX/etc/belka/version")"
-	printf 'v%s' "$ver" > "$PREFIX/etc/belka/version"
-fi
 cp "$HERE/belka.init" "$INIT"
 chmod 755 "$INIT"
 if [ ! -f "$CONFIG" ]; then cp "$HERE/belka.config" "$CONFIG"; fi
@@ -116,7 +148,13 @@ if [ "$CLEAN" = '--clean' ]; then
 	fi
 fi
 
-if [ -n "$PREFIX" ]; then exit 0; fi
+if [ -n "$PREFIX" ]; then
+	if [ -n "$ver" ]; then
+		mkdir -p "$PREFIX/etc/belka"
+		printf 'v%s' "$ver" > "$PREFIX/etc/belka/version"
+	fi
+	exit 0
+fi
 
 https_addr="$(uci -q get belka.main.https_addr || echo ':8443')"
 https_port="${https_addr##*:}"
@@ -146,12 +184,27 @@ fi
 
 "$INIT" enable
 "$INIT" start
-sleep 2
-if ! "$INIT" running >/dev/null 2>&1; then
+backend_port="$(uci -q get belka.main.backend_port || echo '18081')"
+backend_ready() {
+	url="http://127.0.0.1:$backend_port/stats"
+	if command -v curl >/dev/null 2>&1; then
+		curl -fsS --max-time 2 "$url" >/dev/null
+	else
+		wget -q -T 2 -O /dev/null "$url"
+	fi
+}
+ready=0
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+	if "$INIT" running >/dev/null 2>&1 && backend_ready; then
+		ready=1
+		break
+	fi
+	sleep 1
+done
+if [ "$ready" != 1 ]; then
 	echo "Belka: служба не запустилась после установки" >&2
 	exit 1
 fi
-rm -f "$prev_bin" "$prev_tls" 2>/dev/null || true
 # Android APK для самообновления: сервер отдаёт его из /mnt/flash/belka.apk.
 if [ -f "$HERE/belka.apk" ]; then
 	if [ -d /mnt/flash ] && [ -w /mnt/flash ]; then
@@ -165,6 +218,13 @@ if [ -f "$HERE/belka.apk" ]; then
 	else
 		echo "Android APK from the package: put belka.apk manually into /mnt/flash/ — the server will hand it to clients for updates."
 	fi
+fi
+if [ -n "$ver" ]; then
+	printf 'v%s' "$ver" > /etc/belka/version.tmp
+	mv -f /etc/belka/version.tmp /etc/belka/version
+fi
+if [ -n "$db_backup" ]; then
+	ls -t "$data_dir/backups/belka-"*.db | tail -n +4 | while read -r old; do rm -f "$old" || true; done
 fi
 echo "Belka: HTTPS TCP/$https_port; HTTP TCP/$http_port redirects to HTTPS."
 echo 'Copy /etc/belka/tls/ca.crt from the router and trust it on your devices: then the browser padlock turns green instead of the red shield. This is optional — Belka works without it too.'

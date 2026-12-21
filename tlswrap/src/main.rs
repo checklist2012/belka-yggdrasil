@@ -268,53 +268,89 @@ where
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let mut buf = Vec::with_capacity(4096);
     buf.push(first);
-    let end = loop {
+    let deadline = tokio::time::Instant::now() + CONNECT_TIMEOUT;
+    let header_end = loop {
         let mut chunk = [0u8; 4096];
-        let n = timeout(CONNECT_TIMEOUT, client.read(&mut chunk)).await??;
-        if n == 0 { break None; }
+        let n = tokio::time::timeout_at(deadline, client.read(&mut chunk)).await??;
+        if n == 0 { return Err(io::ErrorKind::UnexpectedEof.into()); }
         buf.extend_from_slice(&chunk[..n]);
+        if buf.len() > 64 * 1024 { return Err(io::ErrorKind::InvalidData.into()); }
         if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-            break Some(pos + 4);
+            break pos + 4;
         }
-        if buf.len() > 64 * 1024 { break None; }
     };
-    let Some(header_end) = end else {
-        backend.write_all(&buf).await?;
-        return copy_bidirectional(client, backend).await.map(|_| ());
-    };
-    let headers = String::from_utf8_lossy(&buf[..header_end]);
-    let is_upgrade = headers.split("\r\n").any(|line| {
-        let lower = line.to_ascii_lowercase();
-        lower.starts_with("upgrade:") || lower.starts_with("connection:") && lower.contains("upgrade")
+    let headers = std::str::from_utf8(&buf[..header_end]).map_err(|_| io::ErrorKind::InvalidData)?;
+    let mut lines = headers.split("\r\n");
+    let request = lines.next().unwrap_or_default();
+    let has_token = |name: &str, token: &str| lines.clone().any(|line| {
+        line.split_once(':').is_some_and(|(key, value)| {
+            key.eq_ignore_ascii_case(name)
+                && value.split(',').any(|item| item.trim().eq_ignore_ascii_case(token))
+        })
     });
-    let mut out = Vec::with_capacity(buf.len() + 96);
-    for line in headers.split("\r\n") {
-        let lower = line.to_ascii_lowercase();
-        if line.is_empty()
-            || lower.starts_with("x-forwarded-for:")
-            || lower.starts_with("x-real-ip:")
-            || lower.starts_with("forwarded:")
-            || lower.starts_with("proxy-connection:")
-        {
+    let upgrade = request.starts_with("GET ")
+        && has_token("connection", "upgrade") && has_token("upgrade", "websocket");
+    let mut out = Vec::with_capacity(buf.len() + 64);
+    out.extend_from_slice(request.as_bytes());
+    out.extend_from_slice(b"\r\n");
+    for line in lines.filter(|line| !line.is_empty()) {
+        let (key, _) = line.split_once(':').ok_or(io::ErrorKind::InvalidData)?;
+        if key.is_empty() || key.bytes().any(|byte| byte.is_ascii_whitespace()) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        if ["x-forwarded-for", "x-real-ip", "forwarded", "proxy-connection",
+            "connection", "keep-alive", "upgrade"].iter().any(|name| key.eq_ignore_ascii_case(name)) {
             continue;
         }
-        // Обычные HTTP-запросы закрываем после ответа: иначе следующий
-        // keep-alive запрос прошёл бы без переписанного X-Forwarded-For.
-        // WebSocket upgrade не трогаем — после 101 идёт туннель без HTTP.
-        if !is_upgrade && (lower.starts_with("connection:") || lower.starts_with("keep-alive:")) {
-            continue;
+        if upgrade && ["content-length", "transfer-encoding"].iter().any(|name| key.eq_ignore_ascii_case(name)) {
+            return Err(io::ErrorKind::InvalidData.into());
         }
         out.extend_from_slice(line.as_bytes());
         out.extend_from_slice(b"\r\n");
     }
     out.extend_from_slice(format!("X-Forwarded-For: {peer}\r\n").as_bytes());
-    if !is_upgrade {
+    if upgrade {
+        out.extend_from_slice(b"Connection: Upgrade\r\nUpgrade: websocket\r\n");
+    } else {
         out.extend_from_slice(b"Connection: close\r\n");
     }
     out.extend_from_slice(b"\r\n");
-    out.extend_from_slice(&buf[header_end..]);
+    if !upgrade {
+        out.extend_from_slice(&buf[header_end..]);
+    }
     backend.write_all(&out).await?;
+    if upgrade {
+        return confirm_upgrade(client, backend, &buf[header_end..]).await;
+    }
     copy_bidirectional(client, backend).await.map(|_| ())
+}
+
+async fn confirm_upgrade<S>(client: &mut S, backend: &mut TcpStream, pending: &[u8]) -> io::Result<()>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let deadline = tokio::time::Instant::now() + CONNECT_TIMEOUT;
+    let mut response = Vec::new();
+    let upgraded = loop {
+        let mut chunk = [0; 4096];
+        let size = tokio::time::timeout_at(deadline, backend.read(&mut chunk)).await??;
+        if size == 0 { return Err(io::ErrorKind::UnexpectedEof.into()); }
+        response.extend_from_slice(&chunk[..size]);
+        if response.len() > 64 * 1024 { return Err(io::ErrorKind::InvalidData.into()); }
+        if response.windows(4).any(|bytes| bytes == b"\r\n\r\n") {
+            break response.starts_with(b"HTTP/1.1 101 ");
+        }
+    };
+    client.write_all(&response).await?;
+    if upgraded {
+        backend.write_all(pending).await?;
+        copy_bidirectional(client, backend).await.map(|_| ())
+    } else {
+        backend.shutdown().await?;
+        timeout(CONNECT_TIMEOUT, tokio::io::copy(backend, client)).await??;
+        Ok(())
+    }
 }
 
 async fn handle(

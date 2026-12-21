@@ -13,7 +13,6 @@ set -eu
 # Владелец репозитория: замени checklist2012 на свой GitHub-аккаунт при первом запуске.
 BELKA_REPO="${BELKA_REPO:-checklist2012/belka-yggdrasil}"
 BELKA_RELEASE="${BELKA_RELEASE:-latest}"
-WORK="${BELKA_DIR:-/tmp/belka-install}"
 BELKA_RUN=belka-0.1.0-openwrt-arm64.run
 
 fail() { echo "Ошибка: $*" >&2; exit 1; }
@@ -35,6 +34,8 @@ if ! have curl && ! have wget; then
 	install_pkgs curl ca-certificates || true
 fi
 have curl || have wget || fail "Нет ни curl, ни wget. Поставь: apk add curl ca-certificates"
+if ! have openssl; then install_pkgs openssl-util || true; fi
+have openssl || fail "Для проверки пакета требуется openssl-util."
 if have apk; then apk list --installed 2>/dev/null | grep -q ca-certificates || install_pkgs ca-certificates || true
 elif have opkg; then opkg list-installed 2>/dev/null | grep -q ca-certificates || install_pkgs ca-certificates || true; fi
 
@@ -43,7 +44,10 @@ fetch() { # fetch URL DEST
 }
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd || echo .)
-mkdir -p "$WORK"
+work_parent="${BELKA_DIR:-/tmp}"
+mkdir -p "$work_parent"
+WORK=$(mktemp -d "$work_parent/belka-install.XXXXXX")
+trap 'rm -rf "$WORK"' EXIT
 
 
 # --- Yggdrasil: если не настроен, ставим сами (пакет + интерфейс + пиры) -----
@@ -86,8 +90,6 @@ ensure_ygg() {
 	echo "Yggdrasil поднят: $(ip -6 addr show ygg0 2>/dev/null | grep inet6 | awk '{print $2}' | head -1)"
 }
 
-ensure_ygg
-
 # --- Прямые ссылки на ассеты релиза (GitHub API; фолбэк — latest/download) ----
 if [ "$BELKA_RELEASE" = latest ]; then
 	API="https://api.github.com/repos/$BELKA_REPO/releases/latest"
@@ -123,7 +125,35 @@ get_run() { # get_run <имя-ассета> <url> -> путь или пусто
 
 BELKA_SRC=$(get_run "$BELKA_RUN" "$BELKA_URL") || BELKA_SRC=""
 [ -n "$BELKA_SRC" ] || fail "Не удалось получить $BELKA_RUN (релиз $BELKA_REPO $BELKA_RELEASE). Проверь BELKA_REPO и что релиз опубликован."
-chmod +x "$BELKA_SRC"
+manifest_dir=$(dirname -- "$BELKA_SRC")
+if [ "$BELKA_SRC" = "$WORK/$BELKA_RUN" ]; then
+	release_path="download/$BELKA_RELEASE"
+	[ "$BELKA_RELEASE" != latest ] || release_path=latest/download
+	for asset in release-manifest.json release-manifest.sig; do
+		fetch "https://github.com/$BELKA_REPO/releases/$release_path/$asset" "$WORK/$asset" ||
+			fail "Не удалось скачать $asset."
+	done
+fi
+manifest="$manifest_dir/release-manifest.json"
+signature="$manifest_dir/release-manifest.sig"
+[ -s "$manifest" ] && [ -s "$signature" ] || fail "Для пакета нужен подписанный манифест."
+cat > "$WORK/release-key.pem" <<'PEM'
+-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEA38KkajKFkAA0ZkL+TFX5nr5MFApiGx+gzpZLerFseDQ=
+-----END PUBLIC KEY-----
+PEM
+openssl base64 -d -A -in "$signature" -out "$WORK/signature.bin"
+openssl pkeyutl -verify -pubin -inkey "$WORK/release-key.pem" -rawin \
+	-in "$manifest" -sigfile "$WORK/signature.bin" >/dev/null || fail "Неверная подпись релиза."
+m_asset=$(sed -n 's/.*"asset":"\([^"]*\)".*/\1/p' "$manifest")
+m_sha=$(sed -n 's/.*"sha256":"\([0-9a-f]*\)".*/\1/p' "$manifest")
+m_size=$(sed -n 's/.*"size":\([0-9]*\).*/\1/p' "$manifest")
+m_ver=$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' "$manifest")
+[ "$m_asset" = "$BELKA_RUN" ] && [ -n "$m_ver" ] &&
+	{ [ "$BELKA_RELEASE" = latest ] || [ "$BELKA_RELEASE" = "v$m_ver" ]; } &&
+	[ "$(sha256sum "$BELKA_SRC" | awk '{print $1}')" = "$m_sha" ] &&
+	[ "$(wc -c < "$BELKA_SRC" | tr -d ' ')" = "$m_size" ] || fail "Пакет не соответствует подписанному манифесту."
+ensure_ygg
 sh "$BELKA_SRC"
 
 

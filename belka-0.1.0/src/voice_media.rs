@@ -10,9 +10,9 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::Response,
 };
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{collections::{HashMap, VecDeque}, sync::Arc, time::Duration};
 use tokio::{
-    sync::{Mutex, mpsc, watch},
+    sync::{Mutex, mpsc},
     time::{Instant, interval, timeout},
 };
 
@@ -26,7 +26,28 @@ type Channel = mpsc::Sender<Bytes>;
 #[derive(Clone)]
 pub struct Lanes {
     pub audio: Channel,
-    pub video: watch::Sender<Option<Bytes>>,
+    video: Arc<std::sync::Mutex<VecDeque<Bytes>>>,
+    video_ready: mpsc::Sender<()>,
+}
+
+impl Lanes {
+    fn push_video(&self, packet: Bytes) {
+        let Ok(mut queue) = self.video.lock() else { return };
+        if let Some(frame) = queue.iter_mut().find(|frame| frame[..HEADER] == packet[..HEADER]) {
+            *frame = packet;
+        } else {
+            if queue.len() == 32 { queue.pop_front(); }
+            queue.push_back(packet);
+        }
+        let _ = self.video_ready.try_send(());
+    }
+
+    fn pop_video(&self) -> Option<Bytes> {
+        let mut queue = self.video.lock().ok()?;
+        let packet = queue.pop_front();
+        if !queue.is_empty() { let _ = self.video_ready.try_send(()); }
+        packet
+    }
 }
 
 pub type Clients = Arc<Mutex<HashMap<(i64, u64), Lanes>>>;
@@ -70,12 +91,12 @@ async fn handle(mut socket: WebSocket, state: AppState, room: i64, user: i64, to
     };
     let key = (room, seat.socket);
     let (audio_tx, mut audio_rx) = mpsc::channel(64);
-    let (video_tx, mut video_rx) = watch::channel(None);
-    let lanes = Lanes { audio: audio_tx.clone(), video: video_tx.clone() };
+    let (video_ready, mut video_rx) = mpsc::channel(1);
+    let lanes = Lanes { audio: audio_tx.clone(), video: Arc::default(), video_ready };
     if let std::collections::hash_map::Entry::Vacant(slot) =
         state.voice_media.lock().await.entry(key)
     {
-        slot.insert(lanes);
+        slot.insert(lanes.clone());
     } else {
         return;
     }
@@ -121,11 +142,8 @@ async fn handle(mut socket: WebSocket, state: AppState, room: i64, user: i64, to
                         break;
                     }
                 }
-                changed = video_rx.changed() => {
-                    if changed.is_err() {
-                        break;
-                    }
-                    let Some(packet) = video_rx.borrow_and_update().clone() else {
+                Some(()) = video_rx.recv() => {
+                    let Some(packet) = lanes.pop_video() else {
                         continue;
                     };
                     // Полную проверку билета делаем не чаще 250 мс: на слабом
@@ -241,6 +259,6 @@ async fn forward(state: &AppState, room: i64, user: i64, ticket: [u8; 16], packe
     } else {
         // Видео — только самый свежий кадр: старые не копятся в очереди
         // и не приходят с запозданием после просадки сети.
-        lanes.video.send_replace(Some(outbound));
+        lanes.push_video(outbound);
     }
 }

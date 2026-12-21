@@ -56,7 +56,7 @@ let myId = null;
 let ws = null;
 let wsConnected = false;
 let pollTimer = null;
-let messagesAbort = null;
+let messagesRequest = null;
 let socialSyncTimer = null;
 let voiceConversationId = null;
 let localVoiceStream = null;
@@ -148,7 +148,7 @@ async function ensureSecureContext() {
 // Работа с API
 // ============================================================
 
-async function api(path, method = 'GET', body = null, extraSignal = null) {
+async function api(path, method = 'GET', body = null) {
     const headers = {};
     if (body) headers['Content-Type'] = 'application/json';
 
@@ -156,14 +156,11 @@ async function api(path, method = 'GET', body = null, extraSignal = null) {
     // из-за этого «Загрузка…» в чате никогда не сбрасывается.
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8000);
-    const signal = extraSignal && typeof AbortSignal.any === 'function'
-        ? AbortSignal.any([controller.signal, extraSignal])
-        : controller.signal;
     try {
         return await fetch(path, {
             method,
             headers,
-            signal,
+            signal: controller.signal,
             body: body ? JSON.stringify(body) : null,
         });
     } finally {
@@ -300,7 +297,7 @@ function startPolling() {
     if (pollTimer) return;
     pollTimer = setInterval(() => {
         if (document.hidden) return;
-        if (activeConversationId !== null) loadMessages();
+        if (activeConversationId !== null && !messagesRequest) loadMessages();
         loadRequests();
         loadFriends();
     }, 3000);
@@ -1658,14 +1655,15 @@ async function authenticate(register) {
         }
         if (!res.ok) {
             const message = await errorText(res);
-            if (register && res.status === 403 && message.includes('первого администратора')) {
+            if (register && res.status === 403 &&
+                (message.startsWith('bootstrap_required:') || message.includes('первого администратора'))) {
                 const field = $('#login-bootstrap');
                 if (field) {
                     field.classList.remove('hidden');
                     field.focus();
                 }
             }
-            throw new Error(message);
+            throw new Error(message.replace(/^bootstrap_required:\s*/, ''));
         }
         const account = await res.json();
         try {
@@ -1677,6 +1675,8 @@ async function authenticate(register) {
         // Ключ уходит в IndexedDB: после перезагрузки пароль не спросим.
         BelkaCrypto.remember(account, cryptoSession).catch(() => {});
         $('#login-password').value = '';
+        $('#login-bootstrap').value = '';
+        $('#login-bootstrap').classList.add('hidden');
         $('#login-totp').value = '';
         $('#login-totp').classList.add('hidden');
         error.textContent = '';
@@ -1689,6 +1689,8 @@ async function authenticate(register) {
 }
 
 async function logout() {
+    messagesRequest?.controller.abort();
+    messagesRequest = null;
     if (callState !== 'idle') endCall();
     else if (voiceConversationId !== null || voiceJoining) leaveVoiceChat();
 
@@ -2473,6 +2475,8 @@ async function openConversation(id, label, kind = 'dm') {
     voiceChannelView = null;
     const changed = activeConversationId !== id;
     if (changed) {
+        messagesRequest?.controller.abort();
+        messagesRequest = null;
         replyingTo = null;
         $('#reply-banner').classList.add('hidden');
     }
@@ -2589,19 +2593,27 @@ async function loadMessages() {
     const conversationId = activeConversationId;
     const session = cryptoSession;
     const generation = conversationGeneration;
-    if (messagesAbort) messagesAbort.abort();
-    messagesAbort = new AbortController();
-    const abort = messagesAbort;
+    if (messagesRequest && !messagesRequest.controller.signal.aborted
+        && messagesRequest.conversationId === conversationId
+        && messagesRequest.session === session && messagesRequest.generation === generation) {
+        messagesRequest.refresh = true;
+        return;
+    }
+    messagesRequest?.controller.abort();
+    const controller = new AbortController();
+    const request = { controller, conversationId, session, generation, refresh: false };
+    messagesRequest = request;
     const requestId = ++messageLoadId;
     const isCurrent = () => requestId === messageLoadId
         && generation === conversationGeneration && cryptoSession === session
-        && !abort.signal.aborted;
+        && messagesRequest === request;
     // Индикатор показываем только когда коробка пуста (первая загрузка диалога),
     // чтобы обновление уже открытого диалога не мигало.
     const showLoading = !document.querySelector('#messages [data-id]');
     if (showLoading) setMessagesLoading(true);
+    const timeout = setTimeout(() => controller.abort(), 8000);
     try {
-        const res = await api(`/conversations/${conversationId}/messages`, 'GET', null, abort.signal);
+        const res = await fetch(`/conversations/${conversationId}/messages`, { signal: controller.signal });
         if (!res.ok) throw new Error(await errorText(res));
         const messages = await res.json();
         if (!isCurrent()) return;
@@ -2629,7 +2641,13 @@ async function loadMessages() {
     } catch (e) {
         if (isCurrent()) $('#message-status').textContent = e.message;
     } finally {
+        clearTimeout(timeout);
         if (isCurrent() && showLoading) setMessagesLoading(false);
+        if (messagesRequest === request) {
+            const refresh = isCurrent() && request.refresh;
+            messagesRequest = null;
+            if (refresh) void loadMessages();
+        }
     }
 }
 
@@ -4509,7 +4527,7 @@ $('#adm-install-updates')?.addEventListener('click', async () => {
     const status = $('#adm-status');
     if (status) status.textContent = 'Установка обновлений…';
     try {
-        const res = await api('/admin/install-update?force=1', 'POST', {});
+        const res = await api('/admin/install-update', 'POST', {});
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.detail || 'Не удалось установить обновления');
         if (status) status.textContent = BelkaI18n.t('Обновление запущено');

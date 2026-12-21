@@ -416,15 +416,22 @@ function handleEvent(ev) {
             // Лёгкое событие говорящего вместо полного ростера на каждый чих.
             BelkaVoice.speaking(ev.data.conversation_id, ev.data.user_id, ev.data.speaking === true);
             break;
-        case 'message':
+        case 'message': {
             conversationActivity.set(ev.data.conversation_id, ev.data.created_at || Date.now() / 1000);
             // Сервер присылает поле user_id (не from_user): старая проверка
             // сравнивала undefined и проигрывала звук даже на своём сообщении
             // в личке, группе и текстовом канале.
             const sender = Number(ev.data.user_id ?? ev.data.from_user);
-            if (Number.isFinite(sender) && sender !== Number(myId)) {
+            // Системные сообщения о звонках: звук и уведомление только для
+            // пропущенного звонка у вызываемого; завершённый звонок не «новое
+            // сообщение» и не должен пищать у всех участников.
+            const systemCall = ev.data.system && ev.data.system.kind === 'call' ? ev.data.system : null;
+            const notify = systemCall
+                ? systemCall.status === 'missed' && Number(systemCall.caller_id) !== Number(myId)
+                : Number.isFinite(sender) && sender !== Number(myId);
+            if (notify) {
                 BelkaSounds.notify();
-                showMessageNotification(ev.data);
+                showMessageNotification(ev.data, systemCall);
             }
             // Новое сообщение — показываем, если его беседа открыта.
             if (ev.data.conversation_id === activeConversationId) {
@@ -436,6 +443,7 @@ function handleEvent(ev) {
                 void loadConversations();
             }
             break;
+        }
 
         case 'voice_deleted': {
             for (const card of document.querySelectorAll(`.voice-card[data-voice-id="${ev.data.voice_id}"]`)) card.remove();
@@ -2187,10 +2195,15 @@ async function loadConversations() {
     list.scrollTop = scroll;
 }
 
-function showMessageNotification(data) {
+function showMessageNotification(data, systemCall = null) {
     if (!('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
-    const name = data.display_name || data.username || 'Belka';
-    const note = new Notification(`${name}: новое сообщение`, {
+    const name = systemCall
+        ? (systemCall.caller_name || 'Belka')
+        : (data.display_name || data.username || 'Belka');
+    const body = systemCall
+        ? BelkaI18n.t(systemCall.group ? 'Пропущенный групповой звонок' : 'Пропущенный звонок')
+        : 'новое сообщение';
+    const note = new Notification(`${name}: ${body}`, {
         tag: `belka-msg-${data.conversation_id}`,
     });
     note.onclick = () => {

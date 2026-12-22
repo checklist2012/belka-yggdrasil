@@ -188,7 +188,7 @@ backend_port="$(uci -q get belka.main.backend_port || echo '18081')"
 backend_ready() {
 	url="http://127.0.0.1:$backend_port/stats"
 	if command -v curl >/dev/null 2>&1; then
-		curl -fsS --max-time 2 "$url" >/dev/null
+		curl -fsS --max-time 2 "$url" >/dev/null 2>&1
 	else
 		wget -q -T 2 -O /dev/null "$url"
 	fi

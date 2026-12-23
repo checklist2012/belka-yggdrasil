@@ -84,7 +84,18 @@ pub fn secure_cookies() -> bool {
 
 // Cookies are credentials on WS as well as HTTP. Do not let another site
 // open a socket using credentials from this site, even on a different port.
-pub fn same_origin(headers: &HeaderMap) -> bool {
+pub fn same_origin(method: &axum::http::Method, headers: &HeaderMap) -> bool {
+    // Переход верхнего уровня по ссылке с другого сайта (например, кнопка
+    // «Попробовать» на github.io) не несёт Origin, но имеет
+    // Sec-Fetch-Site: cross-site. Разрешаем только навигацию к документу
+    // GET/HEAD; API, WebSocket и подресурсы остаются под защитой Origin.
+    if matches!(method, &axum::http::Method::GET | &axum::http::Method::HEAD)
+        && !headers.contains_key(header::ORIGIN)
+        && headers.get("sec-fetch-mode").and_then(|v| v.to_str().ok()) == Some("navigate")
+        && headers.get("sec-fetch-dest").and_then(|v| v.to_str().ok()) == Some("document")
+    {
+        return true;
+    }
     let Some(origin) = headers.get(header::ORIGIN) else {
         // Нативные клиенты не ставят Origin. Браузер тоже не ставит его на
         // обычный переход и загрузку своих же JS/CSS: у них Sec-Fetch-Site
@@ -114,7 +125,7 @@ pub fn same_origin(headers: &HeaderMap) -> bool {
 }
 
 pub async fn origin_guard(request: Request, next: axum::middleware::Next) -> Response {
-    if !same_origin(request.headers()) {
+    if !same_origin(request.method(), request.headers()) {
         return StatusCode::FORBIDDEN.into_response();
     }
     next.run(request).await
@@ -231,4 +242,36 @@ pub async fn redirect_listener(addr: &str, https_port: u16) -> std::io::Result<(
         tokio::net::TcpListener::bind(addr).await?
     };
     axum::serve(listener, router).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::Method;
+
+    #[test]
+    fn allows_top_level_cross_site_navigation() {
+        let mut headers = HeaderMap::new();
+        headers.insert("sec-fetch-site", "cross-site".parse().unwrap());
+        headers.insert("sec-fetch-mode", "navigate".parse().unwrap());
+        headers.insert("sec-fetch-dest", "document".parse().unwrap());
+        assert!(same_origin(&Method::GET, &headers));
+        assert!(same_origin(&Method::HEAD, &headers));
+        // POST/API/subresources must not bypass the origin check.
+        assert!(!same_origin(&Method::POST, &headers));
+        headers.insert("sec-fetch-mode", "cors".parse().unwrap());
+        assert!(!same_origin(&Method::GET, &headers));
+    }
+
+    #[test]
+    fn blocks_cross_site_api_even_with_navigate_headers_and_origin() {
+        let mut headers = HeaderMap::new();
+        headers.insert("host", "belka.djparkour.space".parse().unwrap());
+        headers.insert("origin", "https://checklist2012.github.io".parse().unwrap());
+        headers.insert("sec-fetch-mode", "navigate".parse().unwrap());
+        headers.insert("sec-fetch-dest", "document".parse().unwrap());
+        assert!(!same_origin(&Method::GET, &headers));
+        headers.insert("origin", "https://belka.djparkour.space".parse().unwrap());
+        assert!(same_origin(&Method::GET, &headers));
+    }
 }

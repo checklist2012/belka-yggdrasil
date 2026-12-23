@@ -64,10 +64,7 @@ main{max-width:960px;margin:0 auto;padding:18px 20px 56px}
 .btn.primary:hover{background:#fff}
 .btn.secondary{background:var(--surface);border-color:var(--border);color:var(--text)}
 .btn.secondary:hover{background:var(--hover)}
-.btn-try{flex-direction:column;gap:1px;line-height:1.2;font-family:inherit}
-.try-help{margin:12px 0 0;max-width:100%;color:var(--muted);font-size:13px}
-.try-help input{display:block;width:100%;margin:6px 0;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;text-align:center}
-.try-help p{margin:4px 0}
+.btn-try{flex-direction:column;gap:1px;line-height:1.2}
 .btn-try small{font-size:10px;font-weight:500;color:var(--faint);letter-spacing:.01em}
 
 /* Шапка */
@@ -191,13 +188,7 @@ footer a:hover{color:var(--text)}
   </div>
   <div class="cta">
     <a class="btn primary" href="#downloads" data-i18n="btn.download">Скачать Belka</a>
-    <button type="button" class="btn secondary btn-try" id="try-belka" aria-controls="try-help"><span data-i18n="btn.try">Попробовать</span><small data-i18n="btn.tryNote">Скопировать адрес clearnet-версии</small></button>
-  </div>
-  <div class="try-help" id="try-help" hidden>
-    <label for="try-url" data-i18n="try.address">Адрес Belka</label>
-    <input id="try-url" type="url" value="https://belka.djparkour.space/" readonly>
-    <p id="try-status" role="status"></p>
-    <p data-i18n="try.instructions">Вставьте адрес в адресную строку новой вкладки и нажмите Enter.</p>
+    <a class="btn secondary btn-try" href="https://belka.djparkour.space" target="_blank" rel="noopener"><span data-i18n="btn.try">Попробовать</span><small data-i18n="btn.tryNote">clearnet-версия, не Yggdrasil-based</small></a>
   </div>
 </header>
 
@@ -325,11 +316,7 @@ const I18N = {
     "chip.platforms": "Android · Windows · macOS · Linux",
     "btn.download": "Скачать Belka",
     "btn.try": "Попробовать",
-    "btn.tryNote": "Скопировать адрес clearnet-версии",
-    "try.address": "Адрес Belka",
-    "try.copied": "Адрес скопирован.",
-    "try.manual": "Скопируйте адрес вручную.",
-    "try.instructions": "Вставьте адрес в адресную строку новой вкладки и нажмите Enter.",
+    "btn.tryNote": "clearnet-версия, не Yggdrasil-based",
     "how.h2": "Как это обходит блокировки",
     "how.lead": "Связка «Yggdrasil-инстанс + аккаунт на нём»: регистрация и всё общение идут не через обычные домены и IP, а через mesh-сеть.",
     step1: "<b>Yggdrasil-инстанс.</b> Сервер Belka работает внутри Yggdrasil на роутере с OpenWrt. Можно пользоваться готовым инстансом или поднять свой — без публичного IP, домена и проброса портов.",
@@ -379,11 +366,7 @@ const I18N = {
     "chip.platforms": "Android · Windows · macOS · Linux",
     "btn.download": "Download Belka",
     "btn.try": "Try it",
-    "btn.tryNote": "Copy clearnet address",
-    "try.address": "Belka address",
-    "try.copied": "Address copied.",
-    "try.manual": "Copy the address manually.",
-    "try.instructions": "Paste the address into the address bar of a new tab and press Enter.",
+    "btn.tryNote": "clearnet version, not Yggdrasil-based",
     "how.h2": "How it bypasses blocks",
     "how.lead": "The pair “Yggdrasil instance + account on it”: registration and all communication go through the mesh network instead of ordinary domains and IPs.",
     step1: "<b>Yggdrasil instance.</b> The Belka server runs inside Yggdrasil on an OpenWrt router. You can use an existing instance or set up your own — no public IP, domain or port forwarding.",
@@ -433,11 +416,7 @@ const I18N = {
     "chip.platforms": "Android · Windows · macOS · Linux",
     "btn.download": "下载 Belka",
     "btn.try": "试用",
-    "btn.tryNote": "复制 clearnet 版本地址",
-    "try.address": "Belka 地址",
-    "try.copied": "地址已复制。",
-    "try.manual": "请手动复制地址。",
-    "try.instructions": "将地址粘贴到新标签页的地址栏，然后按回车键。",
+    "btn.tryNote": "clearnet 版本，非 Yggdrasil",
     "how.h2": "如何绕过封锁",
     "how.lead": "「Yggdrasil 实例 + 该实例上的账号」组合：注册和所有通信不走普通域名和 IP，而是通过 mesh 网络。",
     step1: "<b>Yggdrasil 实例。</b> Belka 服务器运行在 OpenWrt 路由器上的 Yggdrasil 内。你可以使用现成的实例，也可以自己搭建——无需公网 IP、域名和端口转发。",
@@ -487,11 +466,7 @@ const I18N = {
     "chip.platforms": "Android · Windows · macOS · Linux",
     "btn.download": "Belka डाउनलोड करें",
     "btn.try": "आज़माएँ",
-    "btn.tryNote": "clearnet पता कॉपी करें",
-    "try.address": "Belka का पता",
-    "try.copied": "पता कॉपी हो गया।",
-    "try.manual": "पता मैन्युअल रूप से कॉपी करें।",
-    "try.instructions": "नए टैब के एड्रेस बार में पता पेस्ट करें और Enter दबाएँ।",
+    "btn.tryNote": "clearnet संस्करण, Yggdrasil आधारित नहीं",
     "how.h2": "यह ब्लॉक कैसे बायपास करता है",
     "how.lead": "जोड़ी «Yggdrasil इंस्टेंस + उस पर अकाउंट»: रजिस्ट्रेशन और सारा संचार सामान्य डोमेन/IP से नहीं, mesh नेटवर्क से जाता है।",
     step1: "<b>Yggdrasil इंस्टेंस।</b> Belka सर्वर OpenWrt राउटर पर Yggdrasil के अंदर चलता है। आप मौजूदा इंस्टेंस इस्तेमाल कर सकते हैं या अपना बना सकते हैं — बिना पब्लिक IP, डोमेन और पोर्ट फ़ॉरवर्डिंग।",
@@ -533,32 +508,6 @@ const I18N = {
   }
 };
 
-let tryResult = null;
-const tryHelp = document.getElementById('try-help');
-const tryUrl = document.getElementById('try-url');
-const tryStatus = document.getElementById('try-status');
-
-function updateTryStatus() {
-  if (tryResult) {
-    const t = I18N[document.documentElement.lang] || I18N.ru;
-    tryStatus.textContent = t[tryResult];
-  }
-}
-
-document.getElementById('try-belka').addEventListener('click', async () => {
-  tryHelp.hidden = false;
-  try {
-    await navigator.clipboard.writeText(tryUrl.value);
-    tryResult = 'try.copied';
-  } catch (_) {
-    tryUrl.focus();
-    tryUrl.select();
-    tryResult = 'try.manual';
-  }
-  updateTryStatus();
-});
-tryUrl.addEventListener('click', () => tryUrl.select());
-
 function setLang(lang) {
   if (!I18N[lang]) lang = 'ru';
   const t = I18N[lang];
@@ -579,7 +528,6 @@ function setLang(lang) {
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-pressed', active ? 'true' : 'false');
   });
-  updateTryStatus();
   try { localStorage.setItem('belka-site-lang', lang); } catch (_) {}
 }
 

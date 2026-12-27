@@ -1253,11 +1253,12 @@ function closeVoicePeers() {
 }
 
 async function connectVoicePeer(userId, initiateOffer, iceRestart = false) {
-    if (!localVoiceStream || voiceConversationId === null || userId === myId) return;
+    if (!localVoiceStream || voiceConversationId === null || Number(userId) === Number(myId)) return;
 
     let peer = peerConnections.get(userId);
     if (!peer) {
-        const pc = BelkaMedia.enabled() ? null : new RTCPeerConnection(rtcConfig);
+        const relay = BelkaMedia.enabled();
+        const pc = relay ? null : new RTCPeerConnection(rtcConfig);
         const audio = document.createElement('audio');
         audio.autoplay = true;
         audio.playsInline = true;
@@ -1269,7 +1270,7 @@ async function connectVoicePeer(userId, initiateOffer, iceRestart = false) {
         applyAudioOutput(audio);
         applyAudioOutput(screenAudio);
         if (!pc) {
-            BelkaMedia.addPeer(userId, peer);
+            if (relay) BelkaMedia.addPeer(userId, peer);
             sendVideoState(userId);
             return;
         }
@@ -1411,7 +1412,10 @@ function microphoneConstraints() {
         deviceId: mediaSettings.microphone ? { exact: mediaSettings.microphone } : undefined,
         echoCancellation: true,
         noiseSuppression: mediaSettings.noise,
-        autoGainControl: true,
+        // Firefox on macOS can produce local voice-correlated distortion
+        // with automatic gain and echo processing enabled simultaneously.
+        autoGainControl: !(/Firefox\//.test(navigator.userAgent) && /Macintosh/.test(navigator.userAgent)),
+        channelCount: { ideal: 1 },
     };
 }
 
@@ -1602,6 +1606,7 @@ async function replaceMicrophone() {
         BelkaMedia.sync();
         BelkaVoice.monitor(stream);
         await Promise.allSettled([...peerConnections.values()].map(updatePeerTracks));
+        await BelkaRtc.syncMicrophone();
         previous?.stop();
         return true;
     } catch {
@@ -3825,6 +3830,7 @@ $('#media-output').onchange = (e) => {
         applyAudioOutput(peer.audio);
         applyAudioOutput(peer.screenAudio);
     }
+    for (const audio of BelkaRtc.remoteAudios().values()) applyAudioOutput(audio);
 };
 $('#media-noise').onchange = async (e) => {
     mediaSettings.noise = e.target.checked;

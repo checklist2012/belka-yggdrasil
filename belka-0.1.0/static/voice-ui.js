@@ -10,6 +10,7 @@ const BelkaVoice = (() => {
     let analyser = null;
     let timer = null;
     let audioContext = null;
+    let relayVoiceAt = -Infinity;
     let micSource = null;
     let lastSpeaking = false;
     const meter = new Uint8Array(512);
@@ -342,7 +343,7 @@ const BelkaVoice = (() => {
             // заглушён, пока экран не кликнут в фокус, и пользователь мог
             // смотреть демку минутами без звука. Мьютим только когда фокус
             // занят экраном другого участника (несколько демок одновременно).
-            peer.screenAudio.muted = relayMuted || deafened || Boolean(mix?.muted) || (focus !== null && focus !== id);
+            peer.screenAudio.muted = deafened || Boolean(mix?.muted) || (focus !== null && focus !== id);
             playAudio(peer.audio);
             playAudio(peer.screenAudio);
         }
@@ -359,23 +360,43 @@ const BelkaVoice = (() => {
 
     // Measure locally; raw audio levels never leave the browser. A short hold
     // prevents the ring flickering between syllables.
+    function relayMicLevel(peak) {
+        if (peak > 1000) relayVoiceAt = performance.now();
+    }
+
     function monitor(stream) {
-        if (!(window.AudioContext || window.webkitAudioContext) || !stream.getAudioTracks().length) return;
-        audioContext ??= new (window.AudioContext || window.webkitAudioContext)();
-        audioContext.resume().catch(() => {});
-        micSource?.disconnect();
-        micSource = audioContext.createMediaStreamSource(stream);
-        analyser = audioContext.createAnalyser();
-        analyser.fftSize = meter.length;
-        micSource.connect(analyser);
         clearInterval(timer);
+        micSource?.disconnect();
+        micSource = analyser = null;
+        relayVoiceAt = -Infinity;
+        if (!stream.getAudioTracks().length) return;
+        // The relay's existing worklet already reads microphone PCM. Reuse its
+        // peak instead of opening a second WebAudio capture path (particularly
+        // problematic with Firefox's macOS audio processing).
+        const relayCapture = BelkaMedia.enabled();
+        if (relayCapture) {
+            audioContext?.suspend().catch(() => {});
+        } else {
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            if (!AudioContext) return;
+            audioContext ??= new AudioContext();
+            audioContext.resume().catch(() => {});
+            micSource = audioContext.createMediaStreamSource(stream);
+            analyser = audioContext.createAnalyser();
+            analyser.fftSize = meter.length;
+            micSource.connect(analyser);
+        }
         let lastVoice = -Infinity;
         timer = setInterval(() => {
             if (voiceConversationId === null || !wsConnected) return;
-            analyser.getByteTimeDomainData(meter);
-            const energy = meter.reduce((sum, sample) => sum + (sample - 128) ** 2, 0) / meter.length;
             const enabled = localVoiceStream?.getAudioTracks()[0]?.enabled;
-            if (enabled && energy > 8) lastVoice = performance.now();
+            if (relayCapture) {
+                lastVoice = relayVoiceAt;
+            } else if (analyser) {
+                analyser.getByteTimeDomainData(meter);
+                const energy = meter.reduce((sum, sample) => sum + (sample - 128) ** 2, 0) / meter.length;
+                if (enabled && energy > 8) lastVoice = performance.now();
+            }
             const speaking = Boolean(enabled && performance.now() - lastVoice < 350);
             if (speaking !== lastSpeaking && sendWsCommand({
                 type: 'voice_activity', conversation_id: voiceConversationId, speaking,
@@ -401,6 +422,9 @@ const BelkaVoice = (() => {
         micSource?.disconnect();
         micSource = null;
         audioContext?.suspend().catch(() => {});
+        analyser = null;
+        relayVoiceAt = -Infinity;
+        rtcMuted.clear();
         members = [];
         mixes.clear();
         focus = null;
@@ -416,5 +440,5 @@ const BelkaVoice = (() => {
         render();
     }
 
-    return { monitor, presence, speaking, render, reset, resetActivity, voiceMember, muteIcon, participantMenu, setRtcMuted };
+    return { monitor, relayMicLevel, presence, speaking, render, reset, resetActivity, voiceMember, muteIcon, participantMenu, setRtcMuted };
 })();

@@ -14,6 +14,46 @@ const BelkaRtc = (() => {
     const watchdogs = new Map(); // user_id -> timer перепуска offer
 
     const mediaConstraints = { audio: true, video: false };
+    const activeAudio = new Map();
+
+    function checkAudio(id, connection, track, audio) {
+        const previous = activeAudio.get(id);
+        if (previous) clearInterval(previous);
+        let lastPackets = 0;
+        let lastReceived = -Infinity;
+        let muted = false;
+        const timer = setInterval(async () => {
+            if (peers.get(id) !== connection || activeAudio.get(id) !== timer) return;
+            try {
+                const reports = await connection.getStats(track);
+                if (activeAudio.get(id) !== timer) return;
+                let packets = 0;
+                for (const report of reports.values()) {
+                    if (report.type === 'inbound-rtp' && (report.kind || report.mediaType) === 'audio') {
+                        packets += report.packetsReceived || 0;
+                    }
+                }
+                if (packets > lastPackets) lastReceived = performance.now();
+                lastPackets = packets;
+                const receiving = caps.get(id)?.send === true && !track.muted
+                    && connection.connectionState === 'connected' && !audio.paused
+                    && !audio.error && performance.now() - lastReceived < 1500;
+                if (receiving !== muted) {
+                    muted = receiving;
+                    relay(id, muted);
+                }
+            } catch (_) {
+                if (muted) { muted = false; relay(id, false); }
+            }
+        }, 250);
+        activeAudio.set(id, timer);
+    }
+
+    function clearAudio(id) {
+        clearInterval(activeAudio.get(id));
+        activeAudio.delete(id);
+        relay(id, false);
+    }
 
     function iceServers() {
         const rows = Array.isArray(rtcConfig?.iceServers) ? rtcConfig.iceServers : [];
@@ -99,13 +139,15 @@ const BelkaRtc = (() => {
                     remotes.set(id, audio);
                     document.body.append(audio);
                 }
-                if (audio.srcObject !== event.streams[0]) audio.srcObject = event.streams[0];
-                audio.play().catch(() => {});
-                const canSend = caps.get(id)?.send === true;
-                relay(id, canSend && !event.track.muted);
+                // Native senders may use streamless tracks.
+                audio.srcObject = event.streams[0] || new MediaStream([event.track]);
+                applyAudioOutput(audio);
+                BelkaVoice.render();
+                checkAudio(id, connection, event.track, audio);
             };
             connection.onconnectionstatechange = () => {
                 const state = connection.connectionState;
+                if (peers.get(id) !== connection) return;
                 if (state === 'connected') {
                     clearWatchdog(id);
                     // Не глушим релей здесь: WebRTC может быть «connected»
@@ -115,28 +157,38 @@ const BelkaRtc = (() => {
                 if (state === 'failed' || state === 'closed' || state === 'disconnected') {
                     relay(id, false);
                     if (state !== 'disconnected') {
+                        clearAudio(id);
                         clearWatchdog(id);
-                        connection.close();
                         peers.delete(id);
-                        remotes.get(id)?.remove();
+                        connection.close();
+                        const audio = remotes.get(id);
+                        if (audio) { audio.pause(); audio.srcObject = null; audio.remove(); }
                         remotes.delete(id);
+                        candidates.delete(id);
+                        if (state === 'failed' && Number(myId) > id) {
+                            setTimeout(() => {
+                                if (room && voicePeers.has(id) && !peers.has(id)) ensurePeer(id, true);
+                            }, 1000);
+                        }
                     }
                 }
             };
-            if (localStream) {
-                for (const track of localStream.getAudioTracks()) connection.addTrack(track, localStream);
-            } else {
-                connection.addTransceiver('audio', { direction: 'recvonly' });
-            }
+            const track = localStream?.getAudioTracks()[0];
+            const slot = connection.addTransceiver(track || 'audio', {
+                direction: 'sendrecv',
+                ...(track ? { streams: [localStream] } : {}),
+            });
+            connection.belkaMicrophone = slot.sender;
         }
         if (initiator) offer(id, connection);
         return connection;
     }
 
     async function onSignal(data) {
-        const from = data.from_user;
+        const from = Number(data.from_user);
         const body = data.signal?.rtc;
-        if (!from || !body) return;
+        if (!room || !from || Number(from) === Number(myId) || !body
+            || Number(data.conversation_id) !== Number(room)) return;
         if (body.caps) caps.set(from, body.caps);
         const connection = ensurePeer(from, false);
         try {
@@ -186,14 +238,21 @@ const BelkaRtc = (() => {
         remove(id) {
             const connection = peers.get(Number(id));
             clearWatchdog(Number(id));
-            if (connection) connection.close();
+            clearAudio(Number(id));
             peers.delete(Number(id));
+            if (connection) connection.close();
             candidates.delete(Number(id));
             caps.delete(Number(id));
             const audio = remotes.get(Number(id));
             if (audio) { audio.pause(); audio.srcObject = null; audio.remove(); }
             remotes.delete(Number(id));
-            relay(Number(id), false);
+        },
+        async syncMicrophone() {
+            const track = localStream?.getAudioTracks()[0] || null;
+            await Promise.allSettled([...peers].map(async ([id, connection]) => {
+                await connection.belkaMicrophone.replaceTrack(track);
+                signal(id, {});
+            }));
         },
         remoteAudios() {
             const out = new Map();

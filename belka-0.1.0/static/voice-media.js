@@ -184,8 +184,8 @@ const BelkaMedia = (() => {
             for (let i = 0; i < pcm.length; i++) {
                 const v = pcm[i] < 0 ? -pcm[i] : pcm[i];
                 if (v > peak) peak = v;
-                if (peak >= 300) break;
             }
+            if (kind === MIC) BelkaVoice.relayMicLevel(peak);
             const gateNow = performance.now();
             const gate = audioGate.get(kind) || { loud: 0, sent: 0 };
             if (peak >= 300) gate.loud = gateNow;
@@ -336,6 +336,7 @@ const BelkaMedia = (() => {
         if (!(data instanceof ArrayBuffer) || data.byteLength < 38) return;
         const packet = new Uint8Array(data);
         const id = Number(new DataView(data).getBigInt64(0));
+        if (id === Number(myId)) return;
         const kind = packet[8];
         const peer = peerConnections.get(id);
         if (!peer?.media?.key || kind > SCREEN_AUDIO) return;

@@ -84,7 +84,7 @@ const BelkaMedia = (() => {
             renderVoiceUi();
             return;
         }
-        worklet ??= context.audioWorklet.addModule('/voice-capture.js?v=3').catch((err) => {
+        worklet ??= context.audioWorklet.addModule('/voice-capture.js?v=4').catch((err) => {
             worklet = null;
             throw err;
         });
@@ -250,7 +250,7 @@ const BelkaMedia = (() => {
             worklet.then(() => {
                 if (sources.get(kind) !== source) return;
                 const input = context.createMediaStreamSource(new MediaStream([track]));
-                const node = new AudioWorkletNode(context, 'belka-capture', { numberOfOutputs: 0, processorOptions: { softNoise: kind === MIC && mediaSettings.noise } });
+                const node = new AudioWorkletNode(context, 'belka-capture', { numberOfOutputs: 0, processorOptions: { softNoise: kind === MIC && mediaSettings.noise, normalize: kind === MIC } });
                 node.port.onmessage = ({ data }) => {
                     if (sources.get(kind) !== source) return;
                     if (track.enabled) publish(kind, data);

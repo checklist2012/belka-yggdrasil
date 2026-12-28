@@ -60,3 +60,33 @@ for (const rate of [44100, 48000, 96000]) {
         assert.ok(playback.count<=5760);
     });
 }
+
+test('microphone leveler boosts quiet speech, does not lift steady ambience and limits peaks', () => {
+    const { 'belka-capture': Capture } = processors(24000);
+    const mic = new Capture({processorOptions:{normalize:true,softNoise:true}});
+    function frame(rms) {
+        const input = Float32Array.from({length:480}, (_,i) => (i%2 ? -rms : rms)/32767);
+        mic.process([[input]]);
+        const pcm = new Int16Array(mic.frames.at(-1));
+        return Math.sqrt(pcm.reduce((sum,v)=>sum+v*v,0)/480);
+    }
+    for (let i=0;i<80;i++) assert.ok(frame(20)<=20);
+    let voice;
+    for (let i=0;i<50;i++) voice=frame(350);
+    assert.ok(voice>2350 && voice<2850, 'voice RMS '+voice);
+    let quiet;
+    for (let i=0;i<120;i++) quiet=frame(130);
+    assert.ok(quiet<=130, 'steady noise RMS '+quiet);
+    assert.ok(frame(32767)<30000, 'peak limiter');
+    for(let i=0;i<60;i++) quiet=frame(20);
+    assert.ok(quiet<=20);
+    assert.equal(mic.frames.length,311);
+});
+
+test('screen audio remains at the original level; no microphone normalization', () => {
+    const { 'belka-capture': Capture } = processors(24000);
+    const capture = new Capture({processorOptions:{normalize:false,softNoise:false}});
+    for(let i=0;i<50;i++) capture.process([[new Float32Array(480).fill(0.01)]]);
+    assert.equal(capture.frames.length,50);
+    assert.equal(new Int16Array(capture.frames.at(-1))[0],327);
+});

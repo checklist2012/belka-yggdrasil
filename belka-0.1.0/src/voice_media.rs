@@ -90,7 +90,7 @@ async fn handle(mut socket: WebSocket, state: AppState, room: i64, user: i64, to
         return;
     };
     let key = (room, seat.socket);
-    let (audio_tx, mut audio_rx) = mpsc::channel(64);
+    let (audio_tx, mut audio_rx) = mpsc::channel(16);
     let (video_ready, mut video_rx) = mpsc::channel(1);
     let lanes = Lanes { audio: audio_tx.clone(), video: Arc::default(), video_ready };
     if let std::collections::hash_map::Entry::Vacant(slot) =

@@ -296,7 +296,7 @@ async fn accept(
         "call_accepted_elsewhere",
         json!({ "conversation_id": id }),
     );
-    if notify_caller {
+    if notify_caller || (!resume && !group && call.owner != user) {
         event(
             state,
             [call.owner],

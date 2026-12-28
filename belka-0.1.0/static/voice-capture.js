@@ -10,7 +10,7 @@ class BelkaCapture extends AudioWorkletProcessor {
         this.normalize = options?.processorOptions?.normalize === true;
         this.voiceGain = 1;
         this.appliedGain = 1;
-        this.noiseFloor = 30;
+        this.noiseFloor = 16;
         this.lastRms = 0;
         this.stationaryFrames = 0;
         this.frame = new Int16Array(480);
@@ -31,17 +31,17 @@ class BelkaCapture extends AudioWorkletProcessor {
         this.stationaryFrames = rms < 200 && Math.abs(rms - this.lastRms) < Math.max(12, rms * 0.1)
             ? Math.min(50, this.stationaryFrames + 1) : 0;
         this.lastRms = rms;
-        if (rms < this.noiseFloor * 1.8 || rms < 65 || this.stationaryFrames >= 15) {
-            this.noiseFloor += (Math.max(15, Math.min(140, rms)) - this.noiseFloor) * 0.04;
+        if (rms < this.noiseFloor * 1.8 || rms < 8 || this.stationaryFrames >= 15) {
+            this.noiseFloor += (Math.max(4, Math.min(140, rms)) - this.noiseFloor) * 0.04;
         }
-        const onset = Math.max(75, this.noiseFloor * 2.5);
-        const t = Math.max(0, Math.min(1, (rms - onset) / 140));
+        const onset = Math.max(12, this.noiseFloor * 1.6);
+        const t = Math.max(0, Math.min(1, (rms - onset) / Math.max(15, this.noiseFloor * 2)));
         const speech = t * t * (3 - 2 * t);
-        const wantedNoise = this.softNoise ? Math.max(0.18, Math.min(1, rms / 220)) : 1;
+        const wantedNoise = this.softNoise ? (0.18 + 0.82 * speech) : 1;
         const nextNoise = this.noiseGain + (wantedNoise - this.noiseGain) * (wantedNoise > this.noiseGain ? 0.4 : 0.04);
         let wanted = 1;
         if (this.normalize && speech > 0) {
-            wanted = Math.max(0.35, Math.min(10, 2600 / Math.max(1, rms)));
+            wanted = Math.max(0.35, Math.min(16, 2600 / Math.max(1, rms)));
         }
         this.voiceGain += (wanted - this.voiceGain) * (wanted > this.voiceGain ? 0.2 : 0.35);
         const nextGain = this.normalize ? 1 + (this.voiceGain - 1) * speech : 1;

@@ -105,6 +105,8 @@ async fn handle(mut socket: WebSocket, state: AppState, room: i64, user: i64, to
         let mut check = interval(Duration::from_secs(5));
         let mut roster = interval(Duration::from_millis(1000));
         roster.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut previous_roster = String::new();
+        let mut last_roster = Instant::now();
         let mut last_current_check = Instant::now();
         let mut window = Instant::now();
         let mut bytes = 0usize;
@@ -119,7 +121,11 @@ async fn handle(mut socket: WebSocket, state: AppState, room: i64, user: i64, to
                     // Independent of the control roster: these peers have an
                     // authenticated, live media socket right now.
                     let peers = media_peers(&state, room, user).await;
-                    if !matches!(timeout(Duration::from_secs(2), socket.send(Message::Text(peers.into()))).await, Ok(Ok(()))) { break; }
+                    if peers != previous_roster || last_roster.elapsed() >= Duration::from_secs(15) {
+                        if !matches!(timeout(Duration::from_secs(2), socket.send(Message::Text(peers.clone().into()))).await, Ok(Ok(()))) { break; }
+                        previous_roster = peers;
+                        last_roster = Instant::now();
+                    }
                 }
                 _ = check.tick() => {
                     // Пинг заодно детектит молча умерший клиентский сокет:

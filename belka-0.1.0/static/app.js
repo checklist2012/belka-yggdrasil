@@ -26,6 +26,7 @@ let friendsSig = '';
 let requestsSig = '';
 let voiceAutoPlay = true;
 let replyingTo = null;
+const chatDrafts = new Map();
 try { voiceAutoPlay = localStorage.getItem('belka:voice-autoplay') !== '0'; } catch (_) {}
 function playNextVoiceAfter(currentId) {
     if (!voiceAutoPlay) return;
@@ -55,6 +56,8 @@ const roleLabels = { owner: 'Владелец', admin: 'Администрато
 let myId = null;
 let ws = null;
 let wsConnected = false;
+let wsFailures = 0;
+let backgroundSync = false;
 let pollTimer = null;
 let messagesRequest = null;
 let socialSyncTimer = null;
@@ -194,6 +197,7 @@ function connectWs() {
     ws.onopen = () => {
         if (ws !== socket) return;
         wsConnected = true;
+        wsFailures = 0;
         setWsStatus('online');
         // Соединение работает — резервный опрос не нужен.
         stopPolling();
@@ -228,13 +232,7 @@ function connectWs() {
         ws = null;
         wsConnected = false;
         setWsStatus('offline');
-        if (callState !== 'idle' && callState !== 'active') {
-            if (voiceConversationId === callConversationId
-                || voiceJoiningConversationId === callConversationId) {
-                leaveVoiceChat(false);
-            }
-            resetCallUi('Соединение потеряно — вызов завершён');
-        }
+        // Keep pending calls until their normal timer expires; refreshCalls reconciles lost accept events on reconnect.
         BelkaMedia.stop();
         closeVoicePeers();
         voicePeers.clear();
@@ -245,6 +243,7 @@ function connectWs() {
         // Пока WebSocket не восстановился, подтягиваем сообщения опросом.
         if (cryptoSession) {
             startPolling();
+            const retryDelay = Math.min(30000, 1000 * 2 ** Math.min(wsFailures++, 5)) + Math.random() * 500;
             setTimeout(async () => {
                 if (totpChanging || ws || !cryptoSession) return;
                 try {
@@ -263,7 +262,7 @@ function connectWs() {
                     // При обрыве сети переподключение повторится.
                 }
                 connectWs();
-            }, 2000);
+            }, retryDelay);
         }
     };
 
@@ -301,12 +300,14 @@ function setWsStatus(status) {
 // Резервный режим: опрос раз в 3 секунды, если WebSocket недоступен.
 function startPolling() {
     if (pollTimer) return;
-    pollTimer = setInterval(() => {
-        if (document.hidden) return;
-        if (activeConversationId !== null && !messagesRequest) loadMessages();
-        loadRequests();
-        loadFriends();
-    }, 3000);
+    pollTimer = setInterval(async () => {
+        if (document.hidden || wsConnected || backgroundSync) return;
+        backgroundSync = true;
+        try {
+            await Promise.allSettled([loadRequests(), loadFriends(),
+                activeConversationId !== null && !messagesRequest ? loadMessages() : Promise.resolve()]);
+        } finally { backgroundSync = false; }
+    }, 5000);
 }
 
 function stopPolling() {
@@ -884,7 +885,7 @@ async function refreshCalls() {
         if (!response.ok || cryptoSession !== session) return;
         const rows = await response.json();
         availableCalls = new Map(rows.map((entry) => [entry.id, entry]));
-        if (callState === 'outgoing' && rows.some(entry => entry.id === callConversationId && entry.active && entry.participating)) {
+        if (wsConnected && callState === 'outgoing' && rows.some(entry => entry.id === callConversationId && entry.active && entry.participating)) {
             clearCallTimer();
             callState = 'active';
             joinCallWithRetry(callConversationId);
@@ -1745,6 +1746,7 @@ async function logout() {
 
     BelkaCrypto.forget().catch(() => {});
     cryptoSession = null;
+    chatDrafts.clear();
     myId = null;
     availableCalls.clear();
     setMessageMute(0);
@@ -1918,9 +1920,10 @@ function startSocialSync() {
             return;
         }
         // Свёрнутая вкладка списки не смотрит: не гоняем трафик и рендеры впустую.
-        if (document.hidden) return;
-        Promise.all([loadServers(), loadRequests(), loadRoomInvites(), loadFriends(), loadConversations(), BelkaDirectory.refresh()]).catch(() => {});
-    }, 15_000);
+        if (document.hidden || backgroundSync) return;
+        backgroundSync = true;
+        Promise.allSettled([loadServers(), loadRequests(), loadRoomInvites(), loadFriends(), loadConversations(), BelkaDirectory.refresh()]).finally(() => { backgroundSync = false; });
+    }, 60_000);
 }
 
 function stopSocialSync() {
@@ -2516,6 +2519,9 @@ async function openConversation(id, label, kind = 'dm') {
     voiceChannelView = null;
     const changed = activeConversationId !== id;
     if (changed) {
+        if (activeConversationId !== null) {
+            chatDrafts.set(activeConversationId, {text: $('#message-input').value, reply: replyingTo});
+        }
         messagesRequest?.controller.abort();
         messagesRequest = null;
         replyingTo = null;
@@ -2557,7 +2563,14 @@ async function openConversation(id, label, kind = 'dm') {
         historyFloor = 0;
         $('#history-reset').classList.add('hidden');
         $('#messages').replaceChildren();
-        $('#message-input').value = '';
+        const saved = chatDrafts.get(id);
+        chatDrafts.delete(id);
+        $('#message-input').value = saved?.text || '';
+        replyingTo = saved?.reply || null;
+        if (replyingTo) {
+            $('#reply-label').textContent = replyingTo.author + ': ' + replyingTo.text;
+            $('#reply-banner').classList.remove('hidden');
+        }
         $('#message-status').textContent = '';
         $('#key-dialog').close();
     }
@@ -3367,6 +3380,9 @@ async function sendMessage() {
                 $('#reply-banner').classList.remove('hidden');
             }
             $('#message-status').textContent = e.message;
+        } else if (cryptoSession === session) {
+            const next = chatDrafts.get(conversationId);
+            chatDrafts.set(conversationId, {text: draft + (next?.text ? ' ' + next.text : ''), reply: next?.reply || sentReply});
         }
     } finally {
         sending.delete(conversationId);
@@ -4701,7 +4717,10 @@ document.addEventListener('visibilitychange', () => {
     if (!document.hidden && activeConversationId !== null) markActiveConversationRead();
 });
 $('#message-input').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.isComposing) sendMessage();
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && !e.repeat) {
+        e.preventDefault();
+        sendMessage();
+    }
 });
 $('#message-input').addEventListener('input', updateComposer);
 

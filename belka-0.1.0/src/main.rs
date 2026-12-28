@@ -1138,6 +1138,7 @@ async fn main() {
         .route("/donation", get(donation_settings).post(set_donation))
         .route("/badge/requests/{id}/review", post(review_badge_request))
         .route("/stats", get(public_stats))
+        .route("/health", get(|| async { Json(serde_json::json!({"belka": true})) }))
         .route("/public-servers", get(list_public_servers))
         .route("/public-servers/{id}/join", post(join_public_server))
         .route("/ws", get(ws_handler))
@@ -6176,7 +6177,7 @@ fn instances_file_cached(
 
 /// Версия этого сервера. Поддерживать вровень с релизом (тот же номер,
 /// что у Android versionName), сверяется в /admin/update-check.
-const SERVER_VERSION: &str = "2.60.7";
+const SERVER_VERSION: &str = "2.60.8";
 
 fn version_tuple(text: &str) -> Option<(u64, u64, u64)> {
     let clean = text.trim().trim_start_matches('v');

@@ -25,7 +25,7 @@ test('composer immediately empties, preserves new typing on success and restores
     const fn=source.slice(source.indexOf('async function sendMessage()'),source.indexOf("\n$('#reply-cancel').onclick"));
     let resolve,reject;
     const input={value:'first'};
-    const ctx={activeConversationId:1,textMuteUntil:0,cryptoSession:{},sending:new Set(),replyingTo:null,
+    const ctx={activeConversationId:1,textMuteUntil:0,cryptoSession:{},sending:new Set(),chatDrafts:new Map(),replyingTo:null,
         document:{documentElement:{dataset:{messageLimit:500}}},
         $: id=>id==='#message-input'?input:{classList:{add(){},remove(){}},textContent:''},
         updateComposer(){},appendLiveMessage(){},markActiveConversationRead(){},
@@ -38,4 +38,18 @@ test('composer immediately empties, preserves new typing on success and restores
     sending=ctx.sendMessage();assert.equal(input.value,'');
     input.value='later'; reject(new Error('offline')); await sending;
     assert.equal(input.value,'next later');
+    sending=ctx.sendMessage(); ctx.activeConversationId=2; input.value='other room';
+    reject(new Error('offline')); await sending;
+    assert.equal(input.value,'other room');
+    assert.equal(ctx.chatDrafts.get(1).text,'next later');
+});
+
+test('shared Android/Rust/Web wire vector, 24 kHz and narrow transition', () => {
+    const pcm = Int16Array.from({length:480}, (_,i)=>(i*97)%16000-8000);
+    const hash = data => new Uint8Array(data).reduce((h,b)=>Math.imul(h^b,16777619)>>>0,2166136261);
+    for(const [kind,hq,encoded,decoded] of [[0,true,0xc84db429,0xfb8e4843],[0,false,0x048c134a,0xadac7bb6],[3,true,0xc84db429,0xfb8e4843]]) {
+        const frame=codec.encode(pcm.buffer,kind,hq);
+        assert.equal(hash(frame),encoded);
+        assert.equal(hash(codec.decode(frame,kind)),decoded);
+    }
 });

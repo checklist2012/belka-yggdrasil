@@ -218,7 +218,6 @@ const BelkaMedia = (() => {
         }
         const compact = kind === MIC || kind === SCREEN_AUDIO;
         const full = compact ? BelkaVoiceCodec.encode(bytes, kind, true) : bytes;
-        const narrow = kind === MIC ? BelkaVoiceCodec.encode(bytes, kind, false) : full;
         const connection = socket;
         const activeRoom = room;
         for (const [id, peer] of targets(kind)) {
@@ -231,7 +230,7 @@ const BelkaMedia = (() => {
                     || peerConnections.get(id) !== peer || peer.media !== media
                     || (kind >= SCREEN && !peer.watchesScreen)) return;
                 if (audio && !sources.get(kind)?.track.enabled) return;
-                const { iv, ciphertext } = await BelkaCrypto.sealMedia(media.key, activeRoom, myId, id, kind, (mediaPeers?.get(id) || kind !== MIC) ? full : narrow);
+                const { iv, ciphertext } = await BelkaCrypto.sealMedia(media.key, activeRoom, myId, id, kind, full);
                 if (socket !== connection || !ready || connection.bufferedAmount > bufferedLimit(kind)
                     || peerConnections.get(id) !== peer || peer.media !== media
                     || (kind >= SCREEN && !peer.watchesScreen)) return;

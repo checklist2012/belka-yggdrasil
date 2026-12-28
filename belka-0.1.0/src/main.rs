@@ -85,6 +85,7 @@ struct AppState {
 struct VoiceSeat {
     socket: u64,
     ticket: [u8; 16],
+    audio_hq: bool,
     admin_muted: bool,
     self_muted: bool,
     deafened: bool,
@@ -6175,7 +6176,7 @@ fn instances_file_cached(
 
 /// Версия этого сервера. Поддерживать вровень с релизом (тот же номер,
 /// что у Android versionName), сверяется в /admin/update-check.
-const SERVER_VERSION: &str = "2.60.6";
+const SERVER_VERSION: &str = "2.60.7";
 
 fn version_tuple(text: &str) -> Option<(u64, u64, u64)> {
     let clean = text.trim().trim_start_matches('v');
@@ -7564,7 +7565,7 @@ async fn handle_ws_command(
                 let repeated = users.get(&user_id).is_some_and(|seat| seat.socket == socket_id && !seat.reconnecting);
                 if repeated { ticket = users[&user_id].ticket; }
                 let seat = VoiceSeat {
-                    socket: socket_id, ticket, admin_muted, reconnecting: false, speaking: false,
+                    socket: socket_id, ticket, audio_hq: command["audio_hq"].as_bool().unwrap_or(false), admin_muted, reconnecting: false, speaking: false,
                     self_muted: command["muted"].as_bool().unwrap_or(false),
                     deafened: command["deafened"].as_bool().unwrap_or(false),
                     changed_at: tokio::time::Instant::now(),

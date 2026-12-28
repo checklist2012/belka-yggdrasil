@@ -17,6 +17,7 @@ const BelkaMedia = (() => {
     let ready = false;
     let keys = null;
     let error = '';
+    let mediaPeers = null;
 
     // Браузер без AudioWorklet/captureStream (старый Safari) не тянет
     // websocket-медиа: тогда интерфейс откатывается на WebRTC-путь.
@@ -60,6 +61,7 @@ const BelkaMedia = (() => {
         previous?.close();
         ready = false;
         room = ticket = keys = null;
+        mediaPeers = null;
         error = '';
         for (const source of sources.values()) source.stop();
         sources.clear();
@@ -84,7 +86,7 @@ const BelkaMedia = (() => {
             renderVoiceUi();
             return;
         }
-        worklet ??= context.audioWorklet.addModule('/voice-capture.js?v=5').catch((err) => {
+        worklet ??= context.audioWorklet.addModule('/voice-capture.js?v=6').catch((err) => {
             worklet = null;
             throw err;
         });
@@ -117,6 +119,16 @@ const BelkaMedia = (() => {
             if (data === 'ready') {
                 ready = true;
                 renderVoiceUi();
+            } else if (typeof data === 'string' && data.startsWith('peers:')) {
+                mediaPeers = new Map(data.slice(6).split(',').filter(Boolean).map(entry => {
+                    const [id, hq] = entry.split(':');
+                    return [Number(id), hq === '1'];
+                }).filter(([id]) => Number.isSafeInteger(id) && id > 0));
+                for (const id of mediaPeers.keys()) {
+                    if (!peerConnections.has(id)) connectVoicePeer(id, myId > id);
+                    else if (!peerConnections.get(id).media) addPeer(id, peerConnections.get(id));
+                    voicePeers.add(id);
+                }
             } else if (data instanceof ArrayBuffer) {
                 receive(data);
             }
@@ -125,6 +137,7 @@ const BelkaMedia = (() => {
             if (socket !== connection) return;
             socket = null;
             ready = false;
+            mediaPeers = null;
             renderVoiceUi();
             reconnect = setTimeout(connect, 1200);
         };
@@ -182,12 +195,12 @@ const BelkaMedia = (() => {
     // была занята видео, publish() молча не отправлял звук экрана — он
     // появлялся короткими всплесками при дренировании очереди.
     function bufferedLimit(kind) {
-        return (kind === MIC || kind === SCREEN_AUDIO) ? 4 * 1024 : 2 * 1024;
+        return (kind === MIC || kind === SCREEN_AUDIO) ? 12 * 1024 : 4 * 1024;
     }
 
     function targets(kind) {
         if (!ready || socket?.bufferedAmount > bufferedLimit(kind)) return [];
-        return [...peerConnections].filter(([, peer]) => peer.media?.key
+        return [...peerConnections].filter(([id, peer]) => (!mediaPeers || mediaPeers.has(id)) && peer.media?.key
             && (kind < SCREEN || peer.watchesScreen) && ((kind === MIC || kind === SCREEN_AUDIO) || !peer.media.pending.has(kind)));
     }
 
@@ -203,7 +216,9 @@ const BelkaMedia = (() => {
             if (kind === MIC) BelkaVoice.relayMicLevel(peak);
 
         }
-        if (kind === MIC || kind === SCREEN_AUDIO) bytes = BelkaVoiceCodec.encode(bytes, kind);
+        const compact = kind === MIC || kind === SCREEN_AUDIO;
+        const full = compact ? BelkaVoiceCodec.encode(bytes, kind, true) : bytes;
+        const narrow = kind === MIC ? BelkaVoiceCodec.encode(bytes, kind, false) : full;
         const connection = socket;
         const activeRoom = room;
         for (const [id, peer] of targets(kind)) {
@@ -216,7 +231,7 @@ const BelkaMedia = (() => {
                     || peerConnections.get(id) !== peer || peer.media !== media
                     || (kind >= SCREEN && !peer.watchesScreen)) return;
                 if (audio && !sources.get(kind)?.track.enabled) return;
-                const { iv, ciphertext } = await BelkaCrypto.sealMedia(media.key, activeRoom, myId, id, kind, bytes);
+                const { iv, ciphertext } = await BelkaCrypto.sealMedia(media.key, activeRoom, myId, id, kind, (mediaPeers?.get(id) || kind !== MIC) ? full : narrow);
                 if (socket !== connection || !ready || connection.bufferedAmount > bufferedLimit(kind)
                     || peerConnections.get(id) !== peer || peer.media !== media
                     || (kind >= SCREEN && !peer.watchesScreen)) return;
@@ -234,7 +249,7 @@ const BelkaMedia = (() => {
                     lane = { tail: Promise.resolve(), count: 0 };
                     media.audioSend.set(kind, lane);
                 }
-                if (lane.count >= 2) continue;
+                if (lane.count >= 5) continue;
                 lane.count++;
                 const at = performance.now();
                 lane.tail = lane.tail.then(() => {
@@ -409,7 +424,7 @@ const BelkaMedia = (() => {
     function play(peer, kind, data) {
         if (context.state !== 'running') return;
         data = BelkaVoiceCodec.decode(data, kind);
-        if (!data) return;
+        if (!data) { error = "Несовместимый формат звука"; renderVoiceUi(); return; }
         const media = peer.media;
         let output = media.audio.get(kind);
         if (!output) {

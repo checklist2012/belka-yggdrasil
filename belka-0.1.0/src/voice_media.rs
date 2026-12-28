@@ -12,7 +12,7 @@ use axum::{
 };
 use std::{collections::{HashMap, VecDeque}, sync::Arc, time::Duration};
 use tokio::{
-    sync::{Mutex, mpsc},
+    sync::{Mutex, mpsc, watch},
     time::{Instant, interval, timeout},
 };
 
@@ -26,6 +26,7 @@ type Channel = mpsc::Sender<Bytes>;
 #[derive(Clone)]
 pub struct Lanes {
     pub audio: Channel,
+    cancel: watch::Sender<bool>,
     video: Arc<std::sync::Mutex<VecDeque<Bytes>>>,
     video_ready: mpsc::Sender<()>,
 }
@@ -92,17 +93,18 @@ async fn handle(mut socket: WebSocket, state: AppState, room: i64, user: i64, to
     let key = (room, seat.socket);
     let (audio_tx, mut audio_rx) = mpsc::channel(16);
     let (video_ready, mut video_rx) = mpsc::channel(1);
-    let lanes = Lanes { audio: audio_tx.clone(), video: Arc::default(), video_ready };
-    if let std::collections::hash_map::Entry::Vacant(slot) =
-        state.voice_media.lock().await.entry(key)
-    {
-        slot.insert(lanes.clone());
-    } else {
-        return;
+    let (cancel, mut cancelled) = watch::channel(false);
+    let lanes = Lanes { audio: audio_tx.clone(), cancel, video: Arc::default(), video_ready };
+    // A reconnect with the same valid ticket replaces its stale media socket.
+    // The old socket is cancelled, never allowed to keep the seat occupied.
+    if let Some(old) = state.voice_media.lock().await.insert(key, lanes.clone()) {
+        old.cancel.send_replace(true);
     }
 
     if socket.send(Message::Text("ready".into())).await.is_ok() {
         let mut check = interval(Duration::from_secs(5));
+        let mut roster = interval(Duration::from_millis(1000));
+        roster.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut last_current_check = Instant::now();
         let mut window = Instant::now();
         let mut bytes = 0usize;
@@ -112,6 +114,13 @@ async fn handle(mut socket: WebSocket, state: AppState, room: i64, user: i64, to
             // ждёт за видео, а biased тут голодал бы видео/входящие при
             // непрерывном потоке микрофона.
             tokio::select! {
+                _ = cancelled.changed() => break,
+                _ = roster.tick() => {
+                    // Independent of the control roster: these peers have an
+                    // authenticated, live media socket right now.
+                    let peers = media_peers(&state, room, user).await;
+                    if !matches!(timeout(Duration::from_secs(2), socket.send(Message::Text(peers.into()))).await, Ok(Ok(()))) { break; }
+                }
                 _ = check.tick() => {
                     // Пинг заодно детектит молча умерший клиентский сокет:
                     // без него место в комнате висело бы до TCP-таймаута.
@@ -200,6 +209,17 @@ async fn handle(mut socket: WebSocket, state: AppState, room: i64, user: i64, to
     {
         clients.remove(&key);
     }
+}
+
+async fn media_peers(state: &AppState, room: i64, user: i64) -> String {
+    let rooms = state.voice_users.lock().await;
+    let clients = state.voice_media.lock().await;
+    let mut peers = rooms.get(&room).into_iter().flat_map(|seats| seats.iter())
+        .filter(|(id, seat)| **id != user && !seat.reconnecting && clients.contains_key(&(room, seat.socket)))
+        .map(|(id, seat)| format!("{}:{}", id, if seat.audio_hq { 1 } else { 0 }))
+        .collect::<Vec<_>>();
+    peers.sort_unstable();
+    format!("peers:{}", peers.join(","))
 }
 
 async fn is_current(state: &AppState, room: i64, user: i64, ticket: [u8; 16]) -> bool {

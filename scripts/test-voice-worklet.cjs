@@ -90,3 +90,21 @@ test('screen audio remains at the original level; no microphone normalization', 
     assert.equal(capture.frames.length,50);
     assert.equal(new Int16Array(capture.frames.at(-1))[0],327);
 });
+
+test('adaptive playout absorbs jitter, expires stale frames and never changes sample clock', () => {
+    const { 'belka-playback': Playback } = processors(48000);
+    const playback = new Playback();
+    const frame = () => playback.port.onmessage({data:new Int16Array(480).fill(1000).buffer});
+    frame();frame();frame();
+    playback.process([], [[new Float32Array(4800)]]);
+    frame();
+    assert.ok(playback.target > 3, 'target grows during jitter');
+    playback.process([], [[new Float32Array(48000)]]);
+    frame();
+    assert.equal(playback.target,3);
+    playback.port.onmessage({data:{reset:true}});
+    assert.equal(playback.count,0);
+    const output=new Float32Array(960);
+    playback.process([],[[output]]);
+    assert.ok(output.every(x=>x===0));
+});

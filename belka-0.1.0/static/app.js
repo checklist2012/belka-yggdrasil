@@ -27,6 +27,10 @@ let requestsSig = '';
 let voiceAutoPlay = true;
 let replyingTo = null;
 const chatDrafts = new Map();
+const messageRetries = new Map();
+function messageRequestId() {
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+}
 try { voiceAutoPlay = localStorage.getItem('belka:voice-autoplay') !== '0'; } catch (_) {}
 function playNextVoiceAfter(currentId) {
     if (!voiceAutoPlay) return;
@@ -1747,6 +1751,8 @@ async function logout() {
     BelkaCrypto.forget().catch(() => {});
     cryptoSession = null;
     chatDrafts.clear();
+    messageRetries.clear();
+    sending.clear();
     myId = null;
     availableCalls.clear();
     setMessageMute(0);
@@ -2521,6 +2527,7 @@ async function openConversation(id, label, kind = 'dm') {
     if (changed) {
         if (activeConversationId !== null) {
             chatDrafts.set(activeConversationId, {text: $('#message-input').value, reply: replyingTo});
+            if (chatDrafts.size > 128) chatDrafts.delete(chatDrafts.keys().next().value);
         }
         messagesRequest?.controller.abort();
         messagesRequest = null;
@@ -3368,7 +3375,14 @@ async function sendMessage() {
         const content = sentReply
             ? JSON.stringify({ belka_reply_v1: sentReply, text })
             : text;
-        const message = await postEncryptedMessage(session, conversationId, content);
+        const now = Date.now();
+        for (const [id, pending] of messageRetries) if (now - pending.at > 3600000) messageRetries.delete(id);
+        const previous = messageRetries.get(conversationId);
+        const requestId = previous?.content === content ? previous.id : messageRequestId();
+        if (messageRetries.size >= 128 && !messageRetries.has(conversationId)) messageRetries.delete(messageRetries.keys().next().value);
+        messageRetries.set(conversationId, {id: requestId, content, at: now});
+        const message = await postEncryptedMessage(session, conversationId, content, null, requestId);
+        if (messageRetries.get(conversationId)?.id === requestId) messageRetries.delete(conversationId);
         if (isCurrent()) {
             appendLiveMessage(message);
         }
@@ -3385,7 +3399,7 @@ async function sendMessage() {
             chatDrafts.set(conversationId, {text: draft + (next?.text ? ' ' + next.text : ''), reply: next?.reply || sentReply});
         }
     } finally {
-        sending.delete(conversationId);
+        if (cryptoSession === session) sending.delete(conversationId);
         updateComposer();
         if (conversationId === activeConversationId) markActiveConversationRead();
     }
@@ -3436,16 +3450,31 @@ async function syncDmBlockButton(conversationId) {
     }
 }
 
-async function postEncryptedMessage(session, conversationId, text, voiceId = null) {
+async function postEncryptedMessage(session, conversationId, text, voiceId = null, requestId = messageRequestId()) {
     BelkaSounds.suppressOwn();
     const members = await conversationKeys(conversationId);
     const payload = await BelkaCrypto.encrypt(session, conversationId, text, members);
-    if (cryptoSession !== session) throw new Error('Сеанс завершён');
-    const res = await api(`/conversations/${conversationId}/messages`, 'POST',
-        voiceId === null ? { payload } : { payload, voice_id: voiceId });
-    if (res.status === 429) refreshMessageMute();
-    if (!res.ok) throw new Error(await errorText(res));
-    return res.json();
+    const body = { payload, request_id: requestId };
+    if (voiceId !== null) body.voice_id = voiceId;
+    for (let attempt = 0; attempt < 2; attempt++) {
+        if (cryptoSession !== session) throw new Error('Сеанс завершён');
+        let res;
+        try {
+            res = await api(`/conversations/${conversationId}/messages`, 'POST', body);
+        } catch (failure) {
+            if (attempt === 1) throw failure;
+            await new Promise(resolve => setTimeout(resolve, 600));
+            continue;
+        }
+        if ([502, 503, 504].includes(res.status) && attempt === 0) {
+            await new Promise(resolve => setTimeout(resolve, 600));
+            continue;
+        }
+        if (res.status === 429) refreshMessageMute();
+        if (!res.ok) throw new Error(await errorText(res));
+        return res.json();
+    }
+    throw new Error('Message request failed');
 }
 
 async function sendEncryptedText(text, voiceId = null) {

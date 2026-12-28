@@ -16,7 +16,7 @@ use tokio::{
     time::{Instant, interval, timeout},
 };
 
-type Channel = mpsc::Sender<Bytes>;
+type Channel = mpsc::Sender<(Instant, Bytes)>;
 
 /// Две полосы на получателя: аудио (микрофон и звук экрана) никогда не
 /// ждёт за видео. Раньше был один канал на 24 сообщения: пачка кадров
@@ -27,27 +27,31 @@ type Channel = mpsc::Sender<Bytes>;
 pub struct Lanes {
     pub audio: Channel,
     cancel: watch::Sender<bool>,
-    video: Arc<std::sync::Mutex<VecDeque<Bytes>>>,
+    video: Arc<std::sync::Mutex<VecDeque<(Instant, Bytes)>>>,
     video_ready: mpsc::Sender<()>,
 }
 
 impl Lanes {
     fn push_video(&self, packet: Bytes) {
         let Ok(mut queue) = self.video.lock() else { return };
-        if let Some(frame) = queue.iter_mut().find(|frame| frame[..HEADER] == packet[..HEADER]) {
-            *frame = packet;
+        if let Some(frame) = queue.iter_mut().find(|(_, frame)| frame[..HEADER] == packet[..HEADER]) {
+            *frame = (Instant::now(), packet);
         } else {
             if queue.len() == 32 { queue.pop_front(); }
-            queue.push_back(packet);
+            queue.push_back((Instant::now(), packet));
         }
         let _ = self.video_ready.try_send(());
     }
 
     fn pop_video(&self) -> Option<Bytes> {
         let mut queue = self.video.lock().ok()?;
-        let packet = queue.pop_front();
-        if !queue.is_empty() { let _ = self.video_ready.try_send(()); }
-        packet
+        while let Some((at, packet)) = queue.pop_front() {
+            if at.elapsed() <= Duration::from_millis(250) {
+                if !queue.is_empty() { let _ = self.video_ready.try_send(()); }
+                return Some(packet);
+            }
+        }
+        None
     }
 }
 
@@ -110,7 +114,7 @@ async fn handle(mut socket: WebSocket, state: AppState, room: i64, user: i64, to
         let mut last_current_check = Instant::now();
         let mut window = Instant::now();
         let mut bytes = 0usize;
-                        let mut audio_bytes = 0usize;
+        let mut audio_bytes = 0usize;
         loop {
             // Случайный выбор веток: аудио уже в отдельной дорожке и не
             // ждёт за видео, а biased тут голодал бы видео/входящие при
@@ -140,7 +144,8 @@ async fn handle(mut socket: WebSocket, state: AppState, room: i64, user: i64, to
                         break;
                     }
                 }
-                Some(packet) = audio_rx.recv() => {
+                Some((queued_at, packet)) = audio_rx.recv() => {
+                    if queued_at.elapsed() > Duration::from_millis(180) { continue; }
                     // Полную проверку билета делаем не чаще 250 мс: на слабом
                     // роутере лок HashMap на каждый пакет (50 аудио/сек) — лишняя
                     // работа на горячем пути. Отзыв билета всё равно ловит
@@ -157,7 +162,7 @@ async fn handle(mut socket: WebSocket, state: AppState, room: i64, user: i64, to
                         break;
                     }
                 }
-                Some(()) = video_rx.recv() => {
+                Some(()) = video_rx.recv(), if audio_rx.is_empty() => {
                     let Some(packet) = lanes.pop_video() else {
                         continue;
                     };
@@ -242,6 +247,7 @@ async fn forward(state: &AppState, room: i64, user: i64, ticket: [u8; 16], packe
     if packet.len() <= HEADER + 12 + 16 || packet[8] > 3 {
         return;
     }
+    if matches!(packet[8], 0 | 3) && packet.len() != 281 { return; }
     let target = i64::from_be_bytes(packet[..8].try_into().unwrap());
     if target == user {
         return;
@@ -280,7 +286,7 @@ async fn forward(state: &AppState, room: i64, user: i64, ticket: [u8; 16], packe
         // Аудио — в ограниченную очередь; при переполнении лучше потерять
         // новый пакет, чем копить задержку. Голос не ждёт видео.
         if let Ok(permit) = lanes.audio.try_reserve() {
-            permit.send(outbound);
+            permit.send((Instant::now(), outbound));
         }
     } else {
         // Видео — только самый свежий кадр: старые не копятся в очереди

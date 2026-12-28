@@ -34,7 +34,12 @@ jobs:
       - name: Android APK из belka-android
         run: |
           mkdir -p build/belka-bin
-          base="https://github.com/${{ github.repository_owner }}/belka-android/releases/latest/download"
+          base="https://github.com/${{ github.repository_owner }}/belka-android/releases"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            base="$base/download/$GITHUB_REF_NAME"
+          else
+            base="$base/latest/download"
+          fi
           curl --retry 3 -fsSL "$base/belka.apk" -o build/belka-bin/belka.apk
           curl --retry 3 -fsSL "$base/android-latest.json" -o build/belka-bin/android-latest.json
           test -s build/belka-bin/belka.apk

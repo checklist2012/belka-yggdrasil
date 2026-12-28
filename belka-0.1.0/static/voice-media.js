@@ -138,6 +138,9 @@ const BelkaMedia = (() => {
             socket = null;
             ready = false;
             mediaPeers = null;
+            for (const peer of peerConnections.values()) {
+                for (const output of peer.media?.audio.values() || []) output.node?.port.postMessage({reset:true});
+            }
             renderVoiceUi();
             reconnect = setTimeout(connect, 1200);
         };
@@ -217,7 +220,7 @@ const BelkaMedia = (() => {
 
         }
         const compact = kind === MIC || kind === SCREEN_AUDIO;
-        const full = compact ? BelkaVoiceCodec.encode(bytes, kind, true) : bytes;
+        const full = compact ? BelkaVoiceCodec.encode(bytes, kind) : bytes;
         const connection = socket;
         const activeRoom = room;
         for (const [id, peer] of targets(kind)) {
@@ -253,10 +256,10 @@ const BelkaMedia = (() => {
                 const at = performance.now();
                 lane.tail = lane.tail.then(() => {
                     if (performance.now() - at < 120) return send();
-                }).catch(console.error).finally(() => lane.count--);
+                }).catch(() => {}).finally(() => lane.count--);
             } else {
                 media.pending.add(kind);
-                send().catch(console.error).finally(() => media.pending.delete(kind));
+                send().catch(() => {}).finally(() => media.pending.delete(kind));
             }
         }
     }
@@ -304,6 +307,26 @@ const BelkaMedia = (() => {
             video.play().catch(() => {});
             const canvas = document.createElement('canvas');
             const draw = canvas.getContext('2d', { alpha: false });
+            // A track processor delivers frames independently of tab rendering
+            // when the browser supports it; rVFC/timer/audio-clock remain fallback.
+            let latestFrame = null, reader = null;
+            if (typeof MediaStreamTrackProcessor !== 'undefined') {
+                try {
+                    reader = new MediaStreamTrackProcessor({track}).readable.getReader();
+                    const readFrames = async () => {
+                        try {
+                            while (sources.get(kind) === source) {
+                                const {value, done} = await reader.read();
+                                if (done || sources.get(kind) !== source) { value?.close(); break; }
+                                latestFrame?.close();
+                                latestFrame = value;
+                                source.pump?.();
+                            }
+                        } catch (_) {}
+                    };
+                    readFrames();
+                } catch (_) { reader = null; }
+            }
             let encoding = false;
             const isScreen = kind === SCREEN;
             const maxWidth = isScreen ? 854 : 640;
@@ -312,29 +335,39 @@ const BelkaMedia = (() => {
             // Keep moving and small-detail frames; bounded traffic, not a static-frame gate.
             const budgetRate = isScreen ? 900 * 1024 : 700 * 1024;
             let tokens = budgetRate;
+            let quality = 1;
+            let lastAdapt = performance.now();
             let tokensAt = performance.now();
             const pump = () => {
-                if (encoding || video.readyState < 2 || !video.videoWidth || !targets(kind).length) return;
+                if (encoding || (!latestFrame && (video.readyState < 2 || !video.videoWidth))) return;
                 const budgetNow = performance.now();
+                if (budgetNow - lastAdapt >= 300) {
+                    const queued = socket?.bufferedAmount || 0;
+                    quality = queued > 4096 ? Math.max(0.35, quality * 0.75) : Math.min(1, quality + 0.05);
+                    lastAdapt = budgetNow;
+                }
+                if (!targets(kind).length) return;
                 tokens = Math.min(budgetRate, tokens + (budgetNow - tokensAt) / 1000 * budgetRate);
                 tokensAt = budgetNow;
                 if (tokens < 4096) return;
-                const scale = Math.min(1, maxWidth / video.videoWidth, maxHeight / video.videoHeight);
-                const width = Math.max(1, Math.round(video.videoWidth * scale));
-                const height = Math.max(1, Math.round(video.videoHeight * scale));
+                const sourceWidth = latestFrame?.displayWidth || video.videoWidth;
+                const sourceHeight = latestFrame?.displayHeight || video.videoHeight;
+                const scale = Math.min(1, maxWidth / sourceWidth, maxHeight / sourceHeight) * Math.max(0.65, quality);
+                const width = Math.max(1, Math.round(sourceWidth * scale));
+                const height = Math.max(1, Math.round(sourceHeight * scale));
                 if (canvas.width !== width || canvas.height !== height) {
                     canvas.width = width;
                     canvas.height = height;
                 }
-                draw.drawImage(video, 0, 0, width, height);
+                draw.drawImage(latestFrame || video, 0, 0, width, height);
                 encoding = true;
                 const encode = (quality) => new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
-                encode(tokens < budgetRate * 0.45 ? 0.4 : 0.6).then(async (blob) => {
+                encode(Math.max(0.3, (tokens < budgetRate * 0.45 ? 0.4 : 0.65) * quality)).then(async (blob) => {
                     if (blob?.size > frameLimit) blob = await encode(0.3);
                     if (blob?.size > frameLimit && sources.get(kind) === source) {
                         canvas.width = Math.max(1, Math.round(width * 0.66));
                         canvas.height = Math.max(1, Math.round(height * 0.66));
-                        draw.drawImage(video, 0, 0, canvas.width, canvas.height);
+                        draw.drawImage(latestFrame || video, 0, 0, canvas.width, canvas.height);
                         blob = await encode(0.3);
                     }
                     if (!blob || blob.size > MAX_PAYLOAD) return;
@@ -345,14 +378,14 @@ const BelkaMedia = (() => {
                     if (bytes.byteLength > tokens) return;
                     tokens -= bytes.byteLength;
                     if (sources.get(kind) === source) publish(kind, bytes);
-                }).catch(console.error).finally(() => { encoding = false; });
+                }).catch(() => {}).finally(() => { encoding = false; });
             // 30 fps timer; the encoder flag drops overlapping frames and the
             // token bucket keeps the outgoing bitrate bounded.
             };
             let lastPump = 0;
             source.pump = () => {
                 const now = performance.now();
-                if (now - lastPump < 32) return;
+                if (now - lastPump < 32 / Math.max(0.4, quality)) return;
                 lastPump = now;
                 pump();
             };
@@ -366,6 +399,8 @@ const BelkaMedia = (() => {
             if (video.requestVideoFrameCallback) callback = video.requestVideoFrameCallback(onFrame);
             source.stop = () => {
                 clearInterval(timer);
+                reader?.cancel().catch(() => {});
+                latestFrame?.close(); latestFrame = null;
                 if (callback != null) video.cancelVideoFrameCallback?.(callback);
                 video.pause();
                 video.srcObject = null;

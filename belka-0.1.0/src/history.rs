@@ -19,10 +19,21 @@ pub async fn start(state: &AppState) -> Result<(), sqlx::Error> {
     let state = state.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(30));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut receipt_cleanup = tokio::time::interval(Duration::from_secs(3600));
+        receipt_cleanup.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut last_error: Option<tokio::time::Instant> = None;
         loop {
-            tick.tick().await;
-            if let Err(error) = clear_if_due(&state).await {
-                eprintln!("Belka: weekly history cleanup: {error}");
+            let result = tokio::select! {
+                _ = tick.tick() => clear_if_due(&state).await,
+                _ = receipt_cleanup.tick() => sqlx::query("DELETE FROM message_receipts WHERE created_at < ?")
+                    .bind(now_ts() - WEEK).execute(&state.pool).await.map(|_| ()),
+            };
+            if let Err(error) = result {
+                if last_error.is_none_or(|last| last.elapsed() >= Duration::from_secs(3600)) {
+                    eprintln!("Belka: history/receipt cleanup: {error}");
+                    last_error = Some(tokio::time::Instant::now());
+                }
             }
         }
     });

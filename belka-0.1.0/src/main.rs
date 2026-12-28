@@ -578,6 +578,15 @@ async fn main() {
     .execute(&pool)
     .await
     .unwrap();
+    // Short-lived request receipts survive history deletion without storing a
+    // second copy of the ciphertext. Scope them to the authenticated sender.
+    sqlx::query("CREATE TABLE IF NOT EXISTS message_receipts (
+        user_id INTEGER NOT NULL, conversation_id INTEGER NOT NULL,
+        request_id TEXT NOT NULL, message_id INTEGER NOT NULL, created_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, conversation_id, request_id)
+    )").execute(&pool).await.unwrap();
+    sqlx::query("CREATE INDEX IF NOT EXISTS message_receipts_created ON message_receipts(created_at)")
+        .execute(&pool).await.unwrap();
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS message_reactions (
             message_id INTEGER NOT NULL,
@@ -5210,6 +5219,8 @@ async fn list_conversation_members(
 #[derive(Deserialize)]
 struct SendMessageRequest {
     payload: EncryptedPayload,
+    #[serde(default)]
+    request_id: Option<String>,
     // Голосовое сообщение: id файла на сервере, чтобы сервер знал, какое
     // сообщение чата удалить после прослушивания (сам payload зашифрован).
     #[serde(default)]
@@ -6177,7 +6188,7 @@ fn instances_file_cached(
 
 /// Версия этого сервера. Поддерживать вровень с релизом (тот же номер,
 /// что у Android versionName), сверяется в /admin/update-check.
-const SERVER_VERSION: &str = "2.60.8";
+const SERVER_VERSION: &str = "2.70";
 
 fn version_tuple(text: &str) -> Option<(u64, u64, u64)> {
     let clean = text.trim().trim_start_matches('v');
@@ -6635,6 +6646,11 @@ async fn send_message(
     if !perms.send_messages {
         return Err(forbidden("Роль запрещает отправку сообщений"));
     }
+    if req.request_id.as_ref().is_some_and(|id| {
+        !(16..=64).contains(&id.len()) || !id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+    }) {
+        return Err(bad_request("Invalid message request ID"));
+    }
     // E2E ciphertext is UTF-8 (up to four bytes per character) plus the GCM tag.
     let max_ciphertext = 20016;
     if !valid_payload(&req.payload, max_ciphertext) {
@@ -6663,6 +6679,37 @@ async fn send_message(
             StatusCode::FORBIDDEN,
             "Вы не участник этой беседы".to_string(),
         ));
+    }
+
+    // Retry an already committed operation before quota accounting, history
+    // wiping, unread increments, voice attachment, or realtime broadcast.
+    if let Some(request_id) = &req.request_id {
+        let existing: Option<i64> = sqlx::query_scalar(
+            "SELECT message_id FROM message_receipts WHERE user_id=? AND conversation_id=? AND request_id=?"
+        ).bind(user_id).bind(conversation_id).bind(request_id)
+            .fetch_optional(&mut *tx).await.map_err(db_err)?;
+        if let Some(id) = existing {
+            let stored: Option<(String, i64, String, String, Option<String>, String, String)> =
+                sqlx::query_as("SELECT m.payload, m.created_at, u.avatar_emoji, u.crypto_public_key,
+                    u.badge, COALESCE(NULLIF(u.display_name,''),u.username), COALESCE(r.color,'')
+                    FROM messages m JOIN users u ON u.id=m.user_id
+                    JOIN conversations c ON c.id=m.conversation_id
+                    LEFT JOIN server_members sm ON sm.server_id=c.server_id AND sm.user_id=m.user_id
+                    LEFT JOIN server_roles r ON r.id=sm.role_id
+                    WHERE m.id=? AND m.user_id=? AND m.conversation_id=?")
+                .bind(id).bind(user_id).bind(conversation_id)
+                .fetch_optional(&mut *tx).await.map_err(db_err)?;
+            let Some((payload, created_at, avatar_emoji, crypto_public_key, badge, display_name, role)) = stored
+                else { return Err((StatusCode::GONE, "Message was already sent and has been deleted".into())); };
+            let payload = serde_json::from_str(&payload)
+                .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Invalid stored message".into()))?;
+            tx.commit().await.map_err(db_err)?;
+            return Ok((StatusCode::OK, Json(Message {
+                id, conversation_id, user_id, username, display_name, avatar_emoji, badge,
+                role_color: (!role.is_empty()).then_some(role), crypto_public_key,
+                payload, created_at, reactions: Vec::new(), system: None,
+            })));
+        }
     }
 
     // Проверяем, что отправитель зашифровал content key каждому участнику.
@@ -6760,6 +6807,13 @@ async fn send_message(
     .await
     .map_err(db_err)?;
     let id = result.last_insert_rowid();
+    if let Some(request_id) = &req.request_id {
+        sqlx::query("INSERT INTO message_receipts (user_id, conversation_id, request_id, message_id, created_at)
+            VALUES (?, ?, ?, ?, ?)")
+            .bind(user_id).bind(conversation_id).bind(request_id).bind(id).bind(created_at)
+            .execute(&mut *tx).await.map_err(db_err)?;
+    }
+
     // Непрочитанные для всех остальных участников беседы.
     for (member_id,) in &recipients {
         if *member_id != user_id {

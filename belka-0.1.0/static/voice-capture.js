@@ -104,9 +104,40 @@ class BelkaPlayback extends AudioWorkletProcessor {
         this.waited = 0;
         this.gain = 0;
         this.last = 0;
+        this.clock = 0;
+        this.lastArrival = null;
+        this.target = 3;
+        this.stableFrames = 0;
         this.port.onmessage = ({ data }) => {
+            if (data?.reset) {
+                this.count = this.read = this.phase = this.waited = 0;
+                this.primed = false;
+                this.gain = this.last = 0;
+                this.lastArrival = null;
+                this.target = 3;
+                this.stableFrames = 0;
+                return;
+            }
             const pcm = new Int16Array(data);
             if (pcm.length !== 480) return;
+            if (this.lastArrival !== null) {
+                const gap = (this.clock - this.lastArrival) * 1000 / sampleRate;
+                if (gap > 500) {
+                    this.target = 3;
+                    this.count = this.read = this.phase = this.waited = 0;
+                    this.primed = false;
+                    this.stableFrames = 0;
+                } else if (gap > 45) {
+                    this.target = Math.max(this.target, Math.min(10, Math.floor(gap/20)+2));
+                    this.stableFrames = 0;
+                } else if (gap <= 28) {
+                    if (++this.stableFrames >= 50) {
+                        this.target = Math.max(3, this.target - 1);
+                        this.stableFrames = 0;
+                    }
+                } else this.stableFrames = 0;
+            }
+            this.lastArrival = this.clock;
             if (this.count + pcm.length > this.ring.length) {
                 // Drop only whole old frames, not a variable resampling rate.
                 this.read = (this.read + 480) % this.ring.length;
@@ -123,11 +154,12 @@ class BelkaPlayback extends AudioWorkletProcessor {
         const channel = outputs[0][0];
         if (!channel) return true;
         const step = 24000 / sampleRate;
-        const ramp = 1 / (sampleRate * 0.005);
+        const ramp = 1 / (sampleRate * 0.008);
+        this.clock += channel.length;
         for (let i = 0; i < channel.length; i++) {
             if (!this.primed && this.count > 0) {
                 this.waited++;
-                if (this.count >= 960 || this.waited >= sampleRate * 0.06) {
+                if (this.count >= 480 * this.target || this.waited >= sampleRate * this.target * 0.02) {
                     this.primed = true;
                     this.waited = 0;
                 }

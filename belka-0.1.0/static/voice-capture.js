@@ -63,7 +63,7 @@ class BelkaCapture extends AudioWorkletProcessor {
     }
 
     process(inputs) {
-        const samples = inputs[0][0];
+        const samples = inputs[0]?.[0];
         if (!samples) return true;
         for (const sample of samples) {
             let weight = 24000;
@@ -101,6 +101,7 @@ class BelkaPlayback extends AudioWorkletProcessor {
         this.count = 0;
         this.phase = 0;
         this.primed = false;
+        this.waited = 0;
         this.gain = 0;
         this.last = 0;
         this.port.onmessage = ({ data }) => {
@@ -124,7 +125,13 @@ class BelkaPlayback extends AudioWorkletProcessor {
         const step = 24000 / sampleRate;
         const ramp = 1 / (sampleRate * 0.005);
         for (let i = 0; i < channel.length; i++) {
-            if (!this.primed && this.count >= 1440) this.primed = true;
+            if (!this.primed && this.count > 0) {
+                this.waited++;
+                if (this.count >= 960 || this.waited >= sampleRate * 0.06) {
+                    this.primed = true;
+                    this.waited = 0;
+                }
+            }
             if (this.primed && this.count >= Math.max(2, Math.ceil(step))) {
                 const a = this.ring[this.read];
                 const b = this.ring[(this.read + 1) % this.ring.length];
@@ -137,6 +144,7 @@ class BelkaPlayback extends AudioWorkletProcessor {
                 this.gain = Math.min(1, this.gain + ramp);
             } else {
                 this.primed = false;
+                if (!this.count) this.waited = 0;
                 this.gain = Math.max(0, this.gain - ramp);
             }
             channel[i] = this.last * this.gain;

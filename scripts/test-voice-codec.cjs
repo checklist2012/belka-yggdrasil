@@ -8,7 +8,8 @@ const codec = vm.runInNewContext(fs.readFileSync(path.join(dir,'voice-codec.js')
 for (const kind of [0,3]) test('compact audio wire kind '+kind, () => {
     const pcm = Int16Array.from({length:480}, (_,i)=> Math.round(Math.sin(i*2*Math.PI*440/24000)*8000));
     const packet=codec.encode(pcm.buffer,kind);
-    assert.equal(packet.byteLength,kind===0?124:244);
+    assert.equal(packet.byteLength,244);
+    if(kind===0) { const narrow=codec.encode(pcm.buffer,kind,false); assert.equal(narrow.byteLength,124); assert.equal(codec.decode(narrow,kind).byteLength,960); }
     const decoded=new Int16Array(codec.decode(packet,kind));
     assert.equal(decoded.length,480);
     const rmse=Math.sqrt(pcm.reduce((sum,v,i)=>sum+(v-decoded[i])**2,0)/480);

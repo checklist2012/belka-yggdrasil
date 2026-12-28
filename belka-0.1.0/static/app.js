@@ -74,6 +74,11 @@ let voiceJoining = false;
 let voiceJoiningConversationId = null;
 let voiceJoinGeneration = 0;
 let voiceRosterTimer = null;
+let outgoingMic = null;
+function releaseOutgoingMic() {
+    const pending = outgoingMic; outgoingMic = null;
+    pending?.stream.then(stream => stream?.getTracks().forEach(track => track.stop()));
+}
 let callConversationId = null;
 // Server id for a server voice-channel invite/call (null for DM/group calls).
 let callServerId = null;
@@ -778,6 +783,7 @@ function clearCallTimer() {
 
 function resetCallUi(message = '') {
     BelkaSounds.stopRing();
+    releaseOutgoingMic();
     clearCallTimer();
     incomingCall = null;
     callConversationId = null;
@@ -809,6 +815,10 @@ function startCall() {
         return;
     }
     callState = 'outgoing';
+    releaseOutgoingMic();
+    // Acquire the microphone on the originating gesture, before waiting for
+    // the other user to accept. Do not send audio until the call is active.
+    outgoingMic = { room: callConversationId, stream: navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints() }).catch(() => null) };
     $('#outgoing-call-title').textContent = $('#chat-title').textContent;
     renderCallUi();
     $('#call-cancel').focus();
@@ -1058,7 +1068,7 @@ function sendVoiceLeave(type, conversationId) {
 
 function sendVoiceJoin(conversationId, attempt = 0) {
     clearTimeout(voiceRosterTimer);
-    const sent = sendWsCommand({ type: 'voice_join', conversation_id: conversationId, muted: micMuted, deafened });
+    const sent = sendWsCommand({ type: 'voice_join', conversation_id: conversationId, muted: micMuted, deafened, audio_hq: true });
     if (attempt < 5) voiceRosterTimer = setTimeout(() => {
         if (voiceConversationId === conversationId) sendVoiceJoin(conversationId, attempt + 1);
     }, 2500);
@@ -1160,7 +1170,10 @@ async function joinVoiceChat(conversationId) {
     try {
         let stream;
         try {
-            stream = await navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints() });
+            const pending = outgoingMic?.room === conversationId ? outgoingMic : null;
+            if (pending) outgoingMic = null;
+            stream = pending ? await pending.stream : null;
+            if (!stream) stream = await navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints() });
         } catch (error) {
             if (!['NotAllowedError', 'NotFoundError', 'NotReadableError'].includes(error.name)) throw error;
             stream = new MediaStream();
@@ -1207,6 +1220,7 @@ async function joinVoiceChat(conversationId) {
 
 function leaveVoiceChat(notifyServer = true) {
     clearTimeout(voiceRosterTimer);
+    releaseOutgoingMic();
     if (typeof BelkaRtc !== 'undefined') BelkaRtc.stop();
     voiceJoinGeneration += 1;
     const conversationId = voiceConversationId;

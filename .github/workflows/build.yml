@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: node --test scripts/test-webrtc.cjs scripts/test-voice-worklet.cjs scripts/test-voice-codec.cjs
+      - run: node --test scripts/test-webrtc.cjs scripts/test-voice-worklet.cjs scripts/test-voice-codec.cjs scripts/test-media-roundtrip.cjs
 
       - name: Rust (musl aarch64)
         uses: dtolnay/rust-toolchain@stable

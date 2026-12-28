@@ -6175,7 +6175,7 @@ fn instances_file_cached(
 
 /// Версия этого сервера. Поддерживать вровень с релизом (тот же номер,
 /// что у Android versionName), сверяется в /admin/update-check.
-const SERVER_VERSION: &str = "2.60.5";
+const SERVER_VERSION: &str = "2.60.6";
 
 fn version_tuple(text: &str) -> Option<(u64, u64, u64)> {
     let clean = text.trim().trim_start_matches('v');
@@ -7557,10 +7557,12 @@ async fn handle_ws_command(
 
             let mut ticket = [0; 16];
             OsRng.fill_bytes(&mut ticket);
-            let (existing, replaced) = {
+            let (existing, replaced, repeated) = {
                 let users = rooms.entry(conversation_id).or_default();
                 let existing: Vec<i64> =
                     users.iter().filter_map(|(&id, seat)| (id != user_id && !seat.reconnecting).then_some(id)).collect();
+                let repeated = users.get(&user_id).is_some_and(|seat| seat.socket == socket_id && !seat.reconnecting);
+                if repeated { ticket = users[&user_id].ticket; }
                 let seat = VoiceSeat {
                     socket: socket_id, ticket, admin_muted, reconnecting: false, speaking: false,
                     self_muted: command["muted"].as_bool().unwrap_or(false),
@@ -7568,7 +7570,7 @@ async fn handle_ws_command(
                     changed_at: tokio::time::Instant::now(),
                 };
                 let replaced = users.insert(user_id, seat).map(|seat| seat.socket).filter(|old| *old != socket_id);
-                (existing, replaced)
+                (existing, replaced, repeated)
             };
             drop(rooms);
             joined_voice.insert(conversation_id);
@@ -7588,15 +7590,15 @@ async fn handle_ws_command(
             )
             .await;
 
-            // Остальные узнают, что в комнату зашёл новый участник.
-            broadcast(
+            // Duplicate join refreshes the roster without resetting peers.
+            if !repeated { broadcast(
                 &state.tx,
                 existing,
                 serde_json::json!({
                     "type": "voice_user_joined",
                     "data": { "conversation_id": conversation_id, "user_id": user_id }
                 }),
-            );
+            ); }
             publish_voice(state, conversation_id).await;
         }
         "voice_controls" if joined_voice.contains(&conversation_id) => {

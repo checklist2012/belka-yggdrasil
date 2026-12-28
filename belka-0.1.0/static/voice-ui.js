@@ -361,7 +361,7 @@ const BelkaVoice = (() => {
     // Measure locally; raw audio levels never leave the browser. A short hold
     // prevents the ring flickering between syllables.
     function relayMicLevel(peak) {
-        if (peak > 1000) relayVoiceAt = performance.now();
+        if (peak > 220) relayVoiceAt = performance.now();
     }
 
     function monitor(stream) {

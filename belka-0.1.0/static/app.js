@@ -73,6 +73,7 @@ let peerConnections = new Map();
 let voiceJoining = false;
 let voiceJoiningConversationId = null;
 let voiceJoinGeneration = 0;
+let voiceRosterTimer = null;
 let callConversationId = null;
 // Server id for a server voice-channel invite/call (null for DM/group calls).
 let callServerId = null;
@@ -409,6 +410,13 @@ function handleEvent(ev) {
                 }
             }
             BelkaVoice.presence(ev.data);
+            if (ev.data.conversation_id === voiceConversationId) {
+                const current = new Set(ev.data.members.filter(m => !m.reconnecting && Number(m.user_id) !== Number(myId)).map(m => Number(m.user_id)));
+                for (const id of peerConnections.keys()) if (!current.has(id)) closeVoicePeer(id);
+                voicePeers = current;
+                for (const id of current) if (!peerConnections.has(id)) connectVoicePeer(id, myId > id);
+                if (!BelkaMedia.enabled() && typeof BelkaRtc !== 'undefined') BelkaRtc.onRoster([...current]);
+            }
             break;
         case 'voice_speaking':
             // Лёгкое событие говорящего вместо полного ростера на каждый чих.
@@ -536,6 +544,7 @@ function handleEvent(ev) {
 
         case 'voice_roster':
             if (ev.data.conversation_id === voiceConversationId) {
+                clearTimeout(voiceRosterTimer);
                 if (activeServerId !== null && callConversationId !== voiceConversationId) {
                     try { sessionStorage.setItem('belka:voice-place', JSON.stringify({
                         user: myId, id: voiceConversationId, server: activeServerId,
@@ -559,7 +568,6 @@ function handleEvent(ev) {
         case 'voice_user_joined':
             if (ev.data.conversation_id === voiceConversationId) {
                 const peerId = ev.data.user_id;
-                closeVoicePeer(peerId);
                 voicePeers.add(peerId);
                 if (rtcConfig?.mediaTransport === 'webrtc' && !BelkaMedia.enabled() && typeof BelkaRtc !== 'undefined') {
                     BelkaRtc.start(voiceConversationId, localVoiceStream, myId, sendWsCommand);
@@ -622,6 +630,11 @@ function handleEvent(ev) {
 
         case 'call_available':
             availableCalls.set(ev.data.conversation_id, { group: ev.data.group });
+            if (callState === 'outgoing' && callConversationId === ev.data.conversation_id) {
+                clearCallTimer();
+                callState = 'active';
+                joinCallWithRetry(callConversationId);
+            }
             renderCallUi();
             break;
         case 'call_moved':
@@ -861,6 +874,11 @@ async function refreshCalls() {
         if (!response.ok || cryptoSession !== session) return;
         const rows = await response.json();
         availableCalls = new Map(rows.map((entry) => [entry.id, entry]));
+        if (callState === 'outgoing' && rows.some(entry => entry.id === callConversationId && entry.active && entry.participating)) {
+            clearCallTimer();
+            callState = 'active';
+            joinCallWithRetry(callConversationId);
+        }
         renderCallUi();
         // Восстановление недозвоненного вызова после перезагрузки/обрыва:
         // без этого accept собеседника приходил, когда исходящее состояние
@@ -945,6 +963,7 @@ async function joinCallWithRetry(conversationId) {
 
 function acceptIncomingCall() {
     if (callState !== 'incoming' || !incomingCall) return;
+    if (BelkaMedia.enabled()) BelkaMedia.resume();
     if (!callableNow()) {
         $('#incoming-https').classList.remove('hidden');
         $('#call-accept').classList.add('hidden');
@@ -1037,8 +1056,13 @@ function sendVoiceLeave(type, conversationId) {
     if (!sendWsCommand(command)) pendingVoiceLeave = { user: myId, command };
 }
 
-function sendVoiceJoin(conversationId) {
-    return sendWsCommand({ type: 'voice_join', conversation_id: conversationId, muted: micMuted, deafened });
+function sendVoiceJoin(conversationId, attempt = 0) {
+    clearTimeout(voiceRosterTimer);
+    const sent = sendWsCommand({ type: 'voice_join', conversation_id: conversationId, muted: micMuted, deafened });
+    if (attempt < 5) voiceRosterTimer = setTimeout(() => {
+        if (voiceConversationId === conversationId) sendVoiceJoin(conversationId, attempt + 1);
+    }, 2500);
+    return sent;
 }
 
 function sendVoiceControls() {
@@ -1134,9 +1158,6 @@ async function joinVoiceChat(conversationId) {
     if (BelkaMedia.enabled()) BelkaMedia.resume();
     renderVoiceUi();
     try {
-        const config = api('/rtc-config').then(async (res) => {
-            if (res.ok) rtcConfig = await res.json();
-        }).catch(() => {});
         let stream;
         try {
             stream = await navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints() });
@@ -1144,7 +1165,6 @@ async function joinVoiceChat(conversationId) {
             if (!['NotAllowedError', 'NotFoundError', 'NotReadableError'].includes(error.name)) throw error;
             stream = new MediaStream();
         }
-        await config;
         if (generation !== voiceJoinGeneration || !cryptoSession || cryptoSession !== session) {
             for (const track of stream.getTracks()) track.stop();
             if (generation === voiceJoinGeneration) {
@@ -1186,6 +1206,7 @@ async function joinVoiceChat(conversationId) {
 }
 
 function leaveVoiceChat(notifyServer = true) {
+    clearTimeout(voiceRosterTimer);
     if (typeof BelkaRtc !== 'undefined') BelkaRtc.stop();
     voiceJoinGeneration += 1;
     const conversationId = voiceConversationId;
@@ -3309,22 +3330,30 @@ async function sendMessage() {
     if (!text || [...draft].length > limit || sending.has(conversationId)) return;
     const session = cryptoSession;
     const isCurrent = () => activeConversationId === conversationId && cryptoSession === session;
+    const sentReply = replyingTo;
+    input.value = '';
+    replyingTo = null;
+    $('#reply-banner').classList.add('hidden');
     sending.add(conversationId);
     updateComposer();
     $('#message-status').textContent = '';
     try {
-        const content = replyingTo
-            ? JSON.stringify({ belka_reply_v1: replyingTo, text })
+        const content = sentReply
+            ? JSON.stringify({ belka_reply_v1: sentReply, text })
             : text;
         const message = await postEncryptedMessage(session, conversationId, content);
         if (isCurrent()) {
-            if (input.value === draft) input.value = '';
-            replyingTo = null;
-            $('#reply-banner').classList.add('hidden');
             appendLiveMessage(message);
         }
     } catch (e) {
-        if (isCurrent()) $('#message-status').textContent = e.message;
+        if (isCurrent()) {
+            input.value = draft + (input.value ? ' ' + input.value : '');
+            if (!replyingTo && sentReply) {
+                replyingTo = sentReply;
+                $('#reply-banner').classList.remove('hidden');
+            }
+            $('#message-status').textContent = e.message;
+        }
     } finally {
         sending.delete(conversationId);
         updateComposer();
@@ -4718,3 +4747,6 @@ async function restoreSession() {
     // дешевле, чем выкинуть человека из аккаунта.
     await restoreSession();
 })();
+
+// Recover a missed call_accepted event during a slow control connection.
+setInterval(() => { if (cryptoSession && callState === 'outgoing') refreshCalls(); }, 3000);

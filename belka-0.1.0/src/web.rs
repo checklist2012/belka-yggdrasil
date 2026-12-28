@@ -47,6 +47,7 @@ pub async fn asset(
         "/webrtc.js" => script(include_str!("../static/webrtc.js")),
         "/console.js" => script(include_str!("../static/console.js")),
         "/voice-ui.js" => script(include_str!("../static/voice-ui.js")),
+        "/voice-codec.js" => script(include_str!("../static/voice-codec.js")),
         "/voice-media.js" => script(include_str!("../static/voice-media.js")),
         "/sounds.js" => script(include_str!("../static/sounds.js")),
         "/fileshare.js" => script(include_str!("../static/fileshare.js")),

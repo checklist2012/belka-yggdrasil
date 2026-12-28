@@ -53,7 +53,7 @@ const BelkaMedia = (() => {
         return '';
     }
 
-    function stop() {
+    function stop(suspend = true) {
         clearTimeout(reconnect);
         const previous = socket;
         socket = null;
@@ -65,12 +65,12 @@ const BelkaMedia = (() => {
         sources.clear();
         // На реконнекте не проигрываем кадры, пришедшие до смены тикета.
         for (const peer of peerConnections.values()) peer.media?.queues?.clear();
-        context?.suspend().catch(() => {});
+        if (suspend) context?.suspend().catch(() => {});
     }
 
     function join(id, mediaTicket) {
         if (room === id && ticket === mediaTicket && socket) return;
-        stop();
+        stop(false);
         room = id;
         ticket = mediaTicket;
         resume();
@@ -84,7 +84,7 @@ const BelkaMedia = (() => {
             renderVoiceUi();
             return;
         }
-        worklet ??= context.audioWorklet.addModule('/voice-capture.js?v=4').catch((err) => {
+        worklet ??= context.audioWorklet.addModule('/voice-capture.js?v=5').catch((err) => {
             worklet = null;
             throw err;
         });
@@ -135,11 +135,11 @@ const BelkaMedia = (() => {
         keys ??= conversationKeys(activeRoom).catch(() => null);
         let members = await keys;
         if (room !== activeRoom) throw new Error('Вызов завершён');
-        if (!members?.some((member) => member.user_id === id)) {
+        if (!members?.some((member) => Number(member.user_id) === Number(id))) {
             keys = conversationKeys(activeRoom).catch(() => null);
             members = await keys;
         }
-        const member = members?.find((entry) => entry.user_id === id);
+        const member = members?.find((entry) => Number(entry.user_id) === Number(id));
         if (!member || room !== activeRoom) throw new Error('Не удалось получить ключ участника звонка');
         return BelkaCrypto.pairKey(cryptoSession, member);
     }
@@ -147,15 +147,22 @@ const BelkaMedia = (() => {
     function addPeer(id, peer) {
         peer.media = { key: null, queues: new Map(), pending: new Set(), audioSend: new Map(), audio: new Map(), video: new Map() };
         const media = peer.media;
-        peerKey(id).then((key) => {
+        const loadKey = (attempt = 0) => peerKey(id).then((key) => {
             if (peer.media !== media) return;
             media.key = key;
+            error = '';
             if (peerConnections.get(id) === peer) renderVoiceUi();
         }).catch((failure) => {
             if (peerConnections.get(id) !== peer || peer.media !== media) return;
+            if (attempt < 5) {
+                keys = null;
+                setTimeout(() => { if (peer.media === media && peerConnections.get(id) === peer) loadKey(attempt + 1); }, 800 * (attempt + 1));
+                return;
+            }
             error = failure.message;
             renderVoiceUi();
         });
+        loadKey();
     }
 
     function closePeer(peer) {
@@ -175,7 +182,7 @@ const BelkaMedia = (() => {
     // была занята видео, publish() молча не отправлял звук экрана — он
     // появлялся короткими всплесками при дренировании очереди.
     function bufferedLimit(kind) {
-        return (kind === MIC || kind === SCREEN_AUDIO) ? 256 * 1024 : 48 * 1024;
+        return (kind === MIC || kind === SCREEN_AUDIO) ? 4 * 1024 : 2 * 1024;
     }
 
     function targets(kind) {
@@ -196,6 +203,7 @@ const BelkaMedia = (() => {
             if (kind === MIC) BelkaVoice.relayMicLevel(peak);
 
         }
+        if (kind === MIC || kind === SCREEN_AUDIO) bytes = BelkaVoiceCodec.encode(bytes, kind);
         const connection = socket;
         const activeRoom = room;
         for (const [id, peer] of targets(kind)) {
@@ -226,7 +234,7 @@ const BelkaMedia = (() => {
                     lane = { tail: Promise.resolve(), count: 0 };
                     media.audioSend.set(kind, lane);
                 }
-                if (lane.count >= 6) continue;
+                if (lane.count >= 2) continue;
                 lane.count++;
                 const at = performance.now();
                 lane.tail = lane.tail.then(() => {
@@ -250,7 +258,7 @@ const BelkaMedia = (() => {
             worklet.then(() => {
                 if (sources.get(kind) !== source) return;
                 const input = context.createMediaStreamSource(new MediaStream([track]));
-                const node = new AudioWorkletNode(context, 'belka-capture', { numberOfOutputs: 0, processorOptions: { softNoise: kind === MIC && mediaSettings.noise, normalize: kind === MIC } });
+                const node = new AudioWorkletNode(context, 'belka-capture', { numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { softNoise: kind === MIC && mediaSettings.noise, normalize: kind === MIC } });
                 node.port.onmessage = ({ data }) => {
                     if (sources.get(kind) !== source) return;
                     if (track.enabled) publish(kind, data);
@@ -260,9 +268,14 @@ const BelkaMedia = (() => {
                         sources.get(SCREEN)?.pump?.();
                     }
                 };
+                const silent = context.createGain();
+                silent.gain.value = 0;
                 input.connect(node);
+                node.connect(silent).connect(context.destination);
                 source.stop = () => {
                     input.disconnect();
+                    node.disconnect();
+                    silent.disconnect();
                     node.port.close();
                 };
             }).catch(() => {
@@ -394,7 +407,9 @@ const BelkaMedia = (() => {
     }
 
     function play(peer, kind, data) {
-        if (data.byteLength !== RATE / 25 || context.state !== 'running') return;
+        if (context.state !== 'running') return;
+        data = BelkaVoiceCodec.decode(data, kind);
+        if (!data) return;
         const media = peer.media;
         let output = media.audio.get(kind);
         if (!output) {

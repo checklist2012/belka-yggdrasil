@@ -6,7 +6,7 @@ const path = require('node:path');
 const {webcrypto} = require('node:crypto');
 const dir = path.join(__dirname, '../belka-0.1.0/static');
 const read = f => fs.readFileSync(path.join(dir,f),'utf8');
-test('caller joins first: live media roster restores both directions using 24k encrypted frames',async()=>{
+for (const callerFirst of [true,false]) test((callerFirst?'caller':'callee')+' joins first: live media roster restores both directions using 24k encrypted frames',async()=>{
     const key=await webcrypto.subtle.importKey('raw',new Uint8Array(32).fill(7),{name:'AES-GCM'},false,['encrypt','decrypt']);
     const sockets=new Map(), packets=[];
     const create=(id)=>{
@@ -61,9 +61,10 @@ test('caller joins first: live media roster restores both directions using 24k e
         sockets.get(id).onmessage({data:'ready'});
         return {captures,decoded,media};
     };
-    const caller=create(1);
-    sockets.get(1).onmessage({data:'peers:'});
-    const callee=create(2);
+    const early=create(callerFirst?1:2);
+    sockets.get(callerFirst?1:2).onmessage({data:'peers:'});
+    const late=create(callerFirst?2:1);
+    const caller=callerFirst?early:late, callee=callerFirst?late:early;
     // No voice_user_joined or voice_presence control event arrives.
     sockets.get(1).onmessage({data:'peers:2:1'});
     sockets.get(2).onmessage({data:'peers:1:1'});

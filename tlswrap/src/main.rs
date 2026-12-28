@@ -23,6 +23,65 @@ use std::{
     time::Duration,
 };
 
+// Counts actual TCP payload bytes at the public listener, including TLS framing.
+use std::{pin::Pin, task::{Context, Poll}, sync::atomic::{AtomicU64, Ordering}};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+static RX: AtomicU64 = AtomicU64::new(0);
+static TX: AtomicU64 = AtomicU64::new(0);
+static YGG_RX: AtomicU64 = AtomicU64::new(0);
+static YGG_TX: AtomicU64 = AtomicU64::new(0);
+struct Metered<T> { inner: T, ygg: bool }
+impl<T> Metered<T> {
+    fn new(inner: T, peer: SocketAddr) -> Self {
+        Self { inner, ygg: matches!(peer.ip(), std::net::IpAddr::V6(ip) if ip.segments()[0] & 0xfe00 == 0x0200) }
+    }
+}
+impl<T: AsyncRead + Unpin> AsyncRead for Metered<T> {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+        let before = buf.filled().len();
+        let result = Pin::new(&mut self.inner).poll_read(cx, buf);
+        if matches!(&result, Poll::Ready(Ok(()))) {
+            let n = (buf.filled().len() - before) as u64;
+            RX.fetch_add(n, Ordering::Relaxed);
+            if self.ygg { YGG_RX.fetch_add(n, Ordering::Relaxed); }
+        }
+        result
+    }
+}
+impl<T: AsyncWrite + Unpin> AsyncWrite for Metered<T> {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
+        let result = Pin::new(&mut self.inner).poll_write(cx, bytes);
+        if let Poll::Ready(Ok(n)) = &result {
+            TX.fetch_add(*n as u64, Ordering::Relaxed);
+            if self.ygg { YGG_TX.fetch_add(*n as u64, Ordering::Relaxed); }
+        }
+        result
+    }
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.inner).poll_flush(cx)
+    }
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.inner).poll_shutdown(cx)
+    }
+}
+async fn traffic_report(path: PathBuf) {
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    loop {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+        let report = format!(r#"{{"pid":{},"timestamp":{},"rx":{},"tx":{},"ygg_rx":{},"ygg_tx":{}}}"#,
+            std::process::id(), now, RX.load(Ordering::Relaxed), TX.load(Ordering::Relaxed),
+            YGG_RX.load(Ordering::Relaxed), YGG_TX.load(Ordering::Relaxed));
+        // create_new never follows a pre-existing symlink in /tmp.
+        if let Ok(mut file) = fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
+            let written = file.write_all(report.as_bytes()).is_ok();
+            drop(file);
+            if written { let _ = fs::rename(&tmp, &path); }
+            let _ = fs::remove_file(&tmp);
+        }
+        tokio::time::sleep(Duration::from_secs(60)).await;
+    }
+}
+
 /// Мёртвые Ygg-пиры без FIN/RST иначе держат слот по 2 часа (дефолт ядра).
 fn tune_socket(stream: tokio::net::TcpStream) -> io::Result<tokio::net::TcpStream> {
     use socket2::{SockRef, TcpKeepalive};
@@ -47,6 +106,7 @@ fn log_throttled(slot: &std::sync::atomic::AtomicU64, period: u64, message: &str
 }
 
 static SLOT_LOG: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static UPSTREAM_LOG: AtomicU64 = AtomicU64::new(0);
 static ACCEPT_LOG: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
@@ -208,6 +268,9 @@ async fn serve(args: &Args) -> io::Result<()> {
     // Предел одновременных соединений: без него флуд коннектов плодит
     // задачи и TLS-хендшейки без ограничения. 256 с запасом для роутера;
     // TURN внутри ограничен своим семафором в turn_tcp (64).
+    if let Some(path) = env::var_os("BELKA_TRAFFIC_FILE") {
+        tokio::spawn(traffic_report(PathBuf::from(path)));
+    }
     let slots = Arc::new(Semaphore::new(256));
     loop {
         // Ошибка accept (например, EMFILE при всплеске) не должна ронять
@@ -215,7 +278,7 @@ async fn serve(args: &Args) -> io::Result<()> {
         let (stream, peer) = match listener.accept().await {
             Ok(pair) => pair,
             Err(error) => {
-                log_throttled(&ACCEPT_LOG, 5, &format!("tlswrap: accept: {error}"));
+                log_throttled(&ACCEPT_LOG, 60, &format!("tlswrap: accept: {error}"));
                 sleep(Duration::from_millis(100)).await;
                 continue;
             }
@@ -223,7 +286,7 @@ async fn serve(args: &Args) -> io::Result<()> {
         let permit = match slots.clone().try_acquire_owned() {
             Ok(permit) => permit,
             Err(_) => { // все слоты заняты: роняем сокет, но не заливаем лог
-                log_throttled(&SLOT_LOG, 5, "tlswrap: слоты соединений исчерпаны — соединение отклонено");
+                log_throttled(&SLOT_LOG, 60, "tlswrap: слоты соединений исчерпаны — соединение отклонено");
                 continue;
             }
         };
@@ -371,6 +434,7 @@ async fn handle(
         // TLS ClientHello still goes through rustls; TURN/TCP only carries
         // TURN framing and WebRTC-encrypted media, never HTTP or WSS.
         if first[0] == 0 {
+            let mut stream = Metered::new(stream, peer);
             let mut prefix = [0; 8];
             timeout(CONNECT_TIMEOUT, stream.read_exact(&mut prefix)).await??;
             if prefix[4..8] == [0x21, 0x12, 0xa4, 0x42] {
@@ -379,7 +443,7 @@ async fn handle(
             return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid TURN prefix"));
         }
     }
-    let mut client = timeout(CONNECT_TIMEOUT, acceptor.accept(stream)).await??;
+    let mut client = timeout(CONNECT_TIMEOUT, acceptor.accept(Metered::new(stream, peer))).await??;
     let mut prefix = [0; 8];
     // Первый байт ждём с таймаутом всегда, а не только в TURN-режиме:
     // иначе соединение, открывшее TLS и молчащее, висит до упора и держит
@@ -401,7 +465,7 @@ async fn handle(
     let mut backend = match connect_upstream(&upstream).await {
         Ok(stream) => stream,
         Err(error) => {
-            eprintln!("tlswrap: upstream {upstream} недоступен для {peer}: {error}");
+            log_throttled(&UPSTREAM_LOG, 60, &format!("tlswrap: upstream {upstream} недоступен: {error}"));
             // Отдаём минимальный 502 вручную: TLS уже поднят, поэтому ответ
             // поймёт и браузер, и curl без разбора тела.
             let body = format!("upstream {upstream} недоступен: {error}");

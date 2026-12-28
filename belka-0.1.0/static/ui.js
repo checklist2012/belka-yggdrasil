@@ -227,7 +227,9 @@ const BelkaUI = (() => {
         return kinds.filter((kind) => BADGES[kind]).map((kind) => {
             const pill = document.createElement('span');
             pill.className = `profile-badge profile-badge-${kind}`;
-            pill.textContent = `${BADGES[kind].icon} ${window.BelkaI18n?.t?.(BADGES[kind].label) || BADGES[kind].label}`;
+            const label = document.createElement('span');
+            label.textContent = BADGES[kind].label;
+            pill.append(document.createTextNode(BADGES[kind].icon + ' '), label);
             return pill;
         });
     }

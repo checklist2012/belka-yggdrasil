@@ -7,10 +7,59 @@ class BelkaCapture extends AudioWorkletProcessor {
         super();
         this.softNoise = options?.processorOptions?.softNoise === true;
         this.noiseGain = 1;
+        this.normalize = options?.processorOptions?.normalize === true;
+        this.voiceGain = 1;
+        this.appliedGain = 1;
+        this.noiseFloor = 30;
+        this.lastRms = 0;
+        this.stationaryFrames = 0;
         this.frame = new Int16Array(480);
         this.offset = 0;
         this.remaining = sampleRate;
         this.integral = 0;
+    }
+
+    // A speech-sensitive leveler, separate from the noise attenuator.
+    // 20 ms frames remain continuous: never gate transmission or change pitch.
+    processLevel() {
+        let energy = 0;
+        for (const sample of this.frame) energy += sample * sample;
+        const rms = Math.sqrt(energy / 480);
+        // Track the quiet floor, not the speech envelope; don't normalize silence.
+        // Stable low-level ambience becomes the floor, not a forever-boosted
+        // talker. Speech modulation releases the stationary detector.
+        this.stationaryFrames = rms < 200 && Math.abs(rms - this.lastRms) < Math.max(12, rms * 0.1)
+            ? Math.min(50, this.stationaryFrames + 1) : 0;
+        this.lastRms = rms;
+        if (rms < this.noiseFloor * 1.8 || rms < 65 || this.stationaryFrames >= 15) {
+            this.noiseFloor += (Math.max(15, Math.min(140, rms)) - this.noiseFloor) * 0.04;
+        }
+        const onset = Math.max(75, this.noiseFloor * 2.5);
+        const t = Math.max(0, Math.min(1, (rms - onset) / 140));
+        const speech = t * t * (3 - 2 * t);
+        const wantedNoise = this.softNoise ? Math.max(0.18, Math.min(1, rms / 220)) : 1;
+        const nextNoise = this.noiseGain + (wantedNoise - this.noiseGain) * (wantedNoise > this.noiseGain ? 0.4 : 0.04);
+        let wanted = 1;
+        if (this.normalize && speech > 0) {
+            wanted = Math.max(0.35, Math.min(10, 2600 / Math.max(1, rms)));
+        }
+        this.voiceGain += (wanted - this.voiceGain) * (wanted > this.voiceGain ? 0.2 : 0.35);
+        const nextGain = this.normalize ? 1 + (this.voiceGain - 1) * speech : 1;
+        for (let i = 0; i < 480; i++) {
+            const alpha = (i + 1) / 480;
+            const noise = this.noiseGain + (nextNoise - this.noiseGain) * alpha;
+            const boost = this.appliedGain + (nextGain - this.appliedGain) * alpha;
+            let value = this.frame[i] * noise * boost;
+            // Smooth peak limiter, rather than wrapping PCM16 or hard clipping.
+            const magnitude = Math.abs(value);
+            if (magnitude > 24000) {
+                const excess = magnitude - 24000;
+                value = Math.sign(value) * (24000 + 6000 * excess / (6000 + excess));
+            }
+            this.frame[i] = Math.round(value);
+        }
+        this.noiseGain = nextNoise;
+        this.appliedGain = nextGain;
     }
 
     process(inputs) {
@@ -29,14 +78,7 @@ class BelkaCapture extends AudioWorkletProcessor {
                 this.remaining = sampleRate;
                 this.integral = 0;
                 if (this.offset === this.frame.length) {
-                    if (this.softNoise) {
-                        let energy = 0;
-                        for (const sample of this.frame) energy += sample * sample;
-                        const target = Math.max(0.18, Math.min(1, Math.sqrt(energy / 480) / 220));
-                        const next = this.noiseGain + (target - this.noiseGain) * (target > this.noiseGain ? 0.4 : 0.04);
-                        for (let i = 0; i < 480; i++) this.frame[i] *= this.noiseGain + (next - this.noiseGain) * (i + 1) / 480;
-                        this.noiseGain = next;
-                    }
+                    if (this.normalize || this.softNoise) this.processLevel();
                     this.port.postMessage(this.frame.buffer, [this.frame.buffer]);
                     this.frame = new Int16Array(480);
                     this.offset = 0;

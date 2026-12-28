@@ -34,7 +34,7 @@ const BelkaSounds = (() => {
                 // иначе оба звука молчали из-за одного 404.
                 for (const candidate of ext === 'ogg' ? ['ogg', 'mp3'] : ['mp3', 'ogg']) {
                     try {
-                        const res = await fetch(`/${name}.${candidate}?v=2`);
+                        const res = await fetch(`/${name}.${candidate}?v=3`);
                         if (!res.ok) continue;
                         return await c.decodeAudioData(await res.arrayBuffer());
                     } catch (error) {

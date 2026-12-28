@@ -53,8 +53,8 @@ impl Lanes {
 pub type Clients = Arc<Mutex<HashMap<(i64, u64), Lanes>>>;
 const HEADER: usize = 9; // i64 recipient (sender on return), then media kind
 const MAX_PACKET: usize = 56 * 1024;
-const MAX_BYTES_PER_SECOND: usize = 2 * 1024 * 1024;
-const MAX_AUDIO_BYTES_PER_SECOND: usize = 256 * 1024;
+const MAX_BYTES_PER_SECOND: usize = 12 * 1024 * 1024;
+const MAX_AUDIO_BYTES_PER_SECOND: usize = 1024 * 1024;
 
 pub async fn upgrade(
     ws: WebSocketUpgrade,

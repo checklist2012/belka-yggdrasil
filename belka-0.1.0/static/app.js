@@ -541,9 +541,10 @@ function handleEvent(ev) {
                         user: myId, id: voiceConversationId, server: activeServerId,
                     })); } catch (_) {}
                 }
-                if (BelkaMedia.enabled()) BelkaMedia.join(voiceConversationId, ev.data.media_ticket);
                 voicePeers = new Set(ev.data.users);
-                if (rtcConfig?.mediaTransport === 'webrtc' && typeof BelkaRtc !== 'undefined') {
+                for (const id of peerConnections.keys()) if (!voicePeers.has(id)) closeVoicePeer(id);
+                if (BelkaMedia.enabled()) BelkaMedia.join(voiceConversationId, ev.data.media_ticket);
+                if (rtcConfig?.mediaTransport === 'webrtc' && !BelkaMedia.enabled() && typeof BelkaRtc !== 'undefined') {
                     BelkaRtc.start(voiceConversationId, localVoiceStream, myId, sendWsCommand);
                     BelkaRtc.onRoster([...voicePeers]);
                 }
@@ -560,7 +561,7 @@ function handleEvent(ev) {
                 const peerId = ev.data.user_id;
                 closeVoicePeer(peerId);
                 voicePeers.add(peerId);
-                if (rtcConfig?.mediaTransport === 'webrtc' && typeof BelkaRtc !== 'undefined') {
+                if (rtcConfig?.mediaTransport === 'webrtc' && !BelkaMedia.enabled() && typeof BelkaRtc !== 'undefined') {
                     BelkaRtc.start(voiceConversationId, localVoiceStream, myId, sendWsCommand);
                     BelkaRtc.onRoster([...voicePeers]);
                 }
@@ -574,7 +575,7 @@ function handleEvent(ev) {
         case 'voice_user_left':
             if (ev.data.conversation_id === voiceConversationId) {
                 voicePeers.delete(ev.data.user_id);
-                if (rtcConfig?.mediaTransport === 'webrtc' && typeof BelkaRtc !== 'undefined') {
+                if (rtcConfig?.mediaTransport === 'webrtc' && !BelkaMedia.enabled() && typeof BelkaRtc !== 'undefined') {
                     BelkaRtc.remove(ev.data.user_id);
                 }
                 closeVoicePeer(ev.data.user_id);
@@ -585,9 +586,10 @@ function handleEvent(ev) {
         case 'voice_signal':
             if (ev.data.conversation_id === voiceConversationId) {
                 if (ev.data.signal?.rtc && rtcConfig?.mediaTransport === 'webrtc'
+                    && !BelkaMedia.enabled()
                     && typeof BelkaRtc !== 'undefined') {
                     BelkaRtc.onSignal(ev.data);
-                } else {
+                } else if (!ev.data.signal?.rtc) {
                     handleVoiceSignal(ev.data);
                 }
             }
@@ -1411,10 +1413,9 @@ function microphoneConstraints() {
     return {
         deviceId: mediaSettings.microphone ? { exact: mediaSettings.microphone } : undefined,
         echoCancellation: true,
-        noiseSuppression: mediaSettings.noise,
-        // Firefox on macOS can produce local voice-correlated distortion
-        // with automatic gain and echo processing enabled simultaneously.
-        autoGainControl: !(/Firefox\//.test(navigator.userAgent) && /Macintosh/.test(navigator.userAgent)),
+        noiseSuppression: mediaSettings.noise && !BelkaMedia.enabled(), // relay uses continuous soft attenuation
+        // Keep microphone gain stable across silence and device clocks.
+        autoGainControl: false,
         channelCount: { ideal: 1 },
     };
 }

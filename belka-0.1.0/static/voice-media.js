@@ -20,9 +20,7 @@ const BelkaMedia = (() => {
 
     // Браузер без AudioWorklet/captureStream (старый Safari) не тянет
     // websocket-медиа: тогда интерфейс откатывается на WebRTC-путь.
-    const mediaSupported = () => typeof HTMLCanvasElement !== 'undefined'
-        && typeof HTMLCanvasElement.prototype.captureStream === 'function'
-        && typeof window.AudioWorkletNode === 'function'
+    const mediaSupported = () => typeof window.AudioWorkletNode === 'function'
         && typeof (window.AudioContext || window.webkitAudioContext) === 'function';
     // Умный выбор транспорта: серверная настройка webrtc — только для клиентов,
     // которые WebRTC тянут; у кого его нет, остаётся websocket-релей.
@@ -71,6 +69,7 @@ const BelkaMedia = (() => {
     }
 
     function join(id, mediaTicket) {
+        if (room === id && ticket === mediaTicket && socket) return;
         stop();
         room = id;
         ticket = mediaTicket;
@@ -80,15 +79,22 @@ const BelkaMedia = (() => {
         // этого звук ждёт первого клика где угодно (а то и минутами).
         window.addEventListener('pointerdown', resume, { once: true });
         window.addEventListener('keydown', resume, { once: true });
-        if (!context?.audioWorklet || !HTMLCanvasElement.prototype.captureStream) {
+        if (!context?.audioWorklet) {
             error = 'Браузер не поддерживает звук и видео Belka';
             renderVoiceUi();
             return;
         }
-        worklet ??= context.audioWorklet.addModule('/voice-capture.js?v=2').catch((err) => {
+        worklet ??= context.audioWorklet.addModule('/voice-capture.js?v=3').catch((err) => {
             worklet = null;
             throw err;
         });
+        // Preserve the peer's advertised camera/screen and watch state, but
+        // discard all old media queues on a new seat/ticket.
+        for (const [peerId, peer] of peerConnections) {
+            closePeer(peer);
+            peer.videos = {};
+            addPeer(peerId, peer);
+        }
         sync();
         connect();
     }
@@ -139,19 +145,25 @@ const BelkaMedia = (() => {
     }
 
     function addPeer(id, peer) {
-        peer.media = { key: null, queues: new Map(), pending: new Set(), audio: new Map(), video: new Map() };
+        peer.media = { key: null, queues: new Map(), pending: new Set(), audioSend: new Map(), audio: new Map(), video: new Map() };
+        const media = peer.media;
         peerKey(id).then((key) => {
-            peer.media.key = key;
+            if (peer.media !== media) return;
+            media.key = key;
             if (peerConnections.get(id) === peer) renderVoiceUi();
         }).catch((failure) => {
-            if (peerConnections.get(id) !== peer) return;
+            if (peerConnections.get(id) !== peer || peer.media !== media) return;
             error = failure.message;
             renderVoiceUi();
         });
     }
 
     function closePeer(peer) {
-        for (const output of peer.media?.audio.values() || []) output.destination.disconnect();
+        for (const output of peer.media?.audio.values() || []) {
+            output.node?.port.close();
+            output.node?.disconnect();
+            output.destination.disconnect();
+        }
         for (const output of peer.media?.video.values() || []) output.track?.stop();
         peer.audio.srcObject = peer.screenAudio.srcObject = null;
     }
@@ -169,12 +181,8 @@ const BelkaMedia = (() => {
     function targets(kind) {
         if (!ready || socket?.bufferedAmount > bufferedLimit(kind)) return [];
         return [...peerConnections].filter(([, peer]) => peer.media?.key
-            && (kind < SCREEN || peer.watchesScreen) && !peer.media.pending.has(kind));
+            && (kind < SCREEN || peer.watchesScreen) && ((kind === MIC || kind === SCREEN_AUDIO) || !peer.media.pending.has(kind)));
     }
-
-    // VAD-гейт аудио: тишину не шлём 50 раз в секунду каждому пиру,
-    // только keepalive раз в 240 мс (приёмник держит очередь живой).
-    const audioGate = new Map();
 
     function publish(kind, bytes) {
         if (bytes.byteLength > MAX_PAYLOAD) return;
@@ -186,12 +194,7 @@ const BelkaMedia = (() => {
                 if (v > peak) peak = v;
             }
             if (kind === MIC) BelkaVoice.relayMicLevel(peak);
-            const gateNow = performance.now();
-            const gate = audioGate.get(kind) || { loud: 0, sent: 0 };
-            if (peak >= 300) gate.loud = gateNow;
-            if (gateNow - gate.loud > 250 && gateNow - gate.sent < 240) return;
-            gate.sent = gateNow;
-            audioGate.set(kind, gate);
+
         }
         const connection = socket;
         const activeRoom = room;
@@ -199,18 +202,40 @@ const BelkaMedia = (() => {
             // Захватываем объект media: addPeer мог заменить его, пока seal летел,
             // и finally чистил pending уже нового объекта.
             const media = peer.media;
-            media.pending.add(kind);
-            BelkaCrypto.sealMedia(media.key, activeRoom, myId, id, kind, bytes).then(({ iv, ciphertext }) => {
+            const audio = kind === MIC || kind === SCREEN_AUDIO;
+            const send = async () => {
                 if (socket !== connection || !ready || connection.bufferedAmount > bufferedLimit(kind)
                     || peerConnections.get(id) !== peer || peer.media !== media
                     || (kind >= SCREEN && !peer.watchesScreen)) return;
+                if (audio && !sources.get(kind)?.track.enabled) return;
+                const { iv, ciphertext } = await BelkaCrypto.sealMedia(media.key, activeRoom, myId, id, kind, bytes);
+                if (socket !== connection || !ready || connection.bufferedAmount > bufferedLimit(kind)
+                    || peerConnections.get(id) !== peer || peer.media !== media
+                    || (kind >= SCREEN && !peer.watchesScreen)) return;
+                if (audio && !sources.get(kind)?.track.enabled) return;
                 const packet = new Uint8Array(21 + ciphertext.byteLength);
                 new DataView(packet.buffer).setBigInt64(0, BigInt(id));
                 packet[8] = kind;
                 packet.set(iv, 9);
                 packet.set(new Uint8Array(ciphertext), 21);
                 connection.send(packet);
-            }).catch(console.error).finally(() => media.pending.delete(kind));
+            };
+            if (audio) {
+                let lane = media.audioSend.get(kind);
+                if (!lane) {
+                    lane = { tail: Promise.resolve(), count: 0 };
+                    media.audioSend.set(kind, lane);
+                }
+                if (lane.count >= 6) continue;
+                lane.count++;
+                const at = performance.now();
+                lane.tail = lane.tail.then(() => {
+                    if (performance.now() - at < 120) return send();
+                }).catch(console.error).finally(() => lane.count--);
+            } else {
+                media.pending.add(kind);
+                send().catch(console.error).finally(() => media.pending.delete(kind));
+            }
         }
     }
 
@@ -225,9 +250,15 @@ const BelkaMedia = (() => {
             worklet.then(() => {
                 if (sources.get(kind) !== source) return;
                 const input = context.createMediaStreamSource(new MediaStream([track]));
-                const node = new AudioWorkletNode(context, 'belka-capture', { numberOfOutputs: 0 });
+                const node = new AudioWorkletNode(context, 'belka-capture', { numberOfOutputs: 0, processorOptions: { softNoise: kind === MIC && mediaSettings.noise } });
                 node.port.onmessage = ({ data }) => {
-                    if (track.enabled && sources.get(kind) === source) publish(kind, data);
+                    if (sources.get(kind) !== source) return;
+                    if (track.enabled) publish(kind, data);
+                    // The audio clock continues when background-tab timers are throttled.
+                    if (kind === MIC) {
+                        sources.get(CAMERA)?.pump?.();
+                        sources.get(SCREEN)?.pump?.();
+                    }
                 };
                 input.connect(node);
                 source.stop = () => {
@@ -250,42 +281,17 @@ const BelkaMedia = (() => {
             const isScreen = kind === SCREEN;
             const maxWidth = isScreen ? 854 : 640;
             const maxHeight = isScreen ? 480 : 360;
-            const frameLimit = 40 * 1024;
-            // Миниатюра 16×9 для сравнения кадров: статичная картинка не
-            // кодируется и не шлётся заново (keepalive — раз в 900 мс).
-            const thumb = document.createElement('canvas');
-            thumb.width = 16;
-            thumb.height = 9;
-            const thumbCtx = thumb.getContext('2d', { willReadFrequently: true });
-            let lastSig = null;
-            let lastPubAt = 0;
-            // 30 fps for both camera and screen, with a continuous byte bucket:
-            // when motion is high JPEG quality drops first (0.5 -> 0.34 -> 0.3 or
-            // 66% size) and excess frames are skipped, so bytes/s stays within
-            // the same traffic profile as the older 11-14 fps pipeline.
-            const budgetRate = isScreen ? 240 * 1024 : 280 * 1024;
+            const frameLimit = 50 * 1024;
+            // Keep moving and small-detail frames; bounded traffic, not a static-frame gate.
+            const budgetRate = isScreen ? 900 * 1024 : 700 * 1024;
             let tokens = budgetRate;
             let tokensAt = performance.now();
-            const timer = setInterval(() => {
+            const pump = () => {
                 if (encoding || video.readyState < 2 || !video.videoWidth || !targets(kind).length) return;
-                // Вкладка в фоне: кадр никто не видит — не кодируем и не шлём.
-                if (document.hidden) return;
                 const budgetNow = performance.now();
                 tokens = Math.min(budgetRate, tokens + (budgetNow - tokensAt) / 1000 * budgetRate);
                 tokensAt = budgetNow;
                 if (tokens < 4096) return;
-                thumbCtx.drawImage(video, 0, 0, 16, 9);
-                const px = thumbCtx.getImageData(0, 0, 16, 9).data;
-                const sig = new Array(144);
-                let diff = 0;
-                for (let i = 0; i < 144; i++) {
-                    sig[i] = (px[i * 4] * 77 + px[i * 4 + 1] * 150 + px[i * 4 + 2] * 29) >> 8;
-                    if (lastSig) diff += Math.abs(sig[i] - lastSig[i]);
-                }
-                const sigNow = performance.now();
-                if (lastSig && diff / 144 <= 3 && sigNow - lastPubAt < 900) return;
-                lastSig = sig;
-                lastPubAt = sigNow;
                 const scale = Math.min(1, maxWidth / video.videoWidth, maxHeight / video.videoHeight);
                 const width = Math.max(1, Math.round(video.videoWidth * scale));
                 const height = Math.max(1, Math.round(video.videoHeight * scale));
@@ -296,7 +302,7 @@ const BelkaMedia = (() => {
                 draw.drawImage(video, 0, 0, width, height);
                 encoding = true;
                 const encode = (quality) => new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
-                encode(tokens < budgetRate * 0.45 ? 0.34 : 0.5).then(async (blob) => {
+                encode(tokens < budgetRate * 0.45 ? 0.4 : 0.6).then(async (blob) => {
                     if (blob?.size > frameLimit) blob = await encode(0.3);
                     if (blob?.size > frameLimit && sources.get(kind) === source) {
                         canvas.width = Math.max(1, Math.round(width * 0.66));
@@ -304,7 +310,7 @@ const BelkaMedia = (() => {
                         draw.drawImage(video, 0, 0, canvas.width, canvas.height);
                         blob = await encode(0.3);
                     }
-                    if (!blob) return;
+                    if (!blob || blob.size > MAX_PAYLOAD) return;
                     const bytes = await blob.arrayBuffer();
                     const now = performance.now();
                     tokens = Math.min(budgetRate, tokens + (now - tokensAt) / 1000 * budgetRate);
@@ -315,9 +321,25 @@ const BelkaMedia = (() => {
                 }).catch(console.error).finally(() => { encoding = false; });
             // 30 fps timer; the encoder flag drops overlapping frames and the
             // token bucket keeps the outgoing bitrate bounded.
-            }, 33);
+            };
+            let lastPump = 0;
+            source.pump = () => {
+                const now = performance.now();
+                if (now - lastPump < 32) return;
+                lastPump = now;
+                pump();
+            };
+            const timer = setInterval(source.pump, 33);
+            let callback;
+            const onFrame = () => {
+                if (sources.get(kind) !== source) return;
+                source.pump();
+                callback = video.requestVideoFrameCallback(onFrame);
+            };
+            if (video.requestVideoFrameCallback) callback = video.requestVideoFrameCallback(onFrame);
             source.stop = () => {
                 clearInterval(timer);
+                if (callback != null) video.cancelVideoFrameCallback?.(callback);
                 video.pause();
                 video.srcObject = null;
             };
@@ -344,7 +366,7 @@ const BelkaMedia = (() => {
         // a small queue so a late frame cannot build up seconds of delay.
         const queues = peer.media.queues;
         const queue = queues.get(kind) || [];
-        const cap = (kind === MIC || kind === SCREEN_AUDIO) ? 8 : 5;
+        const cap = (kind === MIC || kind === SCREEN_AUDIO) ? 12 : 3;
         if (queue.length >= cap) return;
         // Вместе с кадром храним время получения: просроченные кадры
         // выбрасываются, иначе после обрыва они проигрываются пачкой.
@@ -355,15 +377,16 @@ const BelkaMedia = (() => {
 
     async function drain(id, peer, kind, queue) {
         const activeRoom = room;
-        while (queue.length && peerConnections.get(id) === peer && room === activeRoom) {
+        const media = peer.media;
+        while (peer.media === media && queue.length && peerConnections.get(id) === peer && room === activeRoom) {
             // Жёсткая граница 150 мс, как в Android: не ускоряем старый звук.
-            while (queue.length && performance.now() - queue[0].at > 150) queue.shift();
+            while (queue.length && performance.now() - queue[0].at > ((kind === MIC || kind === SCREEN_AUDIO) ? 250 : 150)) queue.shift();
             if (!queue.length) break;
             try {
                 const data = await BelkaCrypto.openMedia(peer.media.key, activeRoom, id, myId, kind, queue[0].packet);
-                if (peerConnections.get(id) !== peer || room !== activeRoom) break;
+                if (peerConnections.get(id) !== peer || room !== activeRoom || peer.media !== media) break;
                 if (kind === MIC || kind === SCREEN_AUDIO) play(peer, kind, data);
-                else await draw(id, peer, kind, data);
+                else await draw(id, peer, kind, data, media);
             } catch (_) { /* Malformed or unauthenticated media packet. */ }
             queue.shift();
         }
@@ -371,45 +394,52 @@ const BelkaMedia = (() => {
     }
 
     function play(peer, kind, data) {
-        if (data.byteLength !== RATE / 25) return;
-        let output = peer.media.audio.get(kind);
+        if (data.byteLength !== RATE / 25 || context.state !== 'running') return;
+        const media = peer.media;
+        let output = media.audio.get(kind);
         if (!output) {
             const destination = context.createMediaStreamDestination();
-            output = { destination, next: 0 };
-            peer.media.audio.set(kind, output);
+            output = { destination, pending: [], node: null };
+            media.audio.set(kind, output);
             const sink = kind === MIC ? peer.audio : peer.screenAudio;
             sink.srcObject = destination.stream;
-            BelkaVoice.render();
+            worklet.then(() => {
+                if (peer.media !== media || media.audio.get(kind) !== output
+                    || ![...peerConnections.values()].includes(peer)) return;
+                const node = new AudioWorkletNode(context, 'belka-playback', {
+                    numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1],
+                });
+                output.node = node;
+                node.connect(destination);
+                for (const pcm of output.pending) node.port.postMessage(pcm, [pcm]);
+                output.pending.length = 0;
+                BelkaVoice.render();
+            }).catch(console.error);
         }
-        if (context.state !== 'running') return;
-        const now = context.currentTime;
-        if (output.next > now + 0.34) return;
-        const pcm = new Int16Array(data);
-        const buffer = context.createBuffer(1, pcm.length, RATE);
-        const samples = buffer.getChannelData(0);
-        for (let index = 0; index < pcm.length; index++) samples[index] = pcm[index] / 32768;
-        const source = context.createBufferSource();
-        source.buffer = buffer;
-        source.connect(output.destination);
-        // После длинного провала не ждём полные 120 мс: быстрее возвращаемся в звук.
-        const start = output.next < now - 0.25 ? now + 0.06 : output.next < now ? now + 0.12 : output.next;
-        source.start(start);
-        output.next = start + buffer.duration;
+        // Copy because decryptors may return a view into a larger packet.
+        const pcm = new Int16Array(data).slice().buffer;
+        if (output.node) output.node.port.postMessage(pcm, [pcm]);
+        else {
+            if (output.pending.length >= 8) output.pending.shift();
+            output.pending.push(pcm);
+        }
     }
 
-    async function draw(id, peer, kind, data) {
+    async function draw(id, peer, kind, data, media) {
         const bitmap = await createImageBitmap(new Blob([data], { type: 'image/jpeg' }));
         try {
-            // Вкладка свёрнута — кадр всё равно не виден: не рисуем в канвас,
-            // последний кадр остаётся на месте (и не тратим CPU на декод-рисование).
-            if (document.hidden) return;
-            if (peerConnections.get(id) !== peer || bitmap.width > 960 || bitmap.height > 540) return;
+            if (peerConnections.get(id) !== peer || peer.media !== media || bitmap.width > 960 || bitmap.height > 540) return;
             let output = peer.media.video.get(kind);
             if (!output) {
                 const canvas = document.createElement('canvas');
                 canvas.width = bitmap.width;
                 canvas.height = bitmap.height;
-                const track = canvas.captureStream().getVideoTracks()[0];
+                if (!canvas.captureStream) return;
+                let track = canvas.captureStream(0).getVideoTracks()[0];
+                if (!track?.requestFrame) {
+                    track?.stop();
+                    track = canvas.captureStream(30).getVideoTracks()[0];
+                }
                 if (!track) return;
                 output = { canvas, track, context: canvas.getContext('2d', { alpha: false }) };
                 peer.media.video.set(kind, output);
@@ -425,6 +455,7 @@ const BelkaMedia = (() => {
                 output.canvas.height = bitmap.height;
             }
             output.context.drawImage(bitmap, 0, 0, output.canvas.width, output.canvas.height);
+            output.track.requestFrame?.();
         } finally {
             bitmap.close();
         }

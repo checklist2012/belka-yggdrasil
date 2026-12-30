@@ -54,10 +54,14 @@ trap 'rm -rf "$WORK"' EXIT
 ensure_ygg() {
 	if uci -q get network.ygg0.proto 2>/dev/null | grep -q yggdrasil; then
 		echo "==> Yggdrasil уже настроен (интерфейс ygg0) — не трогаю."
+		if ip link show ygg0 >/dev/null 2>&1; then return 0; fi
 		ifup ygg0 2>/dev/null || true
 		return 0
 	fi
 	echo "==> Yggdrasil не настроен — ставлю с нуля"
+	if ! have timeout; then install_pkgs coreutils-timeout; fi
+	if ! have jsonfilter; then install_pkgs jsonfilter; fi
+	have timeout && have jsonfilter || fail "Missing peer supervisor dependencies."
 	install_pkgs yggdrasil || true
 	have yggdrasil || fail "Пакет yggdrasil не поставился (apk/opkg add yggdrasil). Поставь руками и запусти скрипт снова."
 	priv=""
@@ -71,25 +75,120 @@ ensure_ygg() {
 	uci set network.ygg0.node_info_privacy='1'
 	uci set network.ygg0.auto='1'
 	uci commit network
-	# Пиры: TLS с камуфляжем sni=vk.ru. Файл репозитория приоритетнее встроенного списка.
-	peer_list=""
-	for cand in "$(dirname -- "$0")/build/ygg-peers.txt" "./build/ygg-peers.txt"; do
-		[ -f "$cand" ] && peer_list=$(tr '\n' ' ' < "$cand") && break
-	done
-	[ -n "$peer_list" ] || peer_list='tls://128.0.25.252:7743?sni=vk.ru tls://37.192.232.33:442?sni=vk.ru tls://box.paulll.cc:13338?sni=vk.ru tls://cm1.wwire.su:2231?sni=vk.ru tls://ke46138.ddns.net:12345?sni=vk.ru tls://kem.txlyre.website:14437?sni=vk.ru tls://kursk.cleverfox.org:15015?sni=vk.ru tls://vix.duckdns.org:36014?sni=vk.ru tls://wwire.su:2231?sni=vk.ru tls://yg-ovb.magicum.net:32333?sni=vk.ru tls://yg-vvo.magicum.net:29331?sni=vk.ru tls://ygg.med-dev-systems.ru:6221?sni=vk.ru tls://yggno.de:18227?sni=vk.ru tls://yggdrasil.sunsung.fun:4443?sni=vk.ru tls://37.186.113.100:1515?sni=vk.ru tls://109.176.250.101:65534?sni=vk.ru tls://134.255.210.36:443?key=84a4e510bd5528d25cf17ac44d47168c4600110f32e8e8ca10d3c103f4e73aa4&sni=vk.ru tls://37.205.14.171:993?key=0009e16b9e3afe7b13c3612560410434d3dfc70c8a8a0a63e51e0470cb8124f6&sni=vk.ru tls://46.105.80.168:56603?sni=vk.ru tls://5.252.118.13:443?sni=vk.ru tls://51.15.204.214:54321?sni=vk.ru tls://62.210.85.80:39575?sni=vk.ru tls://91.98.161.68:9001?key=0e638944bfd6b277fa5e0dddbeb4444778eea8bece63a9862c661797022a8f05&sni=vk.ru tls://bode.theender.net:42169?key=f91b909f43829f8b20732b3bcf80cbc4bb078dd47b41638379a078e35984c9a4&sni=vk.ru tls://daiyousei.nadeko.net:44442?sni=vk.ru tls://dc.txlyre.website:1337?sni=vk.ru tls://des.8px.sk:4321?sni=vk.ru tls://dmwp.suckmost.org:8647?sni=vk.ru tls://reticulum.me:12393?key=a3d411280dfc350a4484aa3da5feb0407518c5820cbb011d5620347769b26665&sni=vk.ru tls://sb.eldritcht.fun:47736?sni=vk.ru tls://se.laerad.top:54001?key=29512833cbca43f1f0bb1833d0edcb45791e66f7955c577b57fd0fc78892e2f8&sni=vk.ru tls://sto01.yggdrasil.hosted-by.skhron.eu:8884?key=ce8cfa43b8c9e71c1fe31832b39403f23166f2bac12d52c755d9ac68f55da81c&sni=vk.ru tls://uk-lon1.ygg-public-peers.h.wer.ee:17161?sni=vk.ru tls://vpn.itrus.su:7992?sni=vk.ru tls://waw01.yggdrasil.hosted-by.skhron.eu:8884?key=030602cee88a761c68f5f14e1dad430f25238a703b69dc382321a38f833035b0&sni=vk.ru tls://ygg-ke.8px.sk:4321?sni=vk.ru tls://ygg.ace.ctrl-c.liu.se:9999?key=5636b3af4738c3998284c4805d91209cab38921159c66a6f359f3f692af1c908&sni=vk.ru tls://ygg.jholden.org:1555?sni=vk.ru tls://ygg.mkg20001.io:443?sni=vk.ru tls://ygg1.grin.hu:42444?sni=vk.ru tls://ygg2.mk16.de:1338?key=000000d80a2d7b3126ea65c8c08fc751088c491a5cdd47eff11c86fa1e4644ae&sni=vk.ru tls://yggdrasil.neilalexander.dev:64648?key=ecbbcb3298e7d3b4196103333c3e839cfe47a6ca47602b94a6d596683f6bb358&sni=vk.ru tls://yggdrasil.su:62586?sni=vk.ru tls://yggpeer.tilde.green:59454?sni=vk.ru tls://133.18.201.69:54232?sni=vk.ru tls://153.120.42.137:54232?sni=vk.ru tls://192.3.13.16:8118?sni=vk.ru tls://23.184.48.86:1443?sni=vk.ru tls://asia.deinfra.org:15015?sni=vk.ru tls://ca.us.ygg.informatics.coop:443?key=0000000023fc6ffb62afb79448aefb0943df2e4472cf08bd489f5407378300a2&sni=vk.ru tls://cowgl.tech:1337?sni=vk.ru tls://koishi.nadeko.net:44442?sni=vk.ru tls://leo.node.3dt.net:9003?sni=vk.ru tls://longseason.1200bps.xyz:13122?sni=vk.ru tls://marisa.nadeko.net:44442?sni=vk.ru tls://mn.us.ygg.triplebit.org:993?sni=vk.ru tls://mo.us.ygg.triplebit.org:993?sni=vk.ru tls://mskaeza.i113d.ru:12632?sni=vk.ru tls://satori.nadeko.net:44442?sni=vk.ru tls://scandic.us:2012?sni=vk.ru tls://sirsegv.moe:7676?sni=vk.ru tls://supanadit.com:15021?sni=vk.ru tls://syd.joel.net.au:8443?sni=vk.ru tls://us.laerad.top:54001?key=c81bc11f522837d2def65768a2593e30cdfa65de856fa129f1aa18e55ba3a484&sni=vk.ru tls://yg-mel.magicum.net:23800?sni=vk.ru tls://yg-syd.magicum.net:23700?sni=vk.ru tls://yg-tyo.magicum.net:32333?sni=vk.ru tls://ygg-kcmo.incognet.io:8884?sni=vk.ru tls://ygg-msk-1.averyan.ru:8362?sni=vk.ru tls://ygg-pa.incognet.io:8884?sni=vk.ru tls://ygg-wa.incognet.io:8884?sni=vk.ru tls://ygg4.mk16.de:1338?key=000000573433e11f23768b078bcdc10b42712a7b131d6d04b82042ffc0c97df0&sni=vk.ru tls://ygg8.mk16.de:1338?key=0000000b0683e38d8cb3085cfbf217edf0f0b2de76bb5ac7f02a94cd42a3fed9&sni=vk.ru'
+	# Same seven-peer pool as Belka clients. Only two registered at boot.
+	peer_list='tls://kursk.cleverfox.org:15015?sni=vk.ru tls://box.paulll.cc:13338?sni=vk.ru'
 	i=1
-	max_peers="${BELKA_YGG_MAX_PEERS:-8}"
-	case "$max_peers" in ""|*[!0-9]*) max_peers=8;; esac
-	[ "$max_peers" -gt 0 ] || max_peers=8
 	for peer in $peer_list; do
-		[ "$i" -le "$max_peers" ] || break
 		name=$(printf 'yggpeer%02d' "$i")
 		uci set "network.$name"='yggdrasil_ygg0_peer'
 		uci set "network.$name.address=$peer"
 		i=$((i + 1))
 	done
+	cat > /etc/ygg-russia.peers <<'BELKA_PEERS'
+tls://kursk.cleverfox.org:15015?sni=vk.ru
+tls://box.paulll.cc:13338?sni=vk.ru
+tls://yg-ovb.magicum.net:32333?sni=vk.ru
+tls://ke46138.ddns.net:12345?sni=vk.ru
+tls://wwire.su:2231?sni=vk.ru
+tls://ygg.med-dev-systems.ru:6221?sni=vk.ru
+tls://ygg-ru.lskd.pw:30042?sni=vk.ru
+BELKA_PEERS
+	cat > /usr/bin/ygg-russia <<'BELKA_WORKER'
+#!/bin/sh
+set -u
+SOCK=/tmp/yggdrasil/ygg0.sock
+PEERS=/etc/ygg-russia.peers
+STATE=/tmp/ygg-russia
+mkdir -p "$STATE"
+mkdir "$STATE/lock" 2>/dev/null || exit 1
+trap 'rmdir "$STATE/lock" 2>/dev/null || true' EXIT
+trap 'exit 0' INT TERM
+ctl() { timeout 4 yggdrasilctl -endpoint="unix://$SOCK" -json "$@" 2>/dev/null; }
+monotonic() { awk '{print int($1)}' /proc/uptime; }
+# The next available candidate after the last choice, no automatic failback.
+cursor=1
+socket_failures=0
+while :; do
+    sleep 3
+    json=$(ctl getPeers) || {
+        socket_failures=$((socket_failures+1))
+        if [ "$socket_failures" -eq 1 ]; then logger -t ygg-russia "Admin unavailable; no peers changed"; fi
+        continue
+    }
+    socket_failures=0
+    jsonfilter -s "$json" -e '@.peers' >/dev/null 2>&1 || continue
+    now=$(monotonic)
+    count=0
+    i=0
+    : > "$STATE/present"
+    while remote=$(jsonfilter -s "$json" -e "@.peers[$i].remote" 2>/dev/null) && [ -n "$remote" ]; do
+        up=$(jsonfilter -s "$json" -e "@.peers[$i].up" 2>/dev/null)
+        count=$((count+1))
+        i=$((i+1))
+        remote=${remote%%\?*}
+        printf '%s\n' "$remote" >> "$STATE/present"
+        pos=$(awk -v key="$remote" '{ peer=$0; sub(/\?.*/,"",peer); if(peer==key){print NR;exit} }' "$PEERS")
+        [ -n "$pos" ] || continue
+        if [ "$up" = true ] || [ "$up" = 1 ]; then
+            rm -f "$STATE/down-$pos"
+            continue
+        fi
+        if [ ! -f "$STATE/down-$pos" ]; then
+            printf '%s\n' "$now" > "$STATE/down-$pos"
+            continue
+        fi
+        since=$(cat "$STATE/down-$pos")
+        [ "$((now-since))" -ge 12 ] || continue
+        # The core removes asynchronously. Do not decrement count here.
+        uri=$(sed -n "${pos}p" "$PEERS")
+        if ctl removePeer "uri=$uri" >/dev/null; then
+           printf '%s\n' "$((now+30))" > "$STATE/retry-$pos"
+           rm -f "$STATE/down-$pos"
+        fi
+    done
+    # Unexpected incoming or foreign peers occupy a slot as well.
+    [ "$count" -lt 2 ] || continue
+    checked=0
+    while [ "$count" -lt 2 ] && [ "$checked" -lt 7 ]; do
+        pos=$cursor
+        cursor=$((cursor%7+1))
+        checked=$((checked+1))
+        uri=$(sed -n "${pos}p" "$PEERS")
+        key=${uri%%\?*}
+        grep -Fxq "$key" "$STATE/present" && continue
+        retry=$(cat "$STATE/retry-$pos" 2>/dev/null || echo 0)
+        [ "$now" -ge "$retry" ] || continue
+        if ctl addPeer "uri=$uri" >/dev/null; then
+            count=$((count+1))
+            printf '%s\n' "$key" >> "$STATE/present"
+            printf '%s\n' "$now" > "$STATE/down-$pos"
+        else
+            printf '%s\n' "$((now+30))" > "$STATE/retry-$pos"
+            # Re-read core status before making another change.
+            break
+        fi
+    done
+done
+BELKA_WORKER
+	cat > /etc/init.d/ygg-russia <<'BELKA_SERVICE'
+#!/bin/sh /etc/rc.common
+START=95
+STOP=10
+USE_PROCD=1
+start_service() {
+    procd_open_instance
+    procd_set_param command /usr/bin/ygg-russia
+    procd_set_param respawn 3600 5 0
+    procd_set_param term_timeout 10
+    procd_close_instance
+}
+BELKA_SERVICE
+	chmod 600 /etc/ygg-russia.peers
+	chmod 700 /usr/bin/ygg-russia /etc/init.d/ygg-russia
 	uci commit network
 	ifup ygg0 2>/dev/null || /etc/init.d/yggdrasil start 2>/dev/null || true
+	/etc/init.d/ygg-russia enable
+	/etc/init.d/ygg-russia start
 	sleep 3
 	echo "Yggdrasil поднят: $(ip -6 addr show ygg0 2>/dev/null | grep inet6 | awk '{print $2}' | head -1)"
 }
